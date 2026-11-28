@@ -109,10 +109,10 @@ of the same day.
 
 - [ ] Replay the two thread-lifetime fixes on Windows (build and core CTest; the new detach fixture
   skips there) and on native Linux/x86_64.
-- [ ] Linux/aarch64 native thread TLS is declined, and CRT threads then share every `__thread`
-  variable, when the initial thread pointer is not 64-byte aligned
-  ([thread_tls.c](libc/src/arch/linux/common/thread_tls.c) starts `tls_align` at 64, which the
-  loader does not promise). Seen as a `pthread_native_tls_test` failure on arm64 Ubuntu 24.04.
+- [ ] `pthread_rwlock_wrlock()` can sleep forever: after its compare-and-swap fails it reads the
+  state again and waits on that value, so a last unlock between the two leaves it waiting on 0
+  ([pthread.c](libc/src/pthread.c)). Seen as a `pthread_rwlock_contention_test` hang on
+  Linux/aarch64.
 
 #### D5 - Dev SDK application workflow
 
