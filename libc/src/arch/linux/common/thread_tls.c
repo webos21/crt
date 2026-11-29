@@ -40,7 +40,9 @@
  * size is a loader internal that is not exported, so the window below the thread pointer
  * is copied at the same thread-pointer-relative offsets the loader's own code uses (a
  * fixed upper bound, clamped to the pages that are actually mapped); every field the
- * loader reads there keeps its offset from tp whatever the size is.
+ * loader reads there keeps its offset from tp whatever the size is. A new thread pointer
+ * has the initial one's remainder modulo the alignment used here, which keeps every
+ * block and descriptor field at the alignment it has in the initial thread.
  *
  * Modules loaded later with dlopen are not covered: CRT's dlopen is a
  * stub and a dynamically-added TLS module has no static block to clone. */
@@ -111,7 +113,7 @@ static size_t tls_dtv_generation;
 static size_t tls_static_size;
 #if defined(__aarch64__)
 static size_t tls_pre_size;   /* bytes copied from below the initial thread's pointer. */
-static size_t tls_align = CRT_TLS_ALIGN; /* thread-pointer alignment (>= every p_align). */
+static size_t tls_align = CRT_TLS_ALIGN; /* >= every p_align; see the setup's tp. */
 #endif
 
 unsigned long getauxval(unsigned long type);
@@ -321,8 +323,7 @@ static int tls_discover(void) {
     }
   }
 #if defined(__aarch64__)
-  /* The thread pointer of every new thread must be aligned for the strictest module. */
-  if (tls_align > 4096 || (tls_align & (tls_align - 1)) != 0 || (tp & (tls_align - 1)) != 0) {
+  if (tls_align > 4096 || (tls_align & (tls_align - 1)) != 0) {
     return -1;
   }
   tls_pre_size = mapped_bytes_below(tp, CRT_TLS_PRE_TCB_MAX);
@@ -382,8 +383,13 @@ void* __crt_linux_thread_tls_setup(void* region_end) {
   /* `start` is the same address pthread_create() uses as the top of the new stack, so
    * nothing below is ever shared with the stack. */
   start = ((uintptr_t)region_end - size) & ~(uintptr_t)(CRT_TLS_ALIGN - 1);
-  tp = round_up(start + tls_pre_size, tls_align);
   tp0 = current_thread_pointer();
+  /* The first address above the descriptor window with tp0's remainder modulo tls_align.
+   * Each block stays at its offset from the thread pointer, so it is aligned as in tp0's
+   * thread. The loader aligns tp0 only as the modules ask, which can be less than
+   * tls_align, so the remainder need not be zero. */
+  tp = start + tls_pre_size;
+  tp += (tp0 - tp) & (tls_align - 1);
   memset((void*)start, 0, (size_t)((uintptr_t)region_end - start));
   /* The loader's thread descriptor, at the same offsets from the thread pointer. */
   memcpy((void*)(tp - tls_pre_size), (const void*)(tp0 - tls_pre_size), tls_pre_size);

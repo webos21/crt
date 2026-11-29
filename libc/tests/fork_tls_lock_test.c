@@ -28,9 +28,7 @@ static int holder_parked;
 static int release_holder;
 static size_t modules_at_hold;
 static size_t holder_size;
-/* The alignment is for aarch64, where the setup declines unless the initial thread pointer is as
- * aligned as it asks of its own threads; the loader aligns it as the executable's TLS requires. */
-static __thread __attribute__((aligned(64))) int thread_value = 41;
+static __thread int thread_value = 41;
 
 static void sleep_one_millisecond(void) {
   struct timespec delay = {0, 1000000L};

@@ -12,6 +12,39 @@ substantive update.
 
 ## 2026-11-28
 
+### Linux/aarch64 declined native thread TLS for most thread pointer alignments
+
+On aarch64, `thread_tls.c` starts its alignment at 64 bytes (and raises it to the largest `PT_TLS`
+`p_align`), and `tls_discover()` declined unless the initial thread pointer had that alignment. The
+loader does not promise it. On arm64 Ubuntu 24.04, `pthread_native_tls_test` has only 8-byte TLS and
+its initial thread pointer ended in `0xd20`, so setup was declined and CRT threads shared every
+`__thread` variable.
+
+Compiled code reaches a static block at a fixed offset `d` from the thread pointer, so a new thread
+keeps each offset. `tp0 + d` is aligned as the module asks, therefore `tp + d` is too whenever `tp`
+has `tp0`'s remainder modulo that alignment. Setup now takes the first address above the descriptor
+window with `tp0`'s remainder modulo `tls_align`, and no longer requires the remainder to be zero.
+The copied glibc thread descriptor keeps the low address bits it has in the initial thread.
+
+The new `pthread_tls_tp_align_test` (Linux/aarch64) does not depend on the loader's choice: it moves
+the initial thread to a copy of its thread area at remainders 0, 16, 32 and 48, redoes the setup
+there and checks the new threads' offsets, remainder, initial values and isolation. On the unfixed
+code remainder 0 passed and the other three were declined.
+
+`fork_tls_lock_test` no longer aligns its own TLS to 64 bytes. With the unfixed `thread_tls.c`,
+exactly it, the new test and `pthread_native_tls_test` failed, 3 of 153.
+
+Verified natively (not emulated) on arm64 Ubuntu 24.04.5 in Docker Desktop on Apple Silicon, glibc
+2.39, Clang 21.1.8, on top of `fd94e4ba` (the entry below):
+`cmake --workflow --preset linux-host-ninja-debug` passed 153 of 153. With 200 repeats 20 in
+parallel, 30 of the 31 pthread and fork tests had no failure. The excluded
+`pthread_rwlock_contention_test` had hung in earlier repeats on `36abfc73`, with and without the TLS
+fix (on repeat 679 of a run without it); that is the `pthread_rwlock_wrlock()` lost wakeup listed in
+[TODO.md](TODO.md#linux-thread-lifetime-follow-up). Also on `36abfc73` with the fix, an uncommitted
+fixture with `__thread` variables aligned to 8, 32, 128, 256 and 4096 bytes passed. Linux/x86_64,
+macOS and Windows were not built or run with this change; the changed library code is compiled only
+for Linux/aarch64, and the new test skips elsewhere.
+
 ### pthread_detach() kept using the control block, and fork() could copy the TLS lock held
 
 Two defects found by reading the code around the `pthread_create()` fix below.
@@ -75,8 +108,8 @@ so no test forces the interleavings on the Windows backend. `pthread_native_tls_
 `linux-arm64` job.
 
 While writing the fork test, native thread TLS turned out to be declined on aarch64 when the initial
-thread pointer is not 64-byte aligned; the test aligns its own TLS to avoid that. This is not fixed
-here (`TODO.md`).
+thread pointer is not 64-byte aligned; the test aligned its own TLS to avoid that until the
+fix in the entry above.
 
 ### Linux: pthread_create() wrote to the control block of a thread that could already be freed
 

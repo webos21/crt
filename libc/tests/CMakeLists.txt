@@ -524,6 +524,14 @@ set_tests_properties(pthread_native_tls_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "pthread_native_tls_test: ok"
 )
 
+# New Linux/aarch64 threads with an initial thread pointer at any remainder the loader could choose.
+add_crt_test(pthread_tls_tp_align_test pthread_tls_tp_align_test.c)
+set_tests_properties(pthread_tls_tp_align_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "pthread_tls_tp_align_test: ok"
+  SKIP_REGULAR_EXPRESSION "pthread_tls_tp_align_test: skipped"
+  TIMEOUT 30
+)
+
 # The calling thread's real stack from pthread_getattr_np() (WTF::StackBounds, Web Tranche 1 Windows replay).
 add_crt_test(pthread_stack_bounds_test pthread_stack_bounds_test.c)
 set_tests_properties(pthread_stack_bounds_test_runs PROPERTIES

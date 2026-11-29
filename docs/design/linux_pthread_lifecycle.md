@@ -50,7 +50,9 @@ to clone (CRT's `dlopen` is a stub).
 header (`dtv`, `private`); the static blocks follow it at positive offsets and the
 loader's thread descriptor (glibc's `struct pthread`, 0x720 bytes on glibc 2.43)
 lies below it. Block offsets are read from the initial thread's dtv exactly as on
-x86_64, and the new thread pointer is aligned to the strictest `p_align`. The
+x86_64. The new thread pointer keeps the initial one's remainder modulo 64 bytes or
+the strictest `p_align`, whichever is larger, so every block keeps its alignment
+without assuming how far the loader aligned the initial pointer. The
 descriptor's size is a loader internal that `ld.so` does not export, so the window
 below the thread pointer (at most 0x1000 bytes) is copied at the same
 thread-pointer-relative offsets the loader's code uses (it reads `tp-40`, `tp-0x720`,
@@ -60,7 +62,8 @@ are mapped. `__crt_sys_clone_thread` already passed the TLS argument in the aarc
 `clone` order. Verified with `pthread_native_tls_test` (and its decline mutation) and
 with JavaScriptCore on 4 and 8 threads, which exercises three shared-library TLS
 modules (`libJavaScriptCore`, `libc++abi`, `libicuuc`).
-`pthread_native_tls_test` covers it; `pthread_getattr_np` now describes the real
+`pthread_native_tls_test` covers it, and `pthread_tls_tp_align_test` the remainders
+of the thread pointer; `pthread_getattr_np` now describes the real
 stack of the initial thread.
 
 ## Control Block Ownership
