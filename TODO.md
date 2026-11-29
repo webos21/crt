@@ -107,8 +107,6 @@ the likely cause of the `linux-arm64` `fork_thread_test` failure
 [`pthread_detach()` and TLS-lock fixes](HISTORY.md#pthread_detach-kept-using-the-control-block-and-fork-could-copy-the-tls-lock-held)
 of the same day.
 
-- [ ] Replay the two thread-lifetime fixes on Windows (build and core CTest; the new detach fixture
-  skips there) and on native Linux/x86_64.
 - [ ] Linux/aarch64 native thread TLS is declined, and CRT threads then share every `__thread`
   variable, when the initial thread pointer is not 64-byte aligned
   ([thread_tls.c](libc/src/arch/linux/common/thread_tls.c) starts `tls_align` at 64, which the
