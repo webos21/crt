@@ -100,6 +100,13 @@ fails there on unmodified `1b8e3469` too. Repeats 20 in parallel had no failure:
 only a Clang syntax check for both Windows targets), and the detach fixture does not wrap its
 backend. Native Linux/x86_64 was not run (syntax check only).
 
+The [PR 41 CI run](https://github.com/webos21/crt/actions/runs/46162448228) at `fd94e4ba` then
+passed on all five hosts, one run each. Both new tests passed on native Linux/x86_64 and
+Linux/aarch64, and the detach fixture on macOS arm64. Windows x64 and arm64 built the change and
+passed core CTest, including `pthread_detach_test` and `fork_thread_test`; both new tests skip there,
+so no test forces the interleavings on the Windows backend. `pthread_native_tls_test` passed on the
+`linux-arm64` job.
+
 While writing the fork test, native thread TLS turned out to be declined on aarch64 when the initial
 thread pointer is not 64-byte aligned; the test aligned its own TLS to avoid that until the
 fix in the entry above.

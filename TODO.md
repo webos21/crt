@@ -107,8 +107,6 @@ the likely cause of the `linux-arm64` `fork_thread_test` failure
 [`pthread_detach()` and TLS-lock fixes](HISTORY.md#pthread_detach-kept-using-the-control-block-and-fork-could-copy-the-tls-lock-held)
 of the same day.
 
-- [ ] Replay the two thread-lifetime fixes on Windows (build and core CTest; the new detach fixture
-  skips there) and on native Linux/x86_64.
 - [ ] `pthread_rwlock_wrlock()` can sleep forever: after its compare-and-swap fails it reads the
   state again and waits on that value, so a last unlock between the two leaves it waiting on 0
   ([pthread.c](libc/src/pthread.c)). Seen as a `pthread_rwlock_contention_test` hang on
