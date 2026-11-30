@@ -499,7 +499,9 @@ class DevelopmentProfile(unittest.TestCase):
 
     def test_release_fixture_is_atomic_and_does_not_replace_an_existing_identity(self):
         from unittest.mock import patch
-        args = ["--profile", "dev", "--version", "v1.0.0", "--development-sdk", str(self.dev),
+        tag = "v1.0.0+windows.x64.99"
+        args = ["--profile", "dev", "--version", "v1.0.0", "--download-tag", tag,
+                "--development-sdk", str(self.dev),
                 "--full-sdk", str(self.full), "--source-assets", str(self.root / "sources"),
                 "--output-dir", str(self.root / "release")]
         git_output = lambda args, **kwargs: "" if "status" in args else "a" * 40
@@ -514,13 +516,17 @@ class DevelopmentProfile(unittest.TestCase):
                     {"schema": "crt.experimental.native-toolchain", "format": 1, "sdk_content_sha256": self.contract_identity or identity}))
         self.contract_identity = None
         with patch.object(release.subprocess, "check_output", side_effect=git_output), \
-             patch.object(release, "run", side_effect=fake_run), patch.object(release.release, "check_sdk", return_value=({}, [])):
+             patch.object(release, "run", side_effect=fake_run), \
+             patch.object(release.release, "check_sdk", return_value=({}, [])) as check_sdk:
             self.assertEqual(0, release.main(args))
+            check_sdk.assert_called_once_with(self.dev.resolve(), "02-cxx", "v1.0.0",
+                                              self.root / "sources", download_tag=tag)
             target = self.root / "release"
             checksums = (target / "SHA256SUMS-dev-windows-x86_64").read_text()
             self.assertIn("crt-v1.0.0-windows-x86_64-dev.zip", checksums)
             self.assertIn("crt-v1.0.0-windows-x86_64-dev-toolchain.json", checksums)
             manifest = json.loads((target / "release-manifest-dev-windows-x86_64.json").read_text())
+            self.assertEqual("v1.0.0", manifest["version"])
             archive_entry = manifest["assets"][0]
             self.assertEqual("crt-v1.0.0-windows-x86_64-dev-toolchain.json", archive_entry["contract"])
             self.assertIn(archive_entry["contract"], [asset["name"] for asset in manifest["assets"]])

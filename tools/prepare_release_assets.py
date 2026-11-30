@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Collect, verify, and checksum the release assets for one CRT host.
 
-The build system already bakes the release tag into everything that carries
-one (``-DCRT_RELEASE_TAG=<tag>``: SDK ``VERSION`` files, archive names, and the
-stage-source recipes' download URLs).  This tool does not change any bytes; it
+The build system bakes the release version into SDK ``VERSION`` files and
+archive names (``-DCRT_RELEASE_TAG=<version>``). Stage-source recipes use
+the actual GitHub download tag (``-DCRT_RELEASE_DOWNLOAD_TAG``, defaulting to
+the version). This tool does not change any bytes; it
 gathers what was built, refuses anything that is not release-grade, and writes
 the files a maintainer uploads:
 
@@ -20,7 +21,7 @@ the files a maintainer uploads:
 Checks, each one release-blocking:
 
 1. built from a clean git tree (``--allow-dirty`` only for rehearsals);
-2. the extracted SDK's ``VERSION`` equals the tag and ``verify_dist.py`` passes
+2. the extracted SDK's ``VERSION`` equals the version and ``verify_dist.py`` passes
    on the *extracted archive* (the published bytes, not the build directory);
 3. ``04-gfx-media`` is the isolated option-ON stage with FreeType, FFmpeg, and
    Skia -- the ordinary cumulative ``dist`` target shares that label but keeps
@@ -44,6 +45,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -87,11 +89,21 @@ class ReleaseError(Exception):
 
 
 def validate_version(version: str) -> str:
-    if not VERSION_PATTERN.match(version):
+    if not VERSION_PATTERN.fullmatch(version):
         raise ReleaseError(
             f"invalid release version {version!r}: expected vMAJOR.MINOR.PATCH "
             "with an optional -prerelease suffix, e.g. v0.4.0-preview.1")
     return version
+
+
+def validate_download_tag(version: str, download_tag: str | None) -> str:
+    if download_tag is None or download_tag == version:
+        return version
+    base, sep, suffix = download_tag.partition("+")
+    if base != version or not sep or not re.fullmatch(r"[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*", suffix):
+        raise ReleaseError(f"invalid download tag {download_tag!r}: expected {version} "
+                           f"or a tag such as {version}+linux.x64.99")
+    return download_tag
 
 
 def archive_base_name(version: str, target_os: str, arch: str, stage: str) -> str:
@@ -192,24 +204,35 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def recipe_problems(sdk: Path, version: str,
+def recipe_problems(sdk: Path, download_tag: str,
                     stage_source_dir: Path) -> tuple[list[str], list[Path]]:
-    """Check the recipes packaged in ``sdk`` against ``version``.
+    """Check that the recipes point at the configured release and exact assets.
 
     Returns (problems, stage-source assets to publish alongside the SDKs).
     """
     problems: list[str] = []
     assets: list[Path] = []
-    marker = f"/releases/download/{version}/"
     for recipe_path in sorted((sdk / "stages" / "recipes").glob("*.json")):
         source = json.loads(recipe_path.read_text(encoding="utf-8")).get("source", {})
         url = source.get("url", "")
-        if marker not in url:
+        archive = source.get("archive", "")
+        if not isinstance(archive, str) or archive in (".", "..") or not re.fullmatch(r"[0-9A-Za-z._+-]+", archive):
+            problems.append(f"{recipe_path.name}: invalid stage-source archive name {archive!r}")
+            continue
+        try:
+            parsed = urlsplit(url) if isinstance(url, str) else None
+        except ValueError:
+            parsed = None
+        if (not parsed or parsed.scheme not in ("http", "https") or not parsed.netloc
+                or parsed.query or parsed.fragment
+                or [unquote(segment) for segment in parsed.path.rsplit("/", 4)[-4:]]
+                != ["releases", "download", download_tag, archive]):
             problems.append(
                 f"{recipe_path.name}: source URL {url!r} does not point at release "
-                f"{version} (rebuild with -DCRT_RELEASE_TAG={version})")
+                f"{download_tag} asset {archive!r} (rebuild with "
+                f"-DCRT_RELEASE_DOWNLOAD_TAG={download_tag})")
             continue
-        asset = stage_source_dir / source.get("archive", "")
+        asset = stage_source_dir / archive
         if not asset.is_file():
             problems.append(f"{recipe_path.name}: stage-source asset {asset.name} "
                             f"is missing from {stage_source_dir}")
@@ -247,7 +270,7 @@ def run_verify(dist: Path, stage: str) -> None:
 
 
 def check_sdk(sdk: Path, stage: str, version: str,
-              stage_source_dir: Path) -> tuple[dict, list[Path]]:
+              stage_source_dir: Path, *, download_tag: str | None = None) -> tuple[dict, list[Path]]:
     """Every release check on an extracted SDK tree; returns (manifest, assets)."""
     manifest_path = sdk / "manifest.json"
     if not manifest_path.is_file():
@@ -259,7 +282,8 @@ def check_sdk(sdk: Path, stage: str, version: str,
     if recorded != version:
         problems.append(f"VERSION is {recorded!r}, expected {version!r} "
                         f"(build with -DCRT_RELEASE_TAG={version})")
-    recipe_issues, assets = recipe_problems(sdk, version, stage_source_dir)
+    recipe_issues, assets = recipe_problems(
+        sdk, validate_download_tag(version, download_tag), stage_source_dir)
     problems += recipe_issues
     if problems:
         raise ReleaseError(f"{stage} is not release-grade:\n  - " + "\n  - ".join(problems))
@@ -291,8 +315,10 @@ def archive_directory(sdk: Path, stage: str, version: str, target_os: str,
 
 def prepare(dist_root: Path, version: str, output_dir: Path,
             stages: tuple[str, ...], sdk_dirs: dict[str, Path],
-            stage_source_dir: Path, allow_dirty: bool, dry_run: bool) -> dict:
+            stage_source_dir: Path, allow_dirty: bool, dry_run: bool,
+            *, download_tag: str | None = None) -> dict:
     validate_version(version)
+    download_tag = validate_download_tag(version, download_tag)
     commit, dirty = git_state(REPO_ROOT)
     if dirty and not allow_dirty:
         raise ReleaseError(
@@ -327,7 +353,8 @@ def prepare(dist_root: Path, version: str, output_dir: Path,
                 sdk = extract_root / stage
                 if not sdk.is_dir():
                     raise ReleaseError(f"{archive.name} does not extract to '{stage}/'")
-            manifest, sources = check_sdk(sdk, stage, version, stage_source_dir)
+            manifest, sources = check_sdk(sdk, stage, version, stage_source_dir,
+                                          download_tag=download_tag)
             target_os, arch = manifest["target"]["os"], manifest["target"]["arch"]
             if stage == "06-web":
                 runtime = manifest.get("web_runtime") or {}
@@ -407,7 +434,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="a built out/<preset>/dist directory holding the "
                              "release-tagged archives")
     parser.add_argument("--version", required=True,
-                        help="release tag, e.g. v0.4.0-preview.1")
+                        help="SDK version, e.g. v0.4.0-preview.1")
+    parser.add_argument("--download-tag", help="Git tag serving stage sources (default: SDK version)")
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--stage-source-dir", type=Path,
                         help="stage-source assets (default: <dist-root>/../stage-sources)")
@@ -426,7 +454,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         release = prepare(dist_root, args.version, args.output_dir.resolve(),
                           tuple(args.stages), parse_sdk_overrides(args.sdk),
-                          stage_source_dir, args.allow_dirty, args.dry_run)
+                          stage_source_dir, args.allow_dirty, args.dry_run,
+                          download_tag=args.download_tag)
     except ReleaseError as error:
         print(f"prepare_release_assets: {error}", file=sys.stderr)
         return 1
