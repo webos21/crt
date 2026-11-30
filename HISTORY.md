@@ -12,6 +12,37 @@ substantive update.
 
 ## 2026-11-30
 
+### A thread-lifetime stress test that also runs on Windows
+
+The [2026-11-28 thread-lifetime fixes](#2026-11-28) left no test that forces their interleavings on
+the Windows backend: `pthread_create_lifetime_test` and `pthread_detach_lifetime_test` do so by
+wrapping `pthread.c` and skip there. A separate Windows/x64 investigation of the
+same `linux-arm64` failure, begun from `97765c67`, had found a Windows symptom those entries do not
+record: 24 threads each creating 600 detached threads that end in `pthread_exit()` hung in all six
+runs (30-second limit). Six processes from an earlier loop, still present days later, had used no
+measurable CPU time and had every thread waiting. The cause on Windows was not analyzed. That
+investigation's own `pthread.c` change is not used.
+
+New ctest `pthread_detach_stress_test_runs` keeps the stress test. It forces no interleaving, uses
+the host's real backend and runs on every host: created-detached, `pthread_exit()`, self-detach and
+creator-detach, with each creator also allocating and checking its own heap blocks. A pass is
+therefore weaker evidence than one from the forced-interleaving tests.
+
+On Windows 11 x64, at `3dfbb2d3` plus the test, `windows-host-ninja-debug`:
+
+| `pthread.c` | `pthread-exit` case |
+|---|---|
+| from `97765c67` | hung in 3 of 3 runs (30-second limit, stopped after the third) |
+| `main` | no failure or hang in 20 runs |
+
+With `main`'s `pthread.c`, the other three cases had no failure in 10 runs each, `fork_thread_test`
+and `pthread_detach_test` none in 100 each, and the stress, fork and detach ctests passed 10
+repeats. On Linux/x86_64 (Ubuntu 26.04 in WSL2, clang 21.1.8) those three ctests passed 20 repeats,
+and each stress case 10 runs pinned to two CPUs. On the Linux/x86_64 build of `97765c67`, pinned to
+two CPUs, the created-detached, `pthread-exit` and self-detach cases failed 5, 3 and 7 of 20 runs
+and creator-detach none; on all 12 CPUs none failed. Only the three tests named here were built and
+run; full core CTest, macOS and arm64 were not.
+
 ### Dev SDK 0.5.0 rehearsal: separate SDK version from release download tag
 
 The [first Linux/x86_64 dry run](https://github.com/webos21/crt/actions/runs/46335087077)
