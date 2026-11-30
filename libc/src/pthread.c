@@ -92,7 +92,10 @@ void __crt_sys_thread_exit(int status) __attribute__((noreturn));
 #define CRT_MUTEX_SHARED_WORD 5
 #define CRT_RWLOCK_STATE_WORD 0
 #define CRT_RWLOCK_SHARED_WORD 1
+#define CRT_RWLOCK_WRITER_TID_WORD 2
 #define CRT_RWLOCK_WRITER_STATE (-1)
+/* Bionic's reader count has 29 bits. */
+#define CRT_RWLOCK_MAX_READERS ((1 << 29) - 1)
 
 /*
  * Real, cross-process PTHREAD_PROCESS_SHARED support is only tractable on
@@ -299,6 +302,18 @@ static int mutex_type(const pthread_mutex_t* mutex) {
 
 static int mutex_shared(const pthread_mutex_t* mutex) {
   return mutex->__private[CRT_MUTEX_SHARED_WORD] != 0;
+}
+
+/* As in Bionic, the write lock records its owner's kernel thread id, which also tells threads of
+ * different processes apart on a process-shared lock. Only the owner can read its own id there, so
+ * relaxed accesses are enough. */
+static int rwlock_owned_by_caller(const pthread_rwlock_t* rwlock) {
+  return __atomic_load_n(&rwlock->__private[CRT_RWLOCK_WRITER_TID_WORD], __ATOMIC_RELAXED) ==
+         (int)__crt_sys_thread_id();
+}
+
+static void rwlock_set_writer(pthread_rwlock_t* rwlock, int thread_id) {
+  __atomic_store_n(&rwlock->__private[CRT_RWLOCK_WRITER_TID_WORD], thread_id, __ATOMIC_RELAXED);
 }
 
 static int rwlock_shared(const pthread_rwlock_t* rwlock) {
@@ -1265,9 +1280,14 @@ int pthread_rwlock_init(pthread_rwlock_t* rwlock, const pthread_rwlockattr_t* at
   if (rwlock == 0) {
     return EINVAL;
   }
+  /* A destroyed attribute object has every bit set. */
+  if (attr != 0 && (*attr & ~CRT_RWLOCKATTR_PSHARED_BIT) != 0) {
+    return EINVAL;
+  }
   rwlock->__private[CRT_RWLOCK_STATE_WORD] = 0;
   rwlock->__private[CRT_RWLOCK_SHARED_WORD] =
       (attr != 0 && (*attr & CRT_RWLOCKATTR_PSHARED_BIT) != 0) ? 1 : 0;
+  rwlock->__private[CRT_RWLOCK_WRITER_TID_WORD] = 0;
   return 0;
 }
 
@@ -1281,47 +1301,68 @@ int pthread_rwlock_destroy(pthread_rwlock_t* rwlock) {
   return 0;
 }
 
-int pthread_rwlock_rdlock(pthread_rwlock_t* rwlock) {
+int pthread_rwlock_tryrdlock(pthread_rwlock_t* rwlock) {
   int state;
+
+  if (rwlock == 0) {
+    return EINVAL;
+  }
+  state = crt_atomic_load_acquire(rwlock_state(rwlock));
+  /* A failed exchange only says that the word changed, perhaps by another reader: give up only when
+   * the lock stops being readable. */
+  while (state >= 0) {
+    if (state >= CRT_RWLOCK_MAX_READERS) {
+      return EAGAIN;
+    }
+    if (crt_atomic_compare_exchange_acq_rel(rwlock_state(rwlock), &state, state + 1)) {
+      return 0;
+    }
+  }
+  return EBUSY;
+}
+
+int pthread_rwlock_rdlock(pthread_rwlock_t* rwlock) {
+  int result;
   int wait_result;
 
   if (rwlock == 0) {
     return EINVAL;
   }
 
+  result = pthread_rwlock_tryrdlock(rwlock);
+  if (result != EBUSY) {
+    return result;
+  }
+  if (rwlock_owned_by_caller(rwlock)) {
+    return EDEADLK;
+  }
   for (;;) {
-    state = crt_atomic_load_acquire(rwlock_state(rwlock));
-    if (state >= 0) {
-      int expected = state;
-      if (crt_atomic_compare_exchange_acq_rel(rwlock_state(rwlock), &expected, state + 1)) {
-        return 0;
-      }
-      continue;
-    }
-    wait_result = rwlock_shared(rwlock)
-                      ? __crt_wait32_shared(&rwlock->__private[CRT_RWLOCK_STATE_WORD], state)
-                      : __crt_wait32(&rwlock->__private[CRT_RWLOCK_STATE_WORD], state);
+    /* Only a writer refuses a reader, so wait on that value: if it has gone, the wait returns. */
+    wait_result =
+        rwlock_shared(rwlock)
+            ? __crt_wait32_shared(&rwlock->__private[CRT_RWLOCK_STATE_WORD], CRT_RWLOCK_WRITER_STATE)
+            : __crt_wait32(&rwlock->__private[CRT_RWLOCK_STATE_WORD], CRT_RWLOCK_WRITER_STATE);
     if (wait_result != 0 && wait_result != EINTR && wait_result != EAGAIN) {
       return wait_result;
+    }
+    result = pthread_rwlock_tryrdlock(rwlock);
+    if (result != EBUSY) {
+      return result;
     }
   }
 }
 
-int pthread_rwlock_tryrdlock(pthread_rwlock_t* rwlock) {
-  int state;
-  int expected;
+int pthread_rwlock_trywrlock(pthread_rwlock_t* rwlock) {
+  int expected = 0;
 
   if (rwlock == 0) {
     return EINVAL;
   }
-  state = crt_atomic_load_acquire(rwlock_state(rwlock));
-  if (state < 0) {
+  if (!crt_atomic_compare_exchange_acq_rel(rwlock_state(rwlock), &expected, CRT_RWLOCK_WRITER_STATE)) {
     return EBUSY;
   }
-  expected = state;
-  return crt_atomic_compare_exchange_acq_rel(rwlock_state(rwlock), &expected, state + 1)
-             ? 0
-             : EBUSY;
+  rwlock_set_writer(rwlock, (int)__crt_sys_thread_id());
+  return 0;
 }
 
 int pthread_rwlock_wrlock(pthread_rwlock_t* rwlock) {
@@ -1335,9 +1376,15 @@ int pthread_rwlock_wrlock(pthread_rwlock_t* rwlock) {
   for (;;) {
     state = 0;
     if (crt_atomic_compare_exchange_acq_rel(rwlock_state(rwlock), &state, CRT_RWLOCK_WRITER_STATE)) {
+      rwlock_set_writer(rwlock, (int)__crt_sys_thread_id());
       return 0;
     }
-    state = crt_atomic_load_acquire(rwlock_state(rwlock));
+    if (state == CRT_RWLOCK_WRITER_STATE && rwlock_owned_by_caller(rwlock)) {
+      return EDEADLK;
+    }
+    /* Wait only on the value that refused the lock: the failed exchange stored it, and it is a held
+     * one. If the last unlock has happened since, the word differs and the wait returns at once.
+     * Reading the word again could see it free and sleep after that unlock's wakeup. */
     wait_result = rwlock_shared(rwlock)
                       ? __crt_wait32_shared(&rwlock->__private[CRT_RWLOCK_STATE_WORD], state)
                       : __crt_wait32(&rwlock->__private[CRT_RWLOCK_STATE_WORD], state);
@@ -1345,17 +1392,6 @@ int pthread_rwlock_wrlock(pthread_rwlock_t* rwlock) {
       return wait_result;
     }
   }
-}
-
-int pthread_rwlock_trywrlock(pthread_rwlock_t* rwlock) {
-  int expected = 0;
-
-  if (rwlock == 0) {
-    return EINVAL;
-  }
-  return crt_atomic_compare_exchange_acq_rel(rwlock_state(rwlock), &expected, CRT_RWLOCK_WRITER_STATE)
-             ? 0
-             : EBUSY;
 }
 
 int pthread_rwlock_unlock(pthread_rwlock_t* rwlock) {
@@ -1367,6 +1403,10 @@ int pthread_rwlock_unlock(pthread_rwlock_t* rwlock) {
 
   state = crt_atomic_load_acquire(rwlock_state(rwlock));
   if (state == CRT_RWLOCK_WRITER_STATE) {
+    if (!rwlock_owned_by_caller(rwlock)) {
+      return EPERM;
+    }
+    rwlock_set_writer(rwlock, 0);
     crt_atomic_store_release(rwlock_state(rwlock), 0);
     return rwlock_shared(rwlock) ? __crt_wake32_all_shared(&rwlock->__private[CRT_RWLOCK_STATE_WORD])
                                   : __crt_wake32_all(&rwlock->__private[CRT_RWLOCK_STATE_WORD]);
@@ -1423,6 +1463,7 @@ int pthread_rwlockattr_destroy(pthread_rwlockattr_t* attr) {
   if (attr == 0) {
     return EINVAL;
   }
+  *attr = -1;
   return 0;
 }
 

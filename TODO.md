@@ -71,7 +71,9 @@ Advertise the host and runtime modes verified on the actual release bytes.
 The recorded RCs predate the 2026-11-27 signal and `fork()` runtime changes
 ([crt#38](https://github.com/webos21/crt/pull/38)). A candidate built from
 current `main` contains them: RC results do not cover that behaviour or its
-exports, so replay the affected checks on the final candidates.
+exports, so replay the affected checks on the final candidates. The candidates
+must include the [2026-11-28 thread-lifetime fixes](HISTORY.md#2026-11-28) and the
+[2026-11-30 rwlock corrections](HISTORY.md#2026-11-30).
 The [CLI release queue](https://github.com/webos21/crt-cli/blob/main/TODO.md#release-050---standalone-cli)
 owns CLI packaging and exact SDK adoption. The
 [extension release queue](https://github.com/webos21/crt-vscode/blob/main/TODO.md#release-050---vs-code-extension)
@@ -97,20 +99,6 @@ cover the follow-up scope. R05 numbers link the release work across repositories
     [macOS/arm64 RC2](docs/acceptance/release_qualification.md#macos-150-deployment-target-2026-11-26).
   - [ ] Compare the exact final candidate for each shipped host pair and
     review any ABI differences before approval.
-
-#### Linux thread lifetime follow-up
-
-The 0.5.0 candidates must include the 2026-11-28
-[`pthread_create()` use-after-free fix](HISTORY.md#linux-pthread_create-wrote-to-the-control-block-of-a-thread-that-could-already-be-freed),
-the likely cause of the `linux-arm64` `fork_thread_test` failure
-([run 45986232785](https://github.com/webos21/crt/actions/runs/45986232785)), and the
-[`pthread_detach()` and TLS-lock fixes](HISTORY.md#pthread_detach-kept-using-the-control-block-and-fork-could-copy-the-tls-lock-held)
-of the same day.
-
-- [ ] `pthread_rwlock_wrlock()` can sleep forever: after its compare-and-swap fails it reads the
-  state again and waits on that value, so a last unlock between the two leaves it waiting on 0
-  ([pthread.c](libc/src/pthread.c)). Seen as a `pthread_rwlock_contention_test` hang on
-  Linux/aarch64.
 
 #### D5 - Dev SDK application workflow
 

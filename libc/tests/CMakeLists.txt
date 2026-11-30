@@ -957,11 +957,20 @@ set_tests_properties(pthread_mutex_contention_test_runs PROPERTIES
 add_crt_test(pthread_rwlock_test pthread_rwlock_test.c)
 set_tests_properties(pthread_rwlock_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "pthread_rwlock_test: ok"
+  # A writer relocking its own lock used to wait for ever.
+  TIMEOUT 30
 )
 
 add_crt_test(pthread_rwlock_contention_test pthread_rwlock_contention_test.c)
 set_tests_properties(pthread_rwlock_contention_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "pthread_rwlock_contention_test: ok"
+)
+
+add_crt_test(pthread_rwlock_wakeup_test pthread_rwlock_wakeup_test.c)
+set_tests_properties(pthread_rwlock_wakeup_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "pthread_rwlock_wakeup_test: ok"
+  SKIP_REGULAR_EXPRESSION "pthread_rwlock_wakeup_test: skipped"
+  TIMEOUT 60
 )
 
 add_crt_test(pthread_spin_test pthread_spin_test.c)
