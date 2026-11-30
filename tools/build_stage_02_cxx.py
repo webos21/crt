@@ -142,6 +142,11 @@ def main() -> None:
     output = args.output.resolve()
     if output.exists():
         raise SystemExit(f"output already exists: {output}")
+    successor_recipe = asset / "stages" / "recipes" / "03-gfx-simple.json"
+    if successor_recipe.is_file():
+        successor_source = json.loads(successor_recipe.read_text(encoding="utf-8"))["source"]
+        if successor_source["url"] == successor_source["archive"]:
+            raise SystemExit("use an updated crt-stage-build.py to resolve the 03-gfx-simple asset URL")
     output.parent.mkdir(parents=True, exist_ok=True)
     # Keep partial products away from the requested output. Build below the
     # caller-owned work root so a space-containing work path exercises the
@@ -208,7 +213,6 @@ def main() -> None:
     # create_stage_source.py already embedded it inside this stage's own
     # source asset (CMakeLists.txt's crt-stage-02-source target), at
     # exactly this same relative path, so it only needs copying forward.
-    successor_recipe = asset / "stages" / "recipes" / "03-gfx-simple.json"
     if successor_recipe.is_file():
         recipe_dest = staged / "stages" / "recipes" / "03-gfx-simple.json"
         recipe_dest.parent.mkdir(parents=True, exist_ok=True)

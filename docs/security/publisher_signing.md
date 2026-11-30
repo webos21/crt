@@ -88,7 +88,7 @@ This does not change fingerprint independence, sign the release metadata or prov
 
 Signing is a deliberate, manual, offline step. CI never holds the private key.
 
-For new Dev SDK and CLI Previews, stage on `main` with `dry_run: false` and
+For new Dev SDK and CLI releases, stage on `main` with `dry_run: false` and
 approve the `release` environment. Staging never publishes, even with
 `dry_run: false`. Rehearsals (`dry_run: true`) do not issue a finalization
 receipt and cannot be finalized; delete the rehearsal draft or use a new tag.
@@ -109,7 +109,8 @@ receipt and cannot be finalized; delete the rehearsal draft or use a new tag.
    The finalizer uses only the receipt from the successful workflow's current
    attempt (14-day retention), re-downloads the draft, checks the exact
    payload and signature set using the pinned SPKI fingerprint, and makes
-   that draft a non-latest prerelease. It downloads and checks the assets again
+   the draft public with its recorded prerelease setting and leaves the latest
+   release unchanged. It downloads and checks the assets again
    after publication. It does not rebuild, overwrite, or republish.
 4. Verify the public files independently in a fresh workspace before changing
    any consumer pins. Record the run IDs, signer fingerprint, digests and

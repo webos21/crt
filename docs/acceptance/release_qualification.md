@@ -2134,3 +2134,121 @@ above predate that change and the accompanying `fork()` corrections, so their re
 
 Not repeated with RC2: the CLI-package, Host Tools and VS Code replays recorded with RC1. These are local candidate bytes, not a release.
 Evidence stays outside the checkouts in `crt-release-050-macos-arm64-20261126/rc2-followup/`.
+
+## Linux/x86_64 Dev SDK 0.5.0 release rehearsal (2026-11-30)
+
+Rehearsal [46350094512](https://github.com/webos21/crt/actions/runs/46350094512)
+built CRT `93fb32233fc138a7497979f0a800984a7819f250` with SDK version
+`v0.5.0` and draft tag `v0.5.0+linux.x64.2`, leaving serial 1 for the
+first publication. The producer commit passed
+[CI](https://github.com/webos21/crt/actions/runs/46341097532) and
+[SDK integration](https://github.com/webos21/crt/actions/runs/46341097541).
+The separate Ubuntu 26.04 verification runner installed the exact archive
+with signed CLI Preview `v0.1.0-preview.20261116.linux-x86_64.1`. C and C++
+each passed build, test and run, with 3 cold commands and 3 warm reuses.
+After the environment reviewer approved staging, the six draft assets
+downloaded by tag matched the six Actions artifact files byte for byte.
+The dry run issued no finalization receipt.
+
+| Payload | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Dev archive | 7701308 | `0625d660c011e4d275b7f8d33b3ca04e54f031ea363078c4e359c85ff81256be` |
+| Dev manifest | 1550 | `54dff1e22112d9278e9fc42fd9cac4fcae225d64c0f2b27af875da31262c3178` |
+| Toolchain policy | 403131 | `91955587785ae5a1fa810c4ec22b3e2267ac850c73a5ddff551be21c6ca50949` |
+| `02-cxx` source archive | 9131804 | `49028fa27106e116a94294ab863b2a9bed80cf5429b86e075f28ef3806079746` |
+| `03-gfx-simple` source archive | 841420 | `af120f6b17e738f0de23a2d576544a847711b77f9dabc0db3514ded2d029f2da` |
+| Checksums | 425 | `ee5696a81ebe1a8f4669efdfe3a6b9587410e2c1409ef4f885d6f9f06a05c333` |
+
+The installed content SHA-256 is
+`13ddf5aeb309d480b9787ede2555fed262dbf5a1865583f0c2fbe1e216c1d024`.
+The local verifier matched the hosted receipt; both source archives carry
+the producer commit and the extract's source recipes match their file
+names, digests, sizes and rehearsal URLs. Distribution validation covered
+the packaged dependencies and notices. The `03-gfx-simple` recipe
+embedded in this `02-cxx` archive matches the SDK recipe, including its
+host-specific URL. This observation triggered the common-source check
+before selecting production bytes.
+
+Against the signed November 25 Linux/x86_64 Preview, 122 ELF files and
+archives and 17 aliases remain present. The sole link-surface delta is
+three internal additions for the signal and fork fixes
+(`__crt_signal_backend_raise`, `__crt_signal_backend_default_action`,
+`__crt_linux_thread_tls_after_fork_child`). They appear in `libc.a`,
+`libc.so` (at `CRT_1.0`) and bundled `curl`. No captured import, loader,
+SONAME, runtime path or alias changed. One hundred binaries differ in bytes.
+
+On Ubuntu 26.04.1, kernel 7.0.0-44 and LLVM 21.1.8, the same archive passed
+the hidden-producer static/shared C++ HTTPS, decompression and trust cases,
+and all five C provider cases with glibc 2.43 and the pinned 2.39 loader.
+The packaged SDK also built and ran `signal_default_action_test`,
+`fork_thread_test`, `pthread_detach_stress_test`, `pthread_rwlock_test`
+and `pthread_rwlock_contention_test` in both link modes with glibc 2.43
+and in an isolated Ubuntu 24.04.5 userland with glibc 2.39. Those runs share
+the Ubuntu 26.04 host kernel. This bounds the older loader check to the
+tested userspace and runtime cases.
+
+The signed existing Host Tools `v0.1.0-hosttools.20261116.linux-x86_64.1`
+passed 40 replay checks, including isolated Ubuntu 24.04 userspace and
+CLI rejection controls. CLI `94681da`, built against the extracted SDK
+using a verified CLI Preview as seed, passed 17/17 Linux port adapter
+checks with that bundle and the pinned zlib 1.3.1 source. The second port
+build reused the exact published store key. The SDK and Host Tools
+inventories remained unchanged. These are rehearsal identities. Approval
+of production assets, offline signatures and public-byte verification
+require a separate run.
+
+Local files, ABI snapshots and receipts are retained under
+`/home/syszone/GitLocal/crt-release-050-linux-x64-20261130.RBWq4k`.
+
+## Common source archives with per-host Dev SDK release tags (2026-11-30)
+
+Linux/aarch64 rehearsal
+[46351154615](https://github.com/webos21/crt/actions/runs/46351154615) built
+the same producer commit with tag `v0.5.0+linux.arm64.2`. Package and independent
+verification passed. The signed November 16 Linux ARM64 CLI Preview built,
+tested and ran the C and C++ projects, each with 3 cold commands and 3 warm
+reuses. The extracted SDK matches the hosted verification receipt. Against the
+signed Linux ARM64 Preview, ELF comparison found the same three helper additions
+as on x86_64 and no change to imports or aliases. The older baseline predates
+current Dev profile checks. The rehearsal receipts and ABI data are retained
+in `arm64-rehearsal/`.
+
+The hosted Linux pair produced the same `03-gfx-simple` source archive.
+For `02-cxx`, the ARM64 archive SHA-256 was
+`792ec5241e1edb91dc15b27ff4a937c2014b2d22e0bff6a8b73de07193996c4d`, against
+the x86_64 digest recorded above. The only difference in archive entries
+was the host tag in the embedded `03-gfx-simple` recipe's URL. This breaks the
+[common-source contract](../design/sdk_development_contract.md#common-source-stage-assets-adopted-2026-11-02)
+when a single version ships for both architectures of an OS. The ARM64 run
+was canceled at draft approval after retaining the verification artifacts.
+
+For a per-host download tag, the producer embeds the successor recipe with
+its archive filename as the locator. The source launcher verifies the
+`02-cxx` archive, checks that its successor belongs to the same producer
+and target OS, and resolves the `03-gfx-simple` URL in the pinned release
+directory. It preserves the successor's filename, size and digest. This
+keeps the per-host releases self-contained and the installed recipes in
+schema v2, with an absolute URL. It uses the updated stage launcher for new
+archives. The previous embedded absolute URL form still works.
+
+On Linux/x86_64, the working-tree fix generated fresh assets for
+`v0.5.0+linux.x64` and `v0.5.0+linux.arm64` using the same pinned sources.
+Both tagged builds selected byte-identical archives.
+
+| Common source archive | SHA-256 in the local fix replay |
+| --- | --- |
+| `crt-v0.5.0-linux-02-cxx-source.tar.xz` | `7f2d6ec096b8a5c65be85001d532eaa937200db204a4d83e95014d615a2fbe6a` |
+| `crt-v0.5.0-linux-03-gfx-simple-source.tar.xz` | `879f5fd4802755d228ac3b8331a352d7ad0eba6612a3a214ad872980a7cb2ed3` |
+
+The Linux/x86_64 `01-c` RC1 predecessor built isolated `02-cxx` through
+the source launcher. Its emitted successor recipe matched the generated
+Linux/x86_64 recipe byte for byte. Imported libc++ static and shared
+tests and the shared-loader regression passed. That output then built
+the exact pinned `03-gfx-simple` asset and passed distribution verification,
+window smoke tests, and an external sample run. The focused source and
+release tooling suite passed 86 tests. Local inputs and logs are in
+`common-source-replay/` under the rehearsal evidence directory above.
+
+These archives exercise the working-tree fix. Run a clean producer build
+for both architectures of Linux and Windows. Compare the source archive
+names, lengths and SHA-256 values for each OS before signing.

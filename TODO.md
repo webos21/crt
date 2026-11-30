@@ -157,6 +157,10 @@ cover the follow-up scope. R05 numbers link the release work across repositories
   - [x] State the [0.5.0 trust policy](docs/design/dev_preview_trust.md#development-sdk-050-trust-policy)
     and prepare the [reviewed notes](docs/releases/release_notes_v0.5.0_dev_sdk.md).
   - [ ] Rehearse a `dry_run` per host (the first run with a `+` tag).
+    [Linux/x86_64 rehearsal](docs/acceptance/release_qualification.md#linuxx86_64-dev-sdk-050-release-rehearsal-2026-11-30)
+    passed draft staging. Replay the
+    [common-source fix](docs/acceptance/release_qualification.md#common-source-archives-with-per-host-dev-sdk-release-tags-2026-11-30)
+    on a clean revision and compare the two architectures' source assets for Linux and Windows.
   - [ ] Stage, sign, publish and verify the exact final assets.
 
 #### D7 - Release compatibility

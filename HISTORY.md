@@ -12,6 +12,18 @@ substantive update.
 
 ## 2026-11-30
 
+### Verify the Linux/x86_64 Dev SDK 0.5.0 rehearsal draft
+
+The [rehearsal record](docs/acceptance/release_qualification.md#linuxx86_64-dev-sdk-050-release-rehearsal-2026-11-30)
+captures the approved `+` draft, exact asset hashes, installed ABI delta,
+and the C/C++ and Host Tools replays on the staged bytes.
+
+### Preserve common Dev SDK source archives across host release tags
+
+The [source-stage replay](docs/acceptance/release_qualification.md#common-source-archives-with-per-host-dev-sdk-release-tags-2026-11-30)
+records the embedded URL mismatch, the common archive fix, and the isolated
+Linux `01-c → 02-cxx → 03-gfx-simple` build.
+
 ### A thread-lifetime stress test that also runs on Windows
 
 The [2026-11-28 thread-lifetime fixes](#2026-11-28) left no test that forces their interleavings on
