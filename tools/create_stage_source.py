@@ -582,6 +582,7 @@ def main() -> None:
         raise SystemExit("stage source inputs are missing: " + ", ".join(missing))
 
     successor_stage = None
+    successor_overrides = {}
     if args.successor_recipe is not None:
         successor_stage = STAGE_SUCCESSORS.get(args.stage)
         if successor_stage is None:
@@ -599,6 +600,11 @@ def main() -> None:
         if (not successor_asset.is_file() or successor_asset.stat().st_size != source["size"]
                 or hashlib.sha256(successor_asset.read_bytes()).hexdigest() != source["sha256"]):
             raise SystemExit("successor recipe does not match its actual local source archive")
+        if args.stage == "02-cxx" and args.download_tag and args.download_tag != args.release_tag:
+            # The 02 archive is common to all architectures. The stage launcher
+            # resolves this asset name beside the pinned 02 URL before building.
+            source["url"] = source["archive"]
+            successor_overrides[args.successor_recipe] = (json.dumps(successor, indent=2) + "\n").encode("utf-8")
 
     asset_name = f"crt-{args.release_tag}-{args.target_os}-{args.stage}-source.tar.xz"
     asset = output_dir / asset_name
@@ -640,7 +646,8 @@ def main() -> None:
                 add_path(tar, source_root / relative, PurePosixPath("sources") / relative, overrides, source_modes)
             if successor_stage is not None:
                 add_path(tar, args.successor_recipe,
-                          PurePosixPath("stages") / "recipes" / f"{successor_stage}.json")
+                          PurePosixPath("stages") / "recipes" / f"{successor_stage}.json",
+                          successor_overrides)
 
     digest = hashlib.sha256(asset.read_bytes()).hexdigest()
     recipe = {

@@ -1,6 +1,7 @@
 """Source candidates are immutable and successor recipes bind actual archives."""
 
 import json
+import runpy
 import shutil
 import sys
 import tarfile
@@ -12,6 +13,9 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).parent))
 import create_stage_source as creator
 import build_stage_02_cxx as stage02
+
+
+bind_cxx_successor = runpy.run_path(str(Path(__file__).with_name("crt-stage-build.py")))["bind_cxx_successor"]
 
 
 class Stage02Manifest(unittest.TestCase):
@@ -64,11 +68,13 @@ class SourceCandidates(unittest.TestCase):
         self.stages.start()
         self.addCleanup(self.stages.stop)
 
-    def generate(self, output, stage='03-gfx-simple', os_name='linux', successor=None):
+    def generate(self, output, stage='03-gfx-simple', os_name='linux', successor=None, download_tag=None):
         args = ['create_stage_source', '--root', str(self.root), '--stage', stage, '--target-os', os_name,
                 '--source-root', str(self.root / 'sources'), '--output-dir', str(output), '--release-tag', 'v0.4.0-candidate.1']
         if successor:
             args += ['--successor-recipe', str(successor)]
+        if download_tag:
+            args += ['--download-tag', download_tag]
         with patch.object(sys, 'argv', args):
             creator.main()
         return json.loads((output / (stage + '.json')).read_text())
@@ -93,10 +99,11 @@ class SourceCandidates(unittest.TestCase):
         self.assertEqual(asset.read_bytes(), previous)
         self.assertEqual(json.loads((output / '03-gfx-simple.json').read_text()), first)
 
-    def predecessor(self, successor):
+    def predecessor(self, successor, output=None, download_tag=None):
         with patch.dict(creator.STAGES, {'02-cxx': dict(self.spec, input_stage='01-c')}), \
                 patch.object(creator, 'canonical_runtime_sources', return_value=({}, {'format': 1, 'files': []})):
-            return self.generate(self.root / 'predecessor', stage='02-cxx', successor=successor)
+            return self.generate(output or self.root / 'predecessor', stage='02-cxx', successor=successor,
+                                 download_tag=download_tag)
 
     def test_embedded_successor_matches_actual_archive(self):
         output = self.root / 'successor'
@@ -105,6 +112,35 @@ class SourceCandidates(unittest.TestCase):
         with tarfile.open(self.root / 'predecessor' / result['source']['archive']) as archive:
             embedded = json.load(archive.extractfile('stages/recipes/03-gfx-simple.json'))
         self.assertEqual(embedded, expected)
+
+    def test_host_download_tags_share_archives_and_bind_the_successor(self):
+        archives = []
+        for host in ('linux.x64', 'linux.arm64'):
+            tag = 'v0.4.0-candidate.1+' + host
+            output = self.root / host
+            expected = self.generate(output, download_tag=tag)
+            parent = self.predecessor(output / '03-gfx-simple.json', output, tag)
+            asset = output / parent['source']['archive']
+            archives.append([asset.read_bytes(), (output / expected['source']['archive']).read_bytes()])
+            unpacked = output / 'asset'
+            embedded_name = 'stages/recipes/03-gfx-simple.json'
+            with tarfile.open(asset) as archive:
+                archive.extract(embedded_name, unpacked, filter='data')
+            path = unpacked / embedded_name
+            embedded = json.loads(path.read_text())
+            source = embedded['source']
+            self.assertEqual(source['url'], source['archive'])
+            self.assertEqual(source['sha256'], expected['source']['sha256'])
+            self.assertEqual(source['size'], expected['source']['size'])
+            source['source_commit'] = 'b' * 40
+            path.write_text(json.dumps(embedded))
+            with self.assertRaisesRegex(ValueError, 'does not match the pinned'):
+                bind_cxx_successor(unpacked, parent)
+            source['source_commit'] = expected['source']['source_commit']
+            path.write_text(json.dumps(embedded))
+            bind_cxx_successor(unpacked, parent)
+            self.assertEqual(json.loads(path.read_text()), expected)
+        self.assertEqual(archives[0], archives[1])
 
     def test_tampered_successor_archive_rejected(self):
         output = self.root / 'successor'

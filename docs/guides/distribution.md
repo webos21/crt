@@ -356,10 +356,12 @@ the packaged CRT mksh. MSYS and Git Bash are not distribution prerequisites.
 Archive names carry version, OS, architecture, and stage, for example
 `crt-development-windows-x86_64-01-c.zip` and
 `crt-development-linux-aarch64-04-gfx-media.tar.xz`. A release replaces the
-`development` token with the project release tag: configuring with
-`-DCRT_RELEASE_TAG=<tag>` sets the SDK `VERSION` files, the archive names, and
-the download URLs in the packaged stage recipes together, and
-`tools/prepare_release_assets.py` then collects and checks the result. See
+`development` token with the release version. Configure
+`-DCRT_RELEASE_TAG=<version>` to set the SDK `VERSION` files and archive names.
+Stage recipes use that version in their download URLs by default. For a
+per-host release, `-DCRT_RELEASE_DOWNLOAD_TAG=<tag>` sets the URL tag.
+`tools/prepare_release_assets.py` checks both identities. See the
+[Dev SDK release workflow](sdk_ci.md#releasing-a-dev-sdk-sdk-releaseyml) and
 [`release_preview.md`](release_preview.md).
 
 ## Source-stage bootstrap chain
@@ -383,6 +385,12 @@ target architectures under the [adopted common-source contract](../design/sdk_de
 Use the same selected bytes and recipe size/hash for all architectures of that
 version/OS/stage; binary SDK names still include architecture. Do not merge
 same-named, different-hash per-host candidates into a release directory.
+For per-host tags the common `02-cxx` archive stores the successor locator
+as the `03-gfx-simple` asset's filename. The packaged stage launcher resolves
+it alongside the pinned `02-cxx` download URL before running the entry point.
+The installed successor recipe carries the resolved URL and the original
+commit, filename, size and digest. Use the launcher packaged with the
+predecessor SDK for this source-stage transition.
 
 All paths recorded in `redistributed_dependencies` are normalized portable
 relative paths. Verification rejects absolute, drive-relative, parent-

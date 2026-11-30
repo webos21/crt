@@ -14,8 +14,8 @@ separate step that reuses this flow.
 | `crt-cli` | the `crt-cli` executable | the CLI | the *published* Dev SDK, pinned by digest and publisher signature |
 
 Neither repository rebuilds the other's source. The producer publishes and signs; the consumer adopts through its own pin promotion
-([policy](https://github.com/webos21/crt-cli/blob/main/docs/guides/development.md#ci-pin-promotion)). The order is always
-publish -> sign -> update the consumer lock.
+([policy](https://github.com/webos21/crt-cli/blob/main/docs/guides/development.md#ci-pin-promotion)). Sign the verified draft, publish it,
+and verify the public bytes before updating the consumer lock.
 
 ## Workflows
 
@@ -25,7 +25,7 @@ publish -> sign -> update the consumer lock.
 | `host-tools.yml` | manual | assembles and replays the independent host-tools bundle | nothing (artifacts only) |
 | `sdk-integration.yml` | SDK-relevant push to `main`, weekly, manual | builds `crt-dev-release` on Linux x86_64/aarch64, macOS/arm64 and Windows/x64 and arm64, verifies the asset set from its bytes, runs the extracted archive as an external consumer with the producer checkout hidden | nothing (14-day artifacts) |
 | `sdk-release.yml` | manual, `dry_run` default true | plan -> package -> verify -> approval-gated draft | no public release; non-rehearsals issue a stage receipt |
-| `finalize-release.yml` | manual, eligible stage run ID | load the stage receipt, approve, verify all detached signatures and exact assets | the verified non-latest prerelease |
+| `finalize-release.yml` | manual, eligible stage run ID | load the stage receipt, approve, verify all detached signatures and exact assets | the verified release with the draft's prerelease setting, without making it latest |
 
 `main` is protected by the repository ruleset `main requires CI gate` (the same shape as crt-cli's): the branch cannot be deleted or force-pushed and the
 `CI gate` status must pass; the repository admin role bypasses it. A required check cannot sit behind `paths-ignore` (a workflow that never starts
@@ -148,11 +148,10 @@ stage-source download URL, never in an asset name. Releases are created with
 `--latest=false`; consumers pin a tag. The earlier
 `v0.0.1-preview.<date>.<os>.<arch>.<serial>` Previews stay as published.
 
-**Not yet exercised:** no 0.5.0 release has been staged. GitHub's handling of
-`+` in this tag (draft creation, `gh release download`, the tag ref check, the
-public download URL and the CLI's redirect policy) is verified only against
-fakes. The first `dry_run` covers the draft steps; the public URL needs the
-first published release. The [Preview trust policy](../design/dev_preview_trust.md)
+The first `dry_run` checks draft creation and authenticated download by the
+`+` tag. The first publication checks the public download URL and the CLI's
+redirect policy. Follow the [rehearsal record](../acceptance/release_qualification.md#linuxx86_64-dev-sdk-050-release-rehearsal-2026-11-30)
+for the steps already exercised. The [Preview trust policy](../design/dev_preview_trust.md)
 has a [0.5.0 section](../design/dev_preview_trust.md#development-sdk-050-trust-policy)
 for these releases. Reserve serial 1 for the first publication, and use a
 separate unused serial for each rehearsal. Approve and finish one draft

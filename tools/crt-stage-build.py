@@ -59,6 +59,29 @@ def safe_extract(archive: Path, destination: Path) -> None:
         tar.extractall(destination)
 
 
+def bind_cxx_successor(source_dir: Path, recipe: dict) -> None:
+    path = source_dir / "stages" / "recipes" / "03-gfx-simple.json"
+    if not path.is_file():
+        return
+    successor = json.loads(path.read_text(encoding="utf-8"))
+    validate_recipe(successor)
+    source = successor["source"]
+    if source["url"] != source["archive"]:
+        return
+    parent = recipe["source"]
+    if (successor["input_stage"] != recipe["output_stage"]
+            or successor["target"] != recipe["target"]
+            or source["source_commit"] != parent["source_commit"]):
+        raise ValueError("embedded successor does not match the pinned 02-cxx recipe")
+    location = urllib.parse.urlsplit(parent["url"])
+    if (location.scheme not in ("http", "https") or not location.netloc
+            or location.query or location.fragment
+            or urllib.parse.unquote(location.path.rsplit("/", 1)[-1]) != parent["archive"]):
+        raise ValueError("resolving the embedded successor requires the pinned 02-cxx release asset URL")
+    source["url"] = urllib.parse.urljoin(parent["url"], urllib.parse.quote(source["archive"], safe=""))
+    path.write_text(json.dumps(successor, indent=2) + "\n", encoding="utf-8")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sdk-root", required=True, type=Path)
@@ -130,6 +153,11 @@ def main() -> None:
         raise SystemExit("stage entrypoint escapes the extracted source") from exc
     if not entrypoint.is_file():
         raise SystemExit(f"stage entrypoint is missing: {entrypoint}")
+    if recipe["output_stage"] == "02-cxx":
+        try:
+            bind_cxx_successor(source_dir, recipe)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
     if recipe["output_stage"] == "06-web":
         # Explicit execution metadata, not a source-code patch: an external
         # recipe override must also become the output SDK's rebuild recipe.
