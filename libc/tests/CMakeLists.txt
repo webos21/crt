@@ -718,6 +718,12 @@ set_tests_properties(pthread_detach_lifetime_test_runs PROPERTIES
   TIMEOUT 60
 )
 
+add_crt_test(pthread_detach_stress_test pthread_detach_stress_test.c)
+set_tests_properties(pthread_detach_stress_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "pthread_detach_stress_test: ok"
+  TIMEOUT 120
+)
+
 add_crt_test(fork_tls_lock_test fork_tls_lock_test.c)
 set_tests_properties(fork_tls_lock_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "fork_tls_lock_test: ok"
