@@ -40,13 +40,15 @@ if(Python3_Interpreter_FOUND)
   endif()
   add_custom_target(crt-dev-release
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/crt_sdk_release.py"
-      --profile dev --version "${CRT_RELEASE_TAG}" --development-sdk "${CRT_DEV_OUTPUT}"
+      --profile dev --version "${CRT_RELEASE_TAG}" --download-tag "${CRT_EFFECTIVE_DOWNLOAD_TAG}"
+      --development-sdk "${CRT_DEV_OUTPUT}"
       --full-sdk "${crt_dev_predecessor}" --source-assets "${CRT_STAGE_SOURCE_ROOT}"
       --output-dir "${CRT_RELEASE_OUTPUT_ROOT}/dev"
     DEPENDS ${crt_dev_release_depends} VERBATIM USES_TERMINAL)
   add_custom_target(crt-full-release
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/crt_sdk_release.py"
-      --profile full --version "${CRT_RELEASE_TAG}" --development-sdk "${CRT_DEV_OUTPUT}"
+      --profile full --version "${CRT_RELEASE_TAG}" --download-tag "${CRT_EFFECTIVE_DOWNLOAD_TAG}"
+      --development-sdk "${CRT_DEV_OUTPUT}"
       --full-sdk "${crt_release_sdk}" --source-assets "${CRT_STAGE_SOURCE_ROOT}"
       --output-dir "${CRT_RELEASE_OUTPUT_ROOT}/full"
     DEPENDS ${crt_full_release_depends} VERBATIM USES_TERMINAL)

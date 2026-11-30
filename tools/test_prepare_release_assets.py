@@ -69,9 +69,16 @@ class VersionAndNames(unittest.TestCase):
             self.assertEqual(release.validate_version(version), version)
 
     def test_rejects_development_and_malformed_versions(self):
-        for version in ("development", "0.4.0", "v0.4", "v0.4.0-", "v0.4.0 preview", ""):
+        for version in ("development", "0.4.0", "v0.4", "v0.4.0-", "v0.4.0 preview",
+                        "", "v0.5.0+linux.x64.99"):
             with self.assertRaises(release.ReleaseError, msg=version):
                 release.validate_version(version)
+
+    def test_download_tag_cannot_escape_the_version_or_url_segment(self):
+        for tag in ("v0.4.0", "v0.5.0+", "v0.5.0+linux/99",
+                    "v0.5.0+linux%2Fx64", "v0.5.0+linux..99", "v0.5.0+linux?99"):
+            with self.assertRaises(release.ReleaseError, msg=tag):
+                release.validate_download_tag("v0.5.0", tag)
 
     def test_archive_names_carry_version_os_arch_stage(self):
         self.assertEqual(
@@ -177,6 +184,35 @@ class ReleaseGrade(TempCase):
 
 
 class Recipes(TempCase):
+    def test_host_release_tag_is_separate_from_sdk_version(self):
+        version = "v0.5.0"
+        tag = f"{version}+linux.x64.99"
+        sources = self.tmp / "stage-sources"
+        recipes = [(stage, make_asset(sources, f"crt-{version}-linux-{stage}-source.tar.xz", version=tag))
+                   for stage in ("02-cxx", "03-gfx-simple")]
+        sdk = make_sdk(self.tmp / "sdk", "02-cxx", version=version, recipes=recipes)
+
+        with mock.patch.object(release, "run_verify"):
+            _, collected = release.check_sdk(sdk, "02-cxx", version, sources, download_tag=tag)
+            self.assertEqual([asset.name for asset in collected], [recipe["archive"] for _, recipe in recipes])
+            for wrong_tag in (None, version + "+linux.x64.98", version + "+macos.arm64"):
+                with self.assertRaisesRegex(release.ReleaseError, "does not point at release"):
+                    release.check_sdk(sdk, "02-cxx", version, sources, download_tag=wrong_tag)
+            (sdk / "VERSION").write_text(tag + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(release.ReleaseError, "VERSION is"):
+                release.check_sdk(sdk, "02-cxx", version, sources, download_tag=tag)
+
+    def test_download_path_must_name_the_pinned_asset(self):
+        sources = self.tmp / "stage-sources"
+        recipe = make_asset(sources, "a-source.tar.xz")
+        wrong = dict(recipe, url=recipe["url"].replace("a-source", "b-source"))
+        query = dict(recipe, url="https://github.com/other?path=" + recipe["url"])
+        sdk = make_sdk(self.tmp / "sdk", "01-c", recipes=[("wrong", wrong), ("query", query)])
+        problems, assets = release.recipe_problems(sdk, TAG, sources)
+        self.assertEqual(assets, [])
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(all("does not point at release" in p for p in problems))
+
     def test_matching_recipe_and_asset_are_collected(self):
         sources = self.tmp / "stage-sources"
         recipe = make_asset(sources, "crt-v0.4.0-preview.1-windows-02-cxx-source.tar.xz")

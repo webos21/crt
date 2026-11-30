@@ -43,7 +43,7 @@ def check_pair(development, full, version):
     if manifest.get("target") != full_manifest.get("target"):
         raise release.ReleaseError("Development/Full target mismatch")
     if any((sdk / "VERSION").read_text().strip() != version for sdk in (development, full)):
-        raise release.ReleaseError("Development/Full VERSION must equal the release tag")
+        raise release.ReleaseError("Development/Full VERSION must equal the SDK release version")
     if dev.runtime_digests(development) != dev.runtime_digests(full):
         raise release.ReleaseError("Development/Full inherited runtime bytes differ")
 
@@ -73,12 +73,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", required=True, choices=("dev", "full"))
     parser.add_argument("--version", required=True)
+    parser.add_argument("--download-tag", help="Git tag serving stage sources (default: SDK version)")
     parser.add_argument("--development-sdk", required=True, type=Path)
     parser.add_argument("--full-sdk", required=True, type=Path)
     parser.add_argument("--source-assets", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     args = parser.parse_args(argv)
     release.validate_version(args.version)  # reject the local 'development' tag first
+    args.download_tag = release.validate_download_tag(args.version, args.download_tag)
     dirty = subprocess.check_output(["git", "-C", str(ROOT), "status", "--porcelain"], text=True).strip()
     if dirty:
         raise release.ReleaseError("release requires a clean producer tree")
@@ -246,11 +248,13 @@ def assemble(args, development, full):
             canonical = Path(temp) / "06-web"
             shutil.copytree(full, canonical, symlinks=True)
             release.prepare(args.source_assets.parent / "dist", args.version, args.output_dir,
-                            ("06-web",), {"06-web": canonical}, args.source_assets, False, False)
+                            ("06-web",), {"06-web": canonical}, args.source_assets, False, False,
+                            download_tag=args.download_tag)
     else:
         # Reuse the ordinary recipe/asset gate without pretending dev is a
         # cumulative stage or weakening the Full 02-cxx/06-web release gates.
-        _, sources = release.check_sdk(development, "02-cxx", args.version, args.source_assets)
+        _, sources = release.check_sdk(development, "02-cxx", args.version, args.source_assets,
+                                       download_tag=args.download_tag)
         target = json.loads((development / "manifest.json").read_text())["target"]
         args.output_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="crt dev release ") as temp:

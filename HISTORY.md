@@ -12,6 +12,20 @@ substantive update.
 
 ## 2026-11-30
 
+### Dev SDK 0.5.0 rehearsal: separate SDK version from release download tag
+
+The [first Linux/x86_64 dry run](https://github.com/webos21/crt/actions/runs/46335087077)
+built the Dev SDK and passed the installed C/C++ smoke checks, but the collector
+rejected the `02-cxx` and `03-gfx-simple` source URLs. It expected the SDK
+version `v0.5.0` where the source recipes correctly recorded the host's GitHub
+tag `v0.5.0+linux.x64.99`. No draft or release was created.
+
+Dev and Full collectors now receive the effective download tag separately.
+They still check `VERSION` against the SDK version and require each recipe's
+exact download tag, filename, size and SHA-256. Tests cover the rehearsal
+tag, wrong host/serial, wrong filename, and the unchanged SDK version.
+This fixes the collection gate; it is not evidence of signed publication.
+
 ### pthread_rwlock_wrlock() could sleep forever on a free lock
 
 After its compare-and-swap failed, `pthread_rwlock_wrlock()` read the state word again and waited on
