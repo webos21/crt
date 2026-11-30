@@ -1,5 +1,27 @@
 # Development Preview Trust and Promotion
 
+## Development SDK 0.5.0 trust policy
+
+The `webos21/crt` per-host Dev SDK uses the exact reviewed `v0.5.0+<host>`
+tag (with a serial suffix for a replacement), producer commit, manifest
+size and SHA-256, archive digest, compiler policy and installed-content
+identity. Follow the [Dev SDK release procedure](../guides/sdk_ci.md#releasing-a-dev-sdk-sdk-releaseyml).
+These are non-prerelease releases, but they are not a `latest` channel,
+an implicit trust default or an instruction to update existing project pins.
+
+Stage and finalize on `main` with separate approvals. The owner signs every
+payload offline; the finalizer checks the exact staged inventory and
+signatures with the [pinned publisher key](../security/publisher_signing.md#the-publisher-key).
+Verify an unauthenticated public download of each relevant asset against
+the independently trusted digests and its own signature before adopting it.
+Use verified HTTPS and the CLI's explicit GitHub release redirect policy;
+do not use a generic fallback or accept a checksum as publisher identity.
+This policy introduces no new key or default download authority. OS code
+signing and the manual Host Tools path remain separate. Do not move tags
+or replace published bytes; qualify and sign a new serial to replace them.
+
+The records below describe earlier Previews and their original trust scope.
+
 ## Bounded policy adopted 2026-11-10
 
 The owner authorized source publication, trust-metadata review and SDK promotion

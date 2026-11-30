@@ -154,8 +154,10 @@ cover the follow-up scope. R05 numbers link the release work across repositories
   - [x] Define and implement the rules: SDK version `v0.5.0` on every host,
     one non-prerelease release per host tagged `v0.5.0+<host>`
     ([rules](docs/guides/sdk_ci.md#releasing-a-dev-sdk-sdk-releaseyml)).
-  - [ ] State the trust policy of these releases, rehearse a `dry_run` per
-    host (the first run with a `+` tag), then stage, sign, publish and verify.
+  - [x] State the [0.5.0 trust policy](docs/design/dev_preview_trust.md#development-sdk-050-trust-policy)
+    and prepare the [reviewed notes](docs/releases/release_notes_v0.5.0_dev_sdk.md).
+  - [ ] Rehearse a `dry_run` per host (the first run with a `+` tag).
+  - [ ] Stage, sign, publish and verify the exact final assets.
 
 #### D7 - Release compatibility
 

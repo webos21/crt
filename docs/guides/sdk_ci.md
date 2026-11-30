@@ -153,7 +153,12 @@ stage-source download URL, never in an asset name. Releases are created with
 public download URL and the CLI's redirect policy) is verified only against
 fakes. The first `dry_run` covers the draft steps; the public URL needs the
 first published release. The [Preview trust policy](../design/dev_preview_trust.md)
-does not yet state the policy of these releases.
+has a [0.5.0 section](../design/dev_preview_trust.md#development-sdk-050-trust-policy)
+for these releases. Reserve serial 1 for the first publication, and use a
+separate unused serial for each rehearsal. Approve and finish one draft
+job before starting the next host's rehearsal: the draft jobs share the
+`release-publication` concurrency group, and a newly pending job can
+replace a pending job in that group.
 
 Host keys: `linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64` and
 `windows-arm64`. All five have pins and run the normal consumer smoke.
@@ -161,6 +166,11 @@ Host keys: `linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64` and
 **Notes** are a reviewed file: copy `docs/releases/sdk_release_notes_template.md` to `docs/releases/release_notes_<tag>.md` in a commit that precedes the release
 commit. The workflow fills `{{TAG}} {{COMMIT}} {{TARGET}} {{MANIFEST_SHA256}} {{MANIFEST_BYTES}} {{CONTENT_SHA256}} {{ASSET_TABLE}}` from the verified bytes; any other token,
 or a template without the pins, stops it.
+Use the reviewed [0.5.0 Dev SDK notes](../releases/release_notes_v0.5.0_dev_sdk.md)
+for the common claims. Review the exact candidate for ABI, source and notice
+correspondence, and affected native consumer and Host Tools combinations
+before authorizing publication. A rehearsal or an earlier CI SDK does not
+authorize publication of a separately built package.
 
 **Finalization.** With `dry_run: false` the stage job retains the draft receipt
 for 14 days. Follow the [offline signing procedure](../security/publisher_signing.md#signing-procedure-owner)
