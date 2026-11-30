@@ -10,6 +10,63 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-11-30
+
+### pthread_rwlock_wrlock() could sleep forever on a free lock
+
+After its compare-and-swap failed, `pthread_rwlock_wrlock()` read the state word again and waited on
+that value. If the last unlock fell between the two, it read 0 and slept on a free lock after the only
+wakeup had been sent. `pthread_rwlock_rdlock()` waits on the value it tested and was not affected.
+
+The writer now waits on the value the failed exchange returned. The exchange is a strong one from 0,
+so that value is always a held state: if the lock was released since, the word differs and the wait
+returns at once; if it still matches, a holder's last unlock is yet to come and will wake it. This
+keeps CRT's single-word design. It does not adopt
+[Bionic's pending counts and wakeup serials](https://android.googlesource.com/platform/bionic/+/refs/heads/main/libc/bionic/pthread_rwlock.cpp),
+which likewise never sleep on a state from which the lock could be taken.
+
+New ctest `pthread_rwlock_wakeup_test_runs` owns `pthread.c` and releases the lock right after the
+writer's exchange has failed, for private and process-shared locks held by a reader or by a writer
+on a second thread. Its waits are limited to two seconds, so a lost wakeup fails instead of hanging.
+All four cases failed on the old code on macOS/arm64 and Linux/aarch64.
+
+On native arm64 Ubuntu 24.04 (clang 21.1.8) in Docker, 20 parallel loops of the unchanged
+`pthread_rwlock_contention_test` with a 20-second limit per run reproduced the hang on the old code:
+three loops hung, at runs 648, 1,637 and 2,742.
+
+### rwlock results and errors follow Bionic
+
+Comparing the CRT rwlock functions with
+[Bionic's](https://android.googlesource.com/platform/bionic/+/refs/heads/main/libc/bionic/pthread_rwlock.cpp)
+found further differences, now corrected:
+
+| Case | Before | Now, as in Bionic |
+| --- | --- | --- |
+| another reader changes the count during `tryrdlock()` | `EBUSY` | retries while the lock is readable |
+| the reader count is full (2^29 - 1) | no check | `EAGAIN` |
+| the write owner calls `rdlock()` or `wrlock()` | slept for ever | `EDEADLK` |
+| another thread unlocks a write lock | released it | `EPERM`, the lock stays held |
+| `init()` with a destroyed attribute object | succeeded | `EINVAL` |
+
+The write lock now records its owner's kernel thread id in the lock object, and
+`pthread_rwlockattr_destroy()` sets every bit of the attribute. The writer paths read that id with a
+system call, which Bionic takes from its thread structure; read locks that succeed at once do not
+read it. As in Bionic, the child of a `fork()` has another thread id and cannot release a write lock
+its parent's thread held. CRT keeps returning `EINVAL` for null pointers, where Bionic does not
+check, `ENOTSUP` for a process-shared attribute on Windows, and its single-word wait design.
+
+`pthread_rwlock_test` covers the ownership and attribute cases on every host; its old expectation that
+a destroyed attribute works was corrected. `pthread_rwlock_wakeup_test` forces the second reader and
+fills the reader count. Before the change both tests failed.
+
+Final verification: `cmake --workflow --preset linux-host-ninja-debug` passed 154 of 154 in the
+container above (network off, pinned `make` source from a local cache), and the
+`macos-host-ninja-debug` workflow on macOS/arm64 had no failure in 153 tests (the three Linux-only
+fixtures skip). The three rwlock tests had no failure in 3,000 repeats each on Linux (20 in
+parallel) and 1,000 each on macOS, and 20 parallel loops of 20,000 contention runs had none on
+Linux. Windows (both targets passed a Clang syntax check of `pthread.c` and `pthread_rwlock_test.c`)
+and Linux/x86_64 were not built or run locally; `pthread_rwlock_wakeup_test` skips on Windows.
+
 ## 2026-11-28
 
 ### Linux/aarch64 declined native thread TLS for most thread pointer alignments
@@ -40,7 +97,7 @@ Verified natively (not emulated) on arm64 Ubuntu 24.04.5 in Docker Desktop on Ap
 parallel, 30 of the 31 pthread and fork tests had no failure. The excluded
 `pthread_rwlock_contention_test` had hung in earlier repeats on `36abfc73`, with and without the TLS
 fix (on repeat 679 of a run without it); that is the `pthread_rwlock_wrlock()` lost wakeup listed in
-[TODO.md](TODO.md#linux-thread-lifetime-follow-up). Also on `36abfc73` with the fix, an uncommitted
+[fixed on 2026-11-30](#pthread_rwlock_wrlock-could-sleep-forever-on-a-free-lock). Also on `36abfc73` with the fix, an uncommitted
 fixture with `__thread` variables aligned to 8, 32, 128, 256 and 4096 bytes passed. Linux/x86_64,
 macOS and Windows were not built or run with this change; the changed library code is compiled only
 for Linux/aarch64, and the new test skips elsewhere.
