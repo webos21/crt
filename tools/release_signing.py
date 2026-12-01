@@ -212,9 +212,12 @@ def finalize(repo, run_id, key, work):
     verify_signatures(before, payload, key)
     verify_tag(repo, tag, commit)
     require(release_view(repo, release_id) == view, "draft or asset inventory changed during verification")
-    # Publish by immutable release ID, not by tag lookup. The API has no atomic
-    # compare-and-publish operation for the verified inventory.
-    api(repo, f"releases/{release_id}", "--method", "PATCH", "-F", "draft=false", "-f", "make_latest=false")
+    # The API has no atomic compare-and-publish operation for the verified
+    # inventory. Include the verified tag and commit: an update that omits
+    # the tag can clear the intended tag of a draft.
+    api(repo, f"releases/{release_id}", "--method", "PATCH",
+        "-f", f"tag_name={tag}", "-f", f"target_commitish={commit}",
+        "-F", "draft=false", "-f", "make_latest=false")
     try:
         verify_tag(repo, tag, commit, required=True)
         require(release_view(repo, release_id) == {**view, "draft": False},

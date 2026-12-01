@@ -119,7 +119,9 @@ class FinalizeFlow(unittest.TestCase):
                 return encoded(self.refs)
             if endpoint.endswith("/releases/30"):
                 if "PATCH" in args:
-                    self.assertEqual(args[1:-1], ("--method", "PATCH", "-F", "draft=false", "-f", "make_latest=false"))
+                    self.assertEqual(args[1:-1], ("--method", "PATCH",
+                                                 "-f", f"tag_name={TAG}", "-f", f"target_commitish={COMMIT}",
+                                                 "-F", "draft=false", "-f", "make_latest=false"))
                     self.patch_count += 1
                     self.release["draft"] = False
                     self.refs = [{"ref": f"refs/tags/{TAG}", "object": {"type": "commit", "sha": COMMIT}}]

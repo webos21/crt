@@ -156,12 +156,15 @@ cover the follow-up scope. R05 numbers link the release work across repositories
     ([rules](docs/guides/sdk_ci.md#releasing-a-dev-sdk-sdk-releaseyml)).
   - [x] State the [0.5.0 trust policy](docs/design/dev_preview_trust.md#development-sdk-050-trust-policy)
     and prepare the [reviewed notes](docs/releases/release_notes_v0.5.0_dev_sdk.md).
-  - [ ] Rehearse a `dry_run` per host (the first run with a `+` tag).
-    [Linux/x86_64 rehearsal](docs/acceptance/release_qualification.md#linuxx86_64-dev-sdk-050-release-rehearsal-2026-11-30)
-    passed draft staging. Replay the
-    [common-source fix](docs/acceptance/release_qualification.md#common-source-archives-with-per-host-dev-sdk-release-tags-2026-11-30)
-    on a clean revision and compare the two architectures' source assets for Linux and Windows.
+  - [x] Rehearse a `dry_run` per host with the `+` tag and verify the
+    [five drafts and shared source archives](docs/acceptance/release_qualification.md#five-host-dev-sdk-050-rehearsal-closure-2026-12-01).
   - [ ] Stage, sign, publish and verify the exact final assets.
+    [Linux/x86_64 production qualification](docs/acceptance/release_qualification.md#linuxx86_64-dev-sdk-050-production-qualification-2026-12-01)
+    verified all six production signatures for `v0.5.0+linux.x64`. The
+    [Linux/aarch64 production draft](docs/acceptance/release_qualification.md#linuxaarch64-dev-sdk-050-production-qualification-2026-12-01)
+    and [macOS/arm64 production draft](docs/acceptance/release_qualification.md#macosarm64-dev-sdk-050-production-qualification-2026-12-01)
+    match their receipts. Their selected Host Tools and zlib combinations
+    still need native replay.
 
 #### D7 - Release compatibility
 
