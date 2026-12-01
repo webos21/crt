@@ -2,15 +2,37 @@
 
 Reverse-chronological record of completed work on the CRT shell/rootfs/porting
 loop and PAL, one dated entry per resolved item (grouped by the commit(s) that
-landed it). Current/open work lives in `TODO.md`. This file retains November
-2026; [October](docs/history/HISTORY-2026-10.md) and earlier months are in the
+landed it). Current/open work lives in `TODO.md`. This file contains the
+current entries and November 2026. [October](docs/history/HISTORY-2026-10.md)
+and earlier months are in the
 [monthly archive](docs/history/README.md), with pinned Git sources and recovery
 instructions. Dates are the git author date of the commit that introduced or last
 substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-01
+
+### Qualify the Linux/x86_64 Dev SDK 0.5.0 production draft
+
+The [production qualification record](docs/acceptance/release_qualification.md#linuxx86_64-dev-sdk-050-production-qualification-2026-12-01)
+covers the exact assets, local consumer replays and all six detached
+signatures for the `v0.5.0+linux.x64` draft. The finalizer now includes
+the verified tag and producer commit in the GitHub publication request.
+
+### Complete the five Dev SDK 0.5.0 release rehearsals
+
+The [rehearsal closure](docs/acceptance/release_qualification.md#five-host-dev-sdk-050-rehearsal-closure-2026-12-01)
+records the five verified draft payloads and shared Linux and Windows
+source archives.
+
 ## 2026-11-30
+
+### Replay SDK integration after the common-source fix
+
+The [clean integration record](docs/acceptance/release_qualification.md#clean-producer-integration-replay-2026-11-30)
+links the five-host consumer, distribution and ABI checks and the Linux
+and Windows cross-architecture source comparisons.
 
 ### Verify the Linux/x86_64 Dev SDK 0.5.0 rehearsal draft
 

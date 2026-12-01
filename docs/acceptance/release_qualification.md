@@ -2252,3 +2252,403 @@ release tooling suite passed 86 tests. Local inputs and logs are in
 These archives exercise the working-tree fix. Run a clean producer build
 for both architectures of Linux and Windows. Compare the source archive
 names, lengths and SHA-256 values for each OS before signing.
+
+### Clean producer integration replay (2026-11-30)
+
+[CRT #47](https://github.com/webos21/crt/pull/47) merged the source packaging
+fix at `9164d0f3116d63bca99624e1ddc5e9b710ea3735`.
+[CI](https://github.com/webos21/crt/actions/runs/46353426919) and
+[SDK integration](https://github.com/webos21/crt/actions/runs/46353461272)
+passed for Linux x86_64 and aarch64, macOS arm64, and Windows x64 and arm64.
+All five downloaded archives passed the local asset verifier with the same
+identities as the hosted receipts. The hosted source-hidden external consumer
+and signed CLI Preview smoke passed on all five hosts. Each C and C++ project
+executed three cold build commands and reused all three on the warm build.
+The downloaded macOS artifact also passed the separate macOS 15 job.
+
+The independently packaged x64 and ARM64 source assets are byte-identical
+within Linux and within Windows at CI version `v0.0.1-ci.46353461272`.
+
+| OS | Stage | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| Linux | `02-cxx` | 9122412 | `131dcbb636c9bcb863fb7e6da5ecbc4c20dc6ab55ea97fae4dc1ed42b281c946` |
+| Linux | `03-gfx-simple` | 841472 | `da67733fc2ee8df88cac69e66970476539a19a96f8e5e051d6b0d8d8be9d3bc4` |
+| Windows | `02-cxx` | 9131424 | `f3a8ac3dd46c25b16870664bf32da5c29074685d7d6d2c5ca2fce815616886c6` |
+| Windows | `03-gfx-simple` | 135884 | `6c9a4d1ce7fe95892921e7c1f30e5d6b012c5d63e573789af9115b4a0b1dfc97` |
+
+Local generation from the clean merge commit also verified that using each
+OS's two different `v0.5.0+<host>.3` tags produces identical source archives
+when the generation inputs are shared. The hosted artifacts above use one CI
+tag. These two checks complement the comparison still required between the
+native packages for the actual release tags.
+
+The ABI comparisons against the signed Preview for each host covered 122
+images and archives per Linux SDK, 118 on macOS and 255 per Windows SDK.
+They found no removed binary, captured symbol or native import. Linux has
+the three internal additions from the earlier rehearsals. macOS changes
+include the 15.0 deployment declaration, build SDK version and the signal
+and fork additions. Each Windows SDK has four CRT signal and fork additions
+and the six libc++ wide-path definitions already seen in RC1. The packaged
+zlib DLL copies now also import `TerminateProcess` from `kernel32.dll`.
+Releases require the same review on their exact assets.
+
+The selected Linux/aarch64, macOS/aarch64 and two Windows Host Tools
+archives still match their recorded hashes and publisher signatures.
+Static inspection of those bundles from Linux/x86_64 also checked the
+installed manifest, payload inventory, target executable images and
+Windows import closure. The prior native Host Tools runs above remain the
+execution evidence. The final SDK and Host Tools combinations still
+require their affected native replays.
+
+Downloaded assets, verifier receipts and comparison outputs are in
+`/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/integration/`.
+
+### Linux/x86_64 release rehearsal after the common-source fix (2026-11-30)
+
+[Rehearsal 46396934710](https://github.com/webos21/crt/actions/runs/46396934710)
+packaged commit `9164d0f3116d63bca99624e1ddc5e9b710ea3735` with SDK version
+`v0.5.0` and tag `v0.5.0+linux.x64.3`. Independent verification on the
+hosted runner passed, including C and C++ build, test, run and warm reuse
+with the signed Linux x64 CLI Preview. The local receipt matched the hosted
+receipt. The exact assets are:
+
+| Payload | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Dev archive | 7697676 | `08b22bd38aeb6611e0b2ddb9e030569cab3d0cff94d030df5ff662ef2276dd9f` |
+| Dev manifest | 1550 | `f567f604f669d279a4802ce29a9a414ee82c059dbdcc2a2819a79191e8b18989` |
+| Toolchain policy | 403131 | `0a833cc3f041dfbf993d97a890ed32050c2e6117207944c4dcf323137bedb052` |
+| `02-cxx` source archive | 9122380 | `1010cccdc95b13b2810254160c0d9d268783c45ac2c8007560fd91a9ed115898` |
+| `03-gfx-simple` source archive | 841472 | `da67733fc2ee8df88cac69e66970476539a19a96f8e5e051d6b0d8d8be9d3bc4` |
+| Checksums | 425 | `bf2e2a90102ee19277505ff7463dbda73b24259bcbf30588519116d2d3775f7b` |
+
+Installed content SHA-256 is
+`f6a887301210c818ff60b1f15dc2e2fe5a8b03103fecd6292825c934f2b48157`.
+Both hosted source archives match the two local generations for the Linux
+x64 and ARM64 release tags. The launcher from the release SDK built
+`01-c → 02-cxx → 03-gfx-simple` with the downloaded source archives and the
+local `01-c` RC1 predecessor. Its installed successor recipe matched the
+release SDK's recipe byte for byte. The libc++ and shared loader smokes,
+distribution verification and graphics example passed.
+
+After the release environment approval, the six files downloaded from the
+GitHub draft matched the verified Actions payload byte for byte. The draft
+targets the pinned commit and the rehearsal retained no finalization receipt.
+
+The C provider cases passed with the host and pinned 2.39 loaders. The
+producer-hidden C++ HTTPS, decompression and trust cases passed after fresh
+extraction. The stage launcher test had generated a Python bytecode cache
+in its SDK copy, so the local C provider correctly refused that used copy
+before testing. The clean copy was used for the installed-content and ABI
+checks. Against the signed November 25 Preview, the ELF delta remains the
+three internal additions in `libc.a`, `libc.so` and `curl` recorded above,
+with no removed names, changed imports or changed loader paths.
+
+CLI `94681da` built against this archive and passed all 17 Linux port adapter
+checks with the previously selected signed Linux/x86_64 Host Tools and pinned
+zlib 1.3.1. The second port build reused the exact store key. The SDK, Host
+Tools and CLI source inventories were unchanged.
+
+Evidence is under
+`/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/linux-x64/`.
+
+### Linux/aarch64 release rehearsal after the common-source fix (2026-11-30)
+
+[Rehearsal 46401358452](https://github.com/webos21/crt/actions/runs/46401358452)
+packaged the same clean commit `9164d0f3116d63bca99624e1ddc5e9b710ea3735`
+for `v0.5.0+linux.arm64.3`. Independent verification on the native runner
+passed. The signed CLI Preview `v0.1.0-preview.20261116.linux-arm64.1`
+installed the archive and ran both C and C++ projects after build and test.
+Each used three cold build commands and reused all three on the warm build.
+Local verification matched the hosted receipt.
+
+| Payload | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Dev archive | 7633200 | `02cbcfbdbbfb984ad3a9c509a05f127857f60371d3a78b1af2beaf7afd0b28e6` |
+| Dev manifest | 1555 | `ad1f66b1eca75b64a1312710a0757d683fff3cc9cea70eba63596327fcec10b4` |
+| Toolchain policy | 403168 | `d24059f2259cbf4027d0dedd816616e2a3326af9911ef8bdee27bedc669f7528` |
+| Checksums | 427 | `57e3533fd9cff0b36a89cb6e2eaef1dae90a396917b6f449b3e6f8e0878bf77e` |
+
+Installed content SHA-256 is
+`0da6e15ad5c455ee789fce759f26c59ed223e03fc8f21e77230d541a9d5f3cb2`.
+The native ARM64 package's `02-cxx` and `03-gfx-simple` source archives
+match the verified x64 draft files above byte for byte, including their
+sizes and hashes. Both archive manifests name the clean producer commit.
+The ARM64 package's recipes point to its own release tag. Resolving the
+embedded successor against the ARM64 parent URL reconstructs the exact
+installed `03-gfx-simple` recipe. This validates the Linux cross-architecture
+source identity for the two rehearsal tags that originally exposed the mismatch.
+
+After approval, all six downloaded ARM64 draft files matched the verified
+Actions payload. Comparing the two Linux drafts confirmed the same source
+archive identities. The draft targets the pinned commit, and the rehearsal
+retained no finalization receipt.
+
+The ELF audit compared 122 files to the signed ARM64 Preview. It found the
+same three libc helper additions from the earlier ARM64 rehearsal in
+`libc.a`, `libc.so` and `curl`, and no removed symbol or change to native
+imports or loader paths. The older Preview predates the current Dev profile,
+so its historical profile qualification was retained.
+
+Local verification data is in
+`/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/linux-arm64/`.
+
+### macOS/arm64 release rehearsal after the common-source fix (2026-11-30)
+
+[Rehearsal 46411707833](https://github.com/webos21/crt/actions/runs/46411707833)
+packaged commit `9164d0f3116d63bca99624e1ddc5e9b710ea3735` for
+`v0.5.0+macos.arm64.3`. On macOS 15.8.2 (24H232), the signed CLI Preview
+`v0.1.0-preview.20261117.macos-arm64.1` installed the exact package and
+built, tested and ran both C and C++ projects. Each executed three cold
+build commands and reused all three on the warm build. The local
+verification result matches the independent hosted receipt.
+
+| Payload | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Dev archive | 6135236 | `250bdc94a0f013d582eb6756301307810e8a670b959f2353e567e702b9f1e50e` |
+| Dev manifest | 1553 | `172d580ff933baae3cf6a41106af9759bb87c5e0702526ab2a022d8101d0e39d` |
+| Toolchain policy | 403672 | `c278c5358be14727db96b7eb90fc75ce305fc49ab400ddf75866503d8ad30e3f` |
+| `02-cxx` source archive | 9019220 | `812f469717f32873dea3e72572c1f3a1c266c1c87d45c647f0e3100d61aa9d2e` |
+| `03-gfx-simple` source archive | 136324 | `6e583b48f7316301a3e0db8af99547fbaab81e9ef2f1055aed4d2bef1136e7d5` |
+| Checksums | 427 | `fab359218905da06bf7cfb212780f2760581b5a5b400532dc1c16521cd54c44e` |
+
+Installed content SHA-256 is
+`eec2de829f76b6a6211f9d517a10a7e85dca78416b7d0013a6bbc7b0a0d2df7f`.
+Both source archives and their recipe pins match the clean producer
+commit. Resolving the embedded successor produces the installed
+`03-gfx-simple` recipe. The local deployment check confirms 104 Mach-O
+images and objects declare 15.0, the 14 static archives have no arm64
+members declaring a newer minimum, and the exported compiler and linker
+policy targets 15.0.
+
+After approval, all six downloaded macOS draft files matched the verified
+Actions payload. The draft targets the pinned commit and the rehearsal
+retained no finalization receipt.
+
+The Mach-O audit against the signed macOS Preview covered 118 images and
+archives and found no removed symbol or import. The captured ABI metadata
+changes match the clean integration replay. The older signed Host Tools
+bundle has separate [macOS 15.8.2 execution evidence](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/ci_acceptance.md#hosted-qualification-on-the-pr-branch).
+The selected bundle and the 0.5.0 SDK still need their affected native
+replay together.
+
+Local verification data is in
+`/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/macos-arm64/`.
+
+### Windows/x64 release rehearsal after the common-source fix (2026-11-30)
+
+[Rehearsal 46432692693](https://github.com/webos21/crt/actions/runs/46432692693)
+packaged commit `9164d0f3116d63bca99624e1ddc5e9b710ea3735` for
+`v0.5.0+windows.x64.3`. Independent verification ran on Windows Server 2025
+x64 (10.0.26100). The signed CLI Preview
+`v0.1.0-preview.20261117.windows-x86_64.1` installed the exact archive and
+built, tested and ran both C and C++ projects. Each executed three cold
+build commands and reused all three on the warm build. The local and
+hosted verification receipts report the same asset and content identities.
+
+| Payload | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Dev archive | 73278291 | `80fca899f6c9f752693c8c96bc9ae20b2fe737f4b563e12529fbfd3b62b68fc0` |
+| Dev manifest | 1611 | `659c5d6ee833f72a7026d9a61c4362d835f63a89b02109aa979deb35b4bdcf5e` |
+| Toolchain policy | 440456 | `15f36593cfe0b6f23f55c594c11fcbc192541701675926ac30dde20d8eb0aeca` |
+| `02-cxx` source archive | 9131388 | `ed713e5997e564bc34648c863805a0a7b6a9b950832e16ba717f1bd64501a38f` |
+| `03-gfx-simple` source archive | 135884 | `6c9a4d1ce7fe95892921e7c1f30e5d6b012c5d63e573789af9115b4a0b1dfc97` |
+| Checksums | 434 | `0013b1dfb038168fa58a84af364451b2eb0ba45b10498e170f572cd186c8e455` |
+
+Installed content SHA-256 is
+`db2f36aceccc8f3d022e23f285031368e29e80a6105ca062586bd9d7b8e78bce`.
+Both source archive manifests match the clean producer commit and the
+packaged recipes pin the source bytes for this tag. Resolving the embedded
+successor reconstructs the installed `03-gfx-simple` recipe. These are the
+x64 archive identities for comparison with the native ARM64 rehearsal.
+
+After approval, all six downloaded Windows x64 draft files matched the
+verified Actions payload. The draft targets the pinned commit and the
+rehearsal retained no finalization receipt.
+
+The PE audit against the signed Windows x64 Preview covered 255 images
+and archives. Its metadata changes match the clean integration replay,
+with no removed symbols, imports or files. Local verification data is in
+`/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/windows-x64/`.
+
+### Windows/arm64 release rehearsal after the common-source fix (2026-11-30)
+
+[Rehearsal 46436464992](https://github.com/webos21/crt/actions/runs/46436464992)
+packaged commit `9164d0f3116d63bca99624e1ddc5e9b710ea3735` for
+`v0.5.0+windows.arm64.3`. Independent verification ran on Windows 11
+Enterprise ARM64 (10.0.26200). The signed CLI Preview
+`v0.1.0-preview.20261118.windows-arm64.1` installed the package and built,
+tested and ran both C and C++ projects, each with three cold build commands
+and three warm reuses. The local and native verifier receipts agree.
+
+| Payload | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Dev archive | 69880176 | `0f2108d0cf9a6bb41ec5606b9390859b560d5daf6256eca9b62680d8da6f0776` |
+| Dev manifest | 1616 | `8a4fb0f6a92d356f164fcd3fde6ead6e523fbf04f538bc39030c8d6807dfd53f` |
+| Toolchain policy | 441263 | `1eb0cade6fc362afbe2113106fc0976b8f5af12af64c354e66ded123dff0befd` |
+| Checksums | 436 | `fc5b4b93d5c09c8fa22eef641ab86f659f25ce2928b9a72ff7827789bbcd1098` |
+
+Installed content SHA-256 is
+`7cceb070beb557d171fd824222b9a521010929fcda2cb38a4625c10a5aa8e53f`.
+The `02-cxx` and `03-gfx-simple` archives match the files in the approved
+Windows x64 draft byte for byte. The pair shares the two sizes and hashes
+recorded above. Each installed ARM64 recipe pins those assets under its
+own tag. The embedded successor resolves to the installed ARM64
+`03-gfx-simple` recipe.
+
+The PE comparison against the signed Windows ARM64 Preview covered 255
+images and archives. Its changes match the clean integration replay, with
+no removed symbols, imports or files. The resource audit on the four
+downloaded earlier drafts and this package verified the 11 redistributed
+components, 27 notice references, provenance and both source assets on each
+host. It complements the prior Host Tools checks. Production qualification
+still uses the exact assets selected for release.
+
+Local ARM64 verification is under
+`/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/windows-arm64/`.
+
+### Five-host Dev SDK 0.5.0 rehearsal closure (2026-12-01)
+
+After approval, all six files downloaded from the Windows ARM64 draft
+matched the verified Actions payload. This completes native packaging,
+independent signed-CLI C/C++ verification and draft download checks for
+the five rehearsals from `9164d0f3116d63bca99624e1ddc5e9b710ea3735`.
+Both `02-cxx` and `03-gfx-simple` source archives match byte for byte
+between the x64 and ARM64 drafts within Linux and within Windows.
+
+The drafts use serial 3 and contain no finalization receipts. The first
+production stage uses serial 1 and qualifies its own payload before
+offline signing.
+
+### Linux/x86_64 Dev SDK 0.5.0 production qualification (2026-12-01)
+
+[Production stage 46536377553](https://github.com/webos21/crt/actions/runs/46536377553)
+builds `9164d0f3116d63bca99624e1ddc5e9b710ea3735` for
+`v0.5.0+linux.x64`. Package and independent native verification passed.
+The pinned, signed Linux x64 CLI Preview installed the exact archive and
+built, tested and ran both C and C++ projects. Each used three cold build
+commands and reused all three on the warm build. The local verifier
+matched the hosted receipt and validated the installed recipes and
+source archive provenance. The two source archives match both Linux
+rehearsal drafts byte for byte.
+
+| Payload | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Dev archive | 7700768 | `c3d94b06320f86cf96181e8266975c14222c44af6a28ca6b89114f9022083946` |
+| Dev manifest | 1550 | `1ba372990a668d52f51d87c06c7c01579deb55d37ac043d5f319a1ea5c43e630` |
+| Toolchain policy | 403131 | `d8077461a5b1ffd3d990f759fde4760f0b7c4603debb4ea9990fe18d84ac1afa` |
+| `02-cxx` source archive | 9122380 | `1010cccdc95b13b2810254160c0d9d268783c45ac2c8007560fd91a9ed115898` |
+| `03-gfx-simple` source archive | 841472 | `da67733fc2ee8df88cac69e66970476539a19a96f8e5e051d6b0d8d8be9d3bc4` |
+| Checksums | 425 | `3ca10873b803f228aa59f28c736215a61f6a064e25418bc785b44e61438aa72d` |
+
+Installed content SHA-256 is
+`5598a6a5cf6e90e679756a822dd45cc747d3c4c10cced2132a3bda9f4d17dbba`.
+Distribution verification and the ELF comparison against the signed
+Linux Preview passed. The 122 images and archives have the same captured
+link and load metadata as the `.3` rehearsal, including the three
+internal additions relative to Preview. Eight binaries differ from the
+rehearsal in their GNU build IDs and inactive build-directory strings
+left in the dynamic string table after runtime-path relocation. The
+active runtime paths and executable code match.
+
+The extracted production SDK passed all five C provider cases with both
+the host loader and the pinned glibc 2.39 loader. The producer-hidden
+external C++ HTTPS, decompression and trust tests passed, as did the
+editor-policy fixture with eight native C/C++ compile commands. The
+selected signed Linux x64 Host Tools archive and manifest match their
+recorded identities and passed 40/40 checks, including the Ubuntu 24.04
+userland replay and CLI rejection controls.
+
+CLI `94681da` built against this production SDK and passed 17/17 port
+adapter checks with the same Host Tools and the pinned zlib 1.3.1 source.
+The second port build reused the verified store key. The original and
+copied SDK and Host Tools inventories remained stable.
+
+The approved stage created the unsigned GitHub draft for the pinned
+producer and issued the
+[finalization receipt](https://github.com/webos21/crt/actions/runs/46536377553/artifacts/15435597124)
+for attempt 1. The six downloaded draft files match the Actions assets
+and the receipt's names, sizes and SHA-256 values. The release metadata
+and asset IDs match the receipt before and after download.
+
+The first six detached signatures were uploaded to the `.3` rehearsal
+draft. The two source archive signatures also verified against the
+byte-identical production archives and were copied to the production
+draft. The owner uploaded production signatures for the other four
+files. Saving the draft changed the notes from LF to CRLF, which the
+verification rejected. Restoring the approved notes by release ID also
+reset the stored tag when the request omitted it. The repair restored
+the original tag and producer commit on the same draft ID and matched
+the approved notes digest. All six downloaded detached signatures
+verified against the exact staged bytes with the pinned publisher key.
+The finalizer sends the verified tag and commit in the publication
+request and checks both again after publication.
+
+Local qualification data is in
+`/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/production/linux-x64/`.
+
+### Linux/aarch64 Dev SDK 0.5.0 production qualification (2026-12-01)
+
+[Production stage 46539667997](https://github.com/webos21/crt/actions/runs/46539667997)
+uses the same producer commit `9164d0f3116d63bca99624e1ddc5e9b710ea3735`
+for `v0.5.0+linux.arm64`. Independent verification on ARM64 passed the
+C and C++ build, test, run and warm reuse checks with the pinned signed
+CLI Preview. The local verifier matches the hosted receipt. The two
+source archives match the Linux x64 production draft and both rehearsal
+drafts. The installed recipes identify the clean producer, pin those
+archives and resolve their URLs to the ARM64 production tag.
+
+| Payload | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Dev archive | 7636292 | `a981ebc87719ec0507b55f944cffa0981e4a925b03c2af390c5bea6d95308058` |
+| Dev manifest | 1555 | `91b6b84e5851b7f03ce3692db075919cd24d9b77f03c8c8519a1b67a813ac517` |
+| Toolchain policy | 403168 | `07b8e397a7aa3cdafcabb64a417e93baa7da92b05b186049a90279b023dd3380` |
+| Checksums | 427 | `058bcf93df0331acaaa90c4fd02b7d9551e9c555645af160d82314fc7403d858` |
+
+Installed content SHA-256 is
+`4d8ec73145428ba04cc295b4985129ef3141cd9f0bff7bfed287c1c85e760c15`.
+Distribution verification and the comparison of 122 ELF images and archives
+against the signed ARM64 Preview passed. The link and load deltas match
+the rehearsal's three internal additions. The source archive sizes and
+digests are the two Linux values in the x64 production record above.
+
+After approval, all six downloaded draft files matched the Actions
+payload and the
+[finalization receipt](https://github.com/webos21/crt/actions/runs/46539667997/artifacts/15435887965).
+The exact production pairing with the selected ARM64 Host Tools and zlib
+still needs its affected native replay. Evidence is under
+`/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/production/linux-arm64/`.
+
+### macOS/arm64 Dev SDK 0.5.0 production qualification (2026-12-01)
+
+[Production stage 46541121088](https://github.com/webos21/crt/actions/runs/46541121088)
+uses commit `9164d0f3116d63bca99624e1ddc5e9b710ea3735` for
+`v0.5.0+macos.arm64`. Independent verification on macOS 15.8.2 (24H232)
+passed C and C++ build, test, run and warm reuse with the signed Mac ARM64
+CLI Preview. The local verifier matches that hosted receipt. The two
+source archives match the rehearsal's exact source bytes, and the
+installed recipes bind them to the production tag.
+
+| Payload | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Dev archive | 6136144 | `a9f482b7ce90a2cb77767552be1e18070c2679792c252c771ac7bf555311b14f` |
+| Dev manifest | 1553 | `1222ae975b3bdbcd12122669d8826cc4691f52808ea953057daf8c9287090304` |
+| Toolchain policy | 403672 | `3b3b6f946cde955d12982cc72b605997fa97f85065c4da5cc3bbaec02f1cf736` |
+| `02-cxx` source archive | 9019220 | `812f469717f32873dea3e72572c1f3a1c266c1c87d45c647f0e3100d61aa9d2e` |
+| `03-gfx-simple` source archive | 136324 | `6e583b48f7316301a3e0db8af99547fbaab81e9ef2f1055aed4d2bef1136e7d5` |
+| Checksums | 427 | `a1884c817812dc8c23793d15250d9ee0d2a45540e1dd3917ec366c54750dc7bf` |
+
+Installed content SHA-256 is
+`5c46d25618332ebba83af9db462148d28586320c76552330a3d7e990f7e614ef`.
+The macOS 15.0 declaration passed for 104 Mach-O images and objects, 14
+static archives and the exported compile and link policy. The Mach-O
+link and load comparison against the signed Preview has the same deltas
+as the rehearsal.
+
+After approval, all six downloaded draft files matched the Actions
+payload and the
+[finalization receipt](https://github.com/webos21/crt/actions/runs/46541121088/artifacts/15438332188).
+The exact production pairing with the selected macOS Host Tools and zlib
+still needs its affected native replay.
+
+Evidence is under
+`/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/production/macos-arm64/`.
