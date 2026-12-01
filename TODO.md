@@ -65,15 +65,9 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ### Release 0.5.0 - Dev SDK and Host Tools
 
-Qualify the `dev` (`02-cxx`) SDK on the existing five host pairs as release
-targets: Linux/x86_64, Linux/aarch64, macOS/arm64, Windows/x64 and Windows/arm64.
-Advertise the host and runtime modes verified on the actual release bytes.
-The recorded RCs predate the 2026-11-27 signal and `fork()` runtime changes
-([crt#38](https://github.com/webos21/crt/pull/38)). A candidate built from
-current `main` contains them: RC results do not cover that behaviour or its
-exports, so replay the affected checks on the final candidates. The candidates
-must include the [2026-11-28 thread-lifetime fixes](HISTORY.md#2026-11-28) and the
-[2026-11-30 rwlock corrections](HISTORY.md#2026-11-30).
+The [public `dev` (`02-cxx`) SDK release set](docs/acceptance/release_qualification.md#dev-sdk-050-public-releases-and-cli-handoff-2026-12-01)
+covers Linux/x86_64, Linux/aarch64, macOS/arm64, Windows/x64 and Windows/arm64.
+Use the recorded exact-byte replays to qualify the supported runtime modes.
 The [CLI release queue](https://github.com/webos21/crt-cli/blob/main/TODO.md#release-050---standalone-cli)
 owns CLI packaging and exact SDK adoption. The
 [extension release queue](https://github.com/webos21/crt-vscode/blob/main/TODO.md#release-050---vs-code-extension)
@@ -82,23 +76,6 @@ identities for the Dev SDK, Host Tools, CLI and VSIX.
 
 The checkboxes below cover 0.5.0. Items with the same ID in Planned
 cover the follow-up scope. R05 numbers link the release work across repositories.
-
-#### P1 - Dev SDK ABI baseline
-
-- [ ] **P1-02** (R05-01) Capture public exports and native imports from each
-  0.5.0 release candidate before changing symbol visibility. Compare to the
-  previous published Dev SDK for that host and review ABI differences before
-  approval. Reuse the [distribution auditor](tools/verify_dist.py).
-  - [x] Compare the recorded RCs to each host's signed Preview baseline:
-    [Linux/x86_64 RC1](docs/acceptance/release_qualification.md#linuxx86_64-dev-sdk-050-rc1-2026-11-26),
-    [Linux/aarch64 RC1](docs/acceptance/release_qualification.md#linuxaarch64-dev-sdk-050-rc1-2026-11-26),
-    [macOS/arm64 RC1](docs/acceptance/release_qualification.md#macosarm64-dev-sdk-050-rc1-2026-11-26),
-    [Windows/x64 RC1](docs/acceptance/release_qualification.md#windowsx64-dev-sdk-050-rc1-2026-11-26) and
-    [Windows/arm64 RC1](docs/acceptance/release_qualification.md#windowsarm64-dev-sdk-050-rc1-2026-11-26).
-  - [x] Verify the Mach-O delta from RC1 to the superseding
-    [macOS/arm64 RC2](docs/acceptance/release_qualification.md#macos-150-deployment-target-2026-11-26).
-  - [ ] Compare the exact final candidate for each shipped host pair and
-    review any ABI differences before approval.
 
 #### D5 - Dev SDK application workflow
 
@@ -118,7 +95,7 @@ cover the follow-up scope. R05 numbers link the release work across repositories
   passes the restricted-token static and shared C++ consumer with both source
   checkouts hidden, C provider 36/36 and C++17 22/22.
   [Completed RC replay scope](HISTORY.md#record-the-050-dev-sdk-candidate-replay-gates).
-  Confirm the exact release inputs and supported modes in D6-03 and D7-02.
+  Confirm the supported modes for the published inputs in D7-02.
 
 #### D6 - Dev SDK and Host Tools distribution
 
@@ -128,43 +105,10 @@ cover the follow-up scope. R05 numbers link the release work across repositories
   - [x] Independently verify the Dev SDK packages for the five recorded RC
     host pairs. See the [candidate records](HISTORY.md#record-the-050-dev-sdk-candidate-replay-gates)
     for package, notice and source-asset evidence.
-  - [ ] Verify resources, notices and source obligations on the exact final
-    Dev SDK and selected Host Tools assets for each shipped host pair.
-- [ ] **D6-02** (R05-02) Verify the chosen Host Tools bundle alongside the Dev
-  SDK and replay the existing zlib workflow where included. Reuse an existing
-  signed Host Tools version if that exact combination passes. See
-  [Host Tools acceptance](docs/acceptance/host_tools_acceptance.md).
-  - [x] Verify signed Host Tools and zlib with the recorded RC1 SDKs on
-    [Linux/x86_64](docs/acceptance/release_qualification.md#linuxx86_64-dev-sdk-050-rc1-2026-11-26),
-    [Linux/aarch64](docs/acceptance/release_qualification.md#linuxaarch64-dev-sdk-050-rc1-2026-11-26),
-    [Windows/x64](docs/acceptance/release_qualification.md#windowsx64-dev-sdk-050-rc1-2026-11-26) and
-    [Windows/arm64](docs/acceptance/release_qualification.md#windowsarm64-dev-sdk-050-rc1-2026-11-26).
-  - [x] Verify the signed macOS Host Tools and zlib with
-    [macOS/arm64 RC1](docs/acceptance/release_qualification.md#macosarm64-dev-sdk-050-rc1-2026-11-26).
-  - [x] Replay signed Host Tools and zlib with the superseding
-    [macOS/arm64 RC2](docs/acceptance/release_qualification.md#macosarm64-rc2-follow-up-2026-11-26).
-  - [ ] Confirm that the recorded results cover each shipped combination and
-    replay affected checks if its inputs change.
-- [ ] **D6-03** (R05-04) Update the Dev SDK version, tag and asset naming
-  rules for 0.5.0. Stage and verify candidates, use the offline signature and
-  approval workflow, then verify the public downloads. Hand the exact
-  manifest, archive, policy and content identities to crt-cli. Apply the Host
-  Tools signing policy if publishing a new bundle. See
-  [release qualification](docs/acceptance/release_qualification.md#sign-before-publishing-qualification-2026-11-25).
-  - [x] Define and implement the rules: SDK version `v0.5.0` on every host,
-    one non-prerelease release per host tagged `v0.5.0+<host>`
-    ([rules](docs/guides/sdk_ci.md#releasing-a-dev-sdk-sdk-releaseyml)).
-  - [x] State the [0.5.0 trust policy](docs/design/dev_preview_trust.md#development-sdk-050-trust-policy)
-    and prepare the [reviewed notes](docs/releases/release_notes_v0.5.0_dev_sdk.md).
-  - [x] Rehearse a `dry_run` per host with the `+` tag and verify the
-    [five drafts and shared source archives](docs/acceptance/release_qualification.md#five-host-dev-sdk-050-rehearsal-closure-2026-12-01).
-  - [ ] Stage, sign, publish and verify the exact final assets.
-    [Linux/x86_64 production qualification](docs/acceptance/release_qualification.md#linuxx86_64-dev-sdk-050-production-qualification-2026-12-01)
-    verified all six production signatures for `v0.5.0+linux.x64`. The
-    [Linux/aarch64 production draft](docs/acceptance/release_qualification.md#linuxaarch64-dev-sdk-050-production-qualification-2026-12-01)
-    and [macOS/arm64 production draft](docs/acceptance/release_qualification.md#macosarm64-dev-sdk-050-production-qualification-2026-12-01)
-    match their receipts. Their selected Host Tools and zlib combinations
-    still need native replay.
+  - [x] Verify package layout, notices and source provenance on all five
+    [production SDK and Host Tools combinations](docs/acceptance/release_qualification.md#dev-sdk-050-production-resources-and-source-provenance-2026-12-01).
+  - [ ] Confirm the supported native runtime resource coverage from D5-01
+    across the exact production combinations.
 
 #### D7 - Release compatibility
 
