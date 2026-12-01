@@ -2583,6 +2583,20 @@ verified against the exact staged bytes with the pinned publisher key.
 The finalizer sends the verified tag and commit in the publication
 request and checks both again after publication.
 
+The [approved finalizer](https://github.com/webos21/crt/actions/runs/46548799707)
+published the [Linux/x86_64 release](https://github.com/webos21/crt/releases/tag/v0.5.0%2Blinux.x64)
+at 09:55 KST on 2026-12-01. The Git tag points directly to the recorded
+producer commit. Anonymous downloads from the exact tag returned the six
+original payloads and all six signatures. The release ID, asset IDs, byte
+counts, SHA-256 values, RSA-PSS signatures and installed SDK content all
+matched the staged release. These are the Linux/x86_64 identities available
+for an explicit CLI pin.
+
+GitHub displayed this release as **Latest** and its `/releases/latest` API
+returned the same release ID even though the finalizer requested
+`make_latest=false`. Consumers select the host-specific tag and the pinned
+manifest digest.
+
 Local qualification data is in
 `/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/production/linux-x64/`.
 
@@ -2614,8 +2628,25 @@ digests are the two Linux values in the x64 production record above.
 After approval, all six downloaded draft files matched the Actions
 payload and the
 [finalization receipt](https://github.com/webos21/crt/actions/runs/46539667997/artifacts/15435887965).
-The exact production pairing with the selected ARM64 Host Tools and zlib
-still needs its affected native replay. Evidence is under
+The [native production replay](https://github.com/webos21/crt/actions/runs/46553132932/artifacts/15442737417)
+on Ubuntu 26.04 ARM64 used CLI source `94681da`, the signed Host Tools
+`v0.1.0-hosttools.20261116.linux-aarch64.1` and pinned zlib 1.3.1.
+The Host Tools checks passed 26/26 and the port adapter passed 27/27,
+including all six port suites, the exact zlib build and warm store reuse.
+The rebuilt CLI's warm build reused all 22 commands. SDK, Host Tools
+and source inventories remained unchanged. All six detached signatures
+for the exact staged files verified with the pinned publisher key.
+
+The [approved finalizer](https://github.com/webos21/crt/actions/runs/46582671487)
+published the [Linux/aarch64 release](https://github.com/webos21/crt/releases/tag/v0.5.0%2Blinux.arm64)
+at 14:25 KST on 2026-12-01. The Git tag points directly to the recorded
+producer commit. Anonymous downloads of the six originals and their
+six signatures verified against the stage receipt and publisher key.
+The release metadata, asset IDs, byte counts, hashes and installed SDK
+content matched the verified signed draft. GitHub still listed the
+macOS release as Latest after this publication.
+
+Evidence is under
 `/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/production/linux-arm64/`.
 
 ### macOS/arm64 Dev SDK 0.5.0 production qualification (2026-12-01)
@@ -2647,8 +2678,167 @@ as the rehearsal.
 After approval, all six downloaded draft files matched the Actions
 payload and the
 [finalization receipt](https://github.com/webos21/crt/actions/runs/46541121088/artifacts/15438332188).
-The exact production pairing with the selected macOS Host Tools and zlib
-still needs its affected native replay.
+The [native production replay](https://github.com/webos21/crt/actions/runs/46553132932/artifacts/15442843170)
+on macOS 15 ARM64 used CLI source `94681da`, the signed Host Tools
+`v0.1.0-hosttools.20261119.macos-aarch64.1` and pinned zlib 1.3.1.
+The Host Tools checks passed 18/18 and the port adapter passed 28/28,
+including all six port suites, the exact zlib build and warm store reuse.
+The rebuilt CLI's warm build reused all 22 commands. All six detached
+signatures for the exact staged files verified with the pinned publisher
+key. On the ARM64 Linux and macOS drafts, saving the signed drafts
+changed the approved notes to CRLF. Restoring the approved LF body with
+the original tag and commit preserved the drafts and all asset IDs.
+
+The [first replay run](https://github.com/webos21/crt/actions/runs/46552178013)
+also ran the unrelated SDK store and native CLI suites. The macOS SDK store
+suite exited successfully with 114 checks and Linux native CLI with 993
+checks. The adapter rejected their success messages because their labels
+differed from the target names. The successful run explicitly selected the
+six port suites and verified the real zlib command on both hosts.
+
+The [approved finalizer](https://github.com/webos21/crt/actions/runs/46581133259)
+published the [macOS/arm64 release](https://github.com/webos21/crt/releases/tag/v0.5.0%2Bmacos.arm64)
+at 14:22 KST on 2026-12-01. The Git tag points directly to the recorded
+producer commit. Anonymous downloads from the exact tag matched the
+stage receipt and all six pinned-key signatures. The release metadata,
+12 asset IDs, byte counts, hashes and installed SDK content matched the
+verified signed draft. GitHub listed macOS as Latest after publication
+even though the finalizer requested `make_latest=false`.
 
 Evidence is under
 `/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/production/macos-arm64/`.
+
+### Windows/x64 Dev SDK 0.5.0 production qualification (2026-12-01)
+
+[Production stage 46549650262](https://github.com/webos21/crt/actions/runs/46549650262)
+uses commit `9164d0f3116d63bca99624e1ddc5e9b710ea3735` for
+`v0.5.0+windows.x64`. The signed Windows x64 CLI Preview
+`v0.1.0-preview.20261117.windows-x86_64.1` installed the exact archive on
+the native runner and passed the C and C++ cold and warm builds, tests and
+run checks.
+
+| Payload | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Dev archive | 73278292 | `3899a1836278866f74ef8afa0ebc3cae0580bd30fac115435e09f5d8e865bfcb` |
+| Dev manifest | 1611 | `d9c038ce077e9a1e0c5dea73a4d8400d8a92a6882125d8fbf125eaf35cf36ca7` |
+| Toolchain policy | 440456 | `daaa90df1bdb04c1700a63134d44ca0c68dbb5994f532aefd483b5e99c56973d` |
+| `02-cxx` source archive | 9131388 | `ed713e5997e564bc34648c863805a0a7b6a9b950832e16ba717f1bd64501a38f` |
+| `03-gfx-simple` source archive | 135884 | `6c9a4d1ce7fe95892921e7c1f30e5d6b012c5d63e573789af9115b4a0b1dfc97` |
+| Checksums | 434 | `c77fe8e2ca06c1da0a9f18a2dc9c771085955b1a9e4ed8eaf1981ac36e72161e` |
+
+The installed content SHA-256 is
+`e7c941e95d20e32ac57e74db170b164c717361446bfc17446b42a9eeb97ac774`.
+After approval, all six files downloaded from the draft matched the
+[stage receipt](https://github.com/webos21/crt/actions/runs/46549650262/artifacts/15439859297)
+and the hosted verification. Both source archives match the rehearsals.
+The embedded `03-gfx-simple` recipe resolves to the installed recipe and
+both installed source recipes pin this release's archives. Development SDK
+profile verification passed. The PE comparison against
+the signed x64 Preview covered 255 images and archives and reproduced
+the rehearsal's ten link and load metadata deltas.
+
+The [native port replay](https://github.com/webos21/crt/actions/runs/46552851585/artifacts/15443825025)
+used CLI source `94681da`, the signed Host Tools
+`v0.1.0-hosttools.20261119.windows-x86_64.1` and pinned zlib 1.3.1.
+Host Tools passed 18/18 and the port adapter passed 32/32, including all
+six suites and the actual zlib build. The rebuilt CLI reused all 22 warm
+build commands and imported only the allowed Windows interfaces. The
+restricted-token checks and all input inventory checks passed. Evidence is under
+`/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/production/windows-x64/`.
+
+The [approved finalizer](https://github.com/webos21/crt/actions/runs/46583994804)
+published the [Windows/x64 release](https://github.com/webos21/crt/releases/tag/v0.5.0%2Bwindows.x64)
+at 14:46 KST on 2026-12-01. The Git tag points directly to the recorded
+producer commit. Anonymous downloads matched all six staged payloads
+and their six pinned-key signatures. The release metadata, 12 asset
+IDs, byte counts, SHA-256 values and installed SDK content matched the
+verified signed draft.
+
+### Windows/arm64 Dev SDK 0.5.0 production qualification (2026-12-01)
+
+[Production run 46551889179](https://github.com/webos21/crt/actions/runs/46551889179)
+packaged commit `9164d0f3116d63bca99624e1ddc5e9b710ea3735` for
+`v0.5.0+windows.arm64`. The signed Windows ARM64 CLI Preview
+`v0.1.0-preview.20261118.windows-arm64.1` installed the exact archive and
+passed the C and C++ cold and warm builds, tests and run checks.
+Local verification of the Actions package passed.
+The two source archives match the Windows x64 production files and both
+Windows rehearsals byte for byte.
+
+| Payload | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Dev archive | 69880027 | `ac2d3710c9257178e37a91259be7083477978850dac57e33bace79bd1a37cc21` |
+| Dev manifest | 1616 | `9c7a6b57690bfeee2ffe924477bb4ba393746f8b39be85889d0a3f4183620535` |
+| Toolchain policy | 441263 | `f22d8feb180003a606a6c492837e4eda9f0c2ba353d7892cc5185e5e646887da` |
+| Checksums | 436 | `8f740409344fc95719f014966b7702778195489fab6a1226ff13fd5d68ecf105` |
+
+The installed content SHA-256 is
+`cf220f9b80cfc03a5eb59d9504d977bf61c92acdb008655c3869b3b423eab558`.
+After approval, the six downloaded draft files matched the
+[stage receipt](https://github.com/webos21/crt/actions/runs/46551889179/artifacts/15443755090)
+and the hosted verification.
+Development SDK profile verification passed. The PE comparison against
+the signed ARM64 Preview covered 255 images and archives and reproduced
+the rehearsal's ten link and load metadata deltas.
+
+The [native port replay](https://github.com/webos21/crt/actions/runs/46555005386/artifacts/15452336622)
+used CLI source `94681da`, the signed Host Tools
+`v0.1.0-hosttools.20261119.windows-aarch64.1` and pinned zlib 1.3.1.
+Host Tools passed 18/18 and the port adapter passed 32/32, including all
+six suites and the actual zlib build. The rebuilt CLI reused all 22 warm
+build commands and imported only the allowed Windows interfaces. The
+restricted-token checks and all input inventory checks passed. Evidence is under
+`/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/production/windows-arm64/`.
+
+All six detached signatures verified for each Windows production draft.
+Saving the signed drafts changed the approved notes to CRLF. Restoring
+the approved LF body with the original tags and producer commit preserved
+both draft identities and their original payload and signature asset IDs.
+
+The [approved finalizer](https://github.com/webos21/crt/actions/runs/46585625111)
+published the [Windows/arm64 release](https://github.com/webos21/crt/releases/tag/v0.5.0%2Bwindows.arm64)
+at 14:49 KST on 2026-12-01. The Git tag points directly to the recorded
+producer commit. Anonymous downloads matched all six staged payloads
+and their six pinned-key signatures. The release metadata, 12 asset
+IDs, byte counts, SHA-256 values and installed SDK content matched the
+verified signed draft.
+
+### Dev SDK 0.5.0 public releases and CLI handoff (2026-12-01)
+
+All five production tags point directly to
+`9164d0f3116d63bca99624e1ddc5e9b710ea3735`. Each release contains six
+payloads and six publisher signatures, all independently verified after
+anonymous download. Each qualification record provides the exact manifest
+size and digest, archive digest, toolchain policy digest and installed
+content digest for the CLI's host-specific pins.
+
+| Host | Public release | Exact pin inputs and replay |
+| --- | --- | --- |
+| Linux x64 | [`v0.5.0+linux.x64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Blinux.x64) | [Qualification](#linuxx86_64-dev-sdk-050-production-qualification-2026-12-01) |
+| Linux ARM64 | [`v0.5.0+linux.arm64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Blinux.arm64) | [Qualification](#linuxaarch64-dev-sdk-050-production-qualification-2026-12-01) |
+| macOS ARM64 | [`v0.5.0+macos.arm64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Bmacos.arm64) | [Qualification](#macosarm64-dev-sdk-050-production-qualification-2026-12-01) |
+| Windows x64 | [`v0.5.0+windows.x64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Bwindows.x64) | [Qualification](#windowsx64-dev-sdk-050-production-qualification-2026-12-01) |
+| Windows ARM64 | [`v0.5.0+windows.arm64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Bwindows.arm64) | [Qualification](#windowsarm64-dev-sdk-050-production-qualification-2026-12-01) |
+
+Use the exact host tag and the pinned [publisher key](../security/crt-release-publisher.pub).
+Each selected signed Host Tools bundle retains its separate release
+identity. CLI adoption and the exercised consumer matrix belong in the
+[CLI compatibility ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#adoption-and-exercised-combinations).
+
+### Dev SDK 0.5.0 production resources and source provenance (2026-12-01)
+
+All five exact staged archives passed the `02-cxx` Development profile
+distribution verifier. Each SDK's manifest declared 11 redistributed
+dependencies with present, nonempty notices and parseable provenance.
+Both source archives on each host recorded the frozen producer with a
+clean tree. Installed recipes identify the matching source asset names,
+sizes and hashes for each production tag. The successor recipe in the
+`02-cxx` archive resolves to the installed `03-gfx-simple` recipe on every
+host. Linux shares its two source archives across architectures, as does
+Windows.
+
+The five retained signed Host Tools bundles matched their selected
+CLI manifest pins and installed content inventories. Their notices and
+provenance are present for each recorded component, including the GNU make
+`COPYING` and the AOSP source recipe. Raw results are in
+`/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/production/resource-provenance-verification.json`.
