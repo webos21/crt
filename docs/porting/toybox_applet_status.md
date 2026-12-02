@@ -86,29 +86,35 @@ UTF-8-assuming text edit.
   real, general `poll()` fix independent of `timeout`'s own status), but
   the applet itself still needs two more, separate PAL features before
   it's actually correct:
-  - `deliver_signal()`'s `SA_SIGINFO` path (`libc/src/signal.c`), when no
-    host record exists (Windows `SIGCHLD`), hands the handler a synthesized
-    `siginfo_t` (`si_code = 0`, `si_status = 0`, `si_pid` of the caller)
-    regardless of why -- for `SIGCHLD` specifically
-    this means a handler can never learn which child exited or how.
-    `timeout.c`'s own handler reads exactly those fields, so it always
-    computes a wrong exit status (always `128`, since `si_code` can never
-    equal the real `CLD_EXITED`), even for a child that exited
-    successfully. This project's own child-tracking tables
-    (`child_process_table`/`child_pid_table`, already used by
-    `waitpid()`) have the real data; `SIGCHLD` dispatch just doesn't
-    thread it through to `siginfo_t` yet.
+  - **Closed 2026-12-02:** the `SIGCHLD` handler's `siginfo_t`. The Windows
+    path used to synthesize it (`si_code = 0`, `si_status = 0`, `si_pid` of
+    the caller), so `timeout.c`'s handler always computed a wrong exit
+    status (always `128`, since `si_code` could never equal `CLD_EXITED`).
+    The record now carries the child's pid, `CLD_EXITED` or `CLD_KILLED`
+    and the exit status or signal, decoded as `waitpid()` does
+    ([what the handler receives](../design/signal_delivery.md#what-a-sigchld-handler-receives-2026-12-02)).
+    `sigchld_siginfo_test` runs a copy of `timeout.c`'s handler (the
+    `si_status + ((si_code != CLD_EXITED) << 7)` computation, left with
+    `siglongjmp()` while `poll()` waits) and gets 7 for a child that exited 7
+    and 143 for one ended by `SIGTERM`, as on Linux.
   - Windows `kill()` cannot deliver a catchable signal to another process:
     other processes accept only the existence probe and `SIGKILL`
     ([sending signals](../design/signal_delivery.md#sending-a-signal-and-default-actions-2026-11-27)),
     so `timeout`'s own deadline enforcement (`kill(pid, SIGTERM)` on the
     child once the clock runs out) cannot work. When it was investigated,
     that call did nothing and `timeout 2 sleep 10` ran the full ~10 seconds;
-    it now fails with `ENOSYS`. The applet has not been re-run since.
+    it then failed with `ENOSYS`. Rechecked 2026-12-02 by repeating the calls
+    `timeout` makes, not by running the applet (it is still disabled):
+    `kill(-pid, SIGTERM)` of a live owned group is still `ENOSYS`, so the
+    deadline is not enforced with the default signal. `kill(-pid, SIGKILL)`
+    ends the group and its descendants, so `-s KILL` and the `-k` escalation
+    would work. A group that is already gone is now `ESRCH`, not `ENOSYS`
+    ([rules](../design/signal_delivery.md#kill-and-the-pid-domain-2026-12-02);
+    `kill_pid_domain_test`, `windows_owned_spawn_group_test`).
 
   `timeout` stays disabled until at least the `kill()` gap closes --
-  re-registering it now would ship a command that reports wrong exit codes
-  and, worse, silently fails to enforce the one thing it exists to do.
+  re-registering it now would ship a command that reports the right exit
+  codes but, worse, silently fails to enforce the one thing it exists to do.
 - Beyond those, the Android/Bionic-parity diff is exhausted for
   non-`/proc`-dependent applets. `shell/toybox/crt/generated/config.h`
   already forces `flock`/`gzip`/`zcat`/`mount`/`nproc`/`pgrep`/`pkill`/

@@ -6,6 +6,7 @@
 #include <ucontext.h>
 #include <unistd.h>
 
+#include <private/crt_signal.h>
 #include <private/crt_signal_backend.h>
 #include <private/crt_signal_wait.h>
 #include <private/crt_tls.h>
@@ -241,8 +242,21 @@ __declspec(dllimport) size_t CRT_WINAPI VirtualQuery(const void* address, struct
 #define PAGE_NOACCESS_FLAG 0x01UL
 
 /* Implemented in libc/src/arch/windows/common/syscall.c: scans the child registry for an unblocked,
- * previously-unobserved exited child. Returns 1 (and marks it observed) if found, 0 otherwise. */
-int __crt_windows_check_sigchld_pending(void);
+ * previously-unobserved exited child. Returns 1 (marks it observed and describes it in `info`:
+ * si_pid, si_code, si_status) if found, 0 otherwise. */
+int __crt_windows_take_sigchld(siginfo_t* info);
+
+/* Delivers every exit the scan reports; returns nonzero if a SIGCHLD handler ran, which is what ends
+ * a wait with EINTR (a default or ignored SIGCHLD does not interrupt anything, as in the kernel). */
+static int deliver_child_exits(void) {
+  siginfo_t child_info;
+  unsigned long generation = __crt_signal_delivery_generation();
+
+  while (__crt_windows_take_sigchld(&child_info)) {
+    __crt_signal_dispatch_info(SIGCHLD, &child_info, 0);
+  }
+  return __crt_signal_delivery_generation() != generation;
+}
 
 /* ---- per-signal dispositions (the backend's copy: signal.c keeps the handler itself) ---- */
 
@@ -1224,9 +1238,7 @@ int __crt_signal_backend_sigprocmask(int how, const sigset_t* set, sigset_t* old
   if ((old & ~state->mask) != 0) {
     /* Something was unblocked: a pending SIGCHLD from a child that already exited, and any
      * signal another thread sent while it was blocked, is delivered before this call returns. */
-    if (__crt_windows_check_sigchld_pending()) {
-      __crt_signal_dispatch(SIGCHLD);
-    }
+    (void)deliver_child_exits();
     deliver_pending_now();
   }
   return 0;
@@ -1274,8 +1286,8 @@ int __crt_signal_backend_sigsuspend(const sigset_t* mask) {
       deliver_pending_now();
       break;
     }
-    if (__crt_windows_check_sigchld_pending() && (state->mask & bit_of(SIGCHLD)) == 0) {
-      __crt_signal_dispatch(SIGCHLD);
+    /* A caught SIGCHLD ends the wait; a default or ignored one does not, as in the kernel. */
+    if ((state->mask & bit_of(SIGCHLD)) == 0 && deliver_child_exits()) {
       break;
     }
     __atomic_store_n(&state->waiting, 1, __ATOMIC_SEQ_CST);

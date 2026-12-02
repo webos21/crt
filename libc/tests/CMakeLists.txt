@@ -753,6 +753,19 @@ set_tests_properties(pselect_sigchld_test_runs PROPERTIES
   TIMEOUT 30
 )
 
+add_crt_test(sigchld_siginfo_test sigchld_siginfo_test.c)
+set_tests_properties(sigchld_siginfo_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "sigchld_siginfo_test: ok"
+  # Every wait is bounded (10 s); this is the outer safety net for sigsuspend().
+  TIMEOUT 60
+)
+
+add_crt_test(kill_pid_domain_test kill_pid_domain_test.c)
+set_tests_properties(kill_pid_domain_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "kill_pid_domain_test: ok"
+  TIMEOUT 60
+)
+
 add_crt_test(fork_runtime_reset_test fork_runtime_reset_test.c)
 set_tests_properties(fork_runtime_reset_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "fork_runtime_reset_test: ok"

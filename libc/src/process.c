@@ -899,6 +899,11 @@ int kill(pid_t pid, int sig) {
     return -1;
   }
 #if defined(CRT_TARGET_OS_WINDOWS)
+  /* The signals this CRT knows are 1..NSIG-1, as for raise(); there are no real-time signals. */
+  if (sig >= NSIG) {
+    errno = EINVAL;
+    return -1;
+  }
   if (pid == (pid_t)__crt_sys_getpid() && sig != 0) {
     return raise(sig);
   }
