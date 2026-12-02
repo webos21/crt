@@ -62,44 +62,150 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
 
-No active 0.5.0 release items remain. See the
-[release closeout](HISTORY.md#close-the-dev-sdk-050-release-queue) for the
-verified scope and limits.
+### Windows child lifecycle and signal reporting
+
+Preserve positive-pid existence/access probes, `SIGKILL`, self-delivery and
+the [existing default actions](docs/design/signal_delivery.md#sending-a-signal-and-default-actions-2026-11-27),
+and the signal-killed wait status. Start with child-exit reporting and
+bounded cancellation tests, not general process groups or interactive job
+control. See [signal dispatch](docs/design/signal_delivery.md) and the
+[Windows signal verification plan](docs/design/signal_delivery.md#windows-verification).
+
+- [ ] **SIG-01** Define the Bionic-compatible PID-domain, errno, default-action
+  and `SIGCHLD` rules. Add bounded live/dead-pid and child/group tests, using
+  Linux and macOS as reference hosts. Recheck the `timeout` deadline failure
+  without changing the existing probe or `SIGKILL` behavior.
+- [ ] **SIG-02** Carry the actual child PID, exit reason and status from the
+  Windows child registry to the handler without changing the public
+  `siginfo_t` ABI. Test exit 7 (`CLD_EXITED`) and signal-caused exit, and preserve
+  `raise()` self-delivery, notifications pending while blocked, one
+  notification per observed state change, `pselect()` wakeups and single
+  reaping by `waitpid()` on Windows/x64 and Windows/arm64.
+- [ ] **SIG-04** (Windows/arm64 replay) Replay the existing owned spawn-group
+  cancellation on native Windows/arm64, including descendants that outlive
+  the leader. Retain the [Windows/x64 result](docs/acceptance/sdk_split_acceptance.md#windowsx64-owned-spawn-cancellation-2026-11-01).
+  Preserve the narrow `SIGKILL` scope and use documented OS APIs. General and
+  post-fork membership remain in Planned.
+
+### Dev SDK ABI regression checks
+
+- [ ] **P1-02** Extend the [Dev SDK ABI baseline](HISTORY.md#review-abi-changes-in-the-five-dev-sdk-050-production-candidates-p1-02)
+  to a separately runnable all-library export/import and compatibility gate.
+  Use the signed 0.5.0 Dev SDKs as baselines on ELF, Mach-O and PE; report
+  removals and dependency changes without changing the public export policy.
+  Reuse the [distribution verifier](tools/verify_dist.py),
+  [Web export audit](tools/crt_web_exports.py) and
+  [recorded comparisons](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L474-L492).
 
 ## Planned
 
-### P1 - Public ABI baseline and runtime architecture hardening
+These are follow-ups, not prerequisites for the accepted SDK stages. Keep the
+original work IDs and capability prerequisites. The
+[0.5.0 closeout](HISTORY.md#close-the-dev-sdk-050-release-queue) records the
+completed release scope.
 
-Capture exports/imports from exact published artifacts before narrowing the ABI;
-review removals and compatibility impact first. This does not reopen accepted
-backend object-boundary work.
+### CRT/PAL and Public ABI
 
-Baseline:
+#### Windows process signals and Toybox `timeout`
+
+Start cooperative delivery after SIG-01/02. Coordinate with
+[crt-cli D6-01](https://github.com/webos21/crt-cli/blob/main/TODO.md#d6---packaging-and-automation)
+only where owned-child cancellation needs a new PAL capability. This is
+separate from [interactive job control](docs/design/job_control.md) and
+from [general applet enablement](docs/porting/toybox_applet_status.md).
+
+- [ ] **SIG-03** Design CRT-owned cooperative delivery for catchable signals, with PID-reuse,
+  permissions, pending/coalescing and checkpoint rules. Do not equate SIGTERM
+  with unconditional TerminateProcess; unsupported delivery must fail honestly.
+- [ ] **SIG-04** (remaining scope) Decide general process-group and post-fork
+  membership separately from the existing owned spawn-group contract.
+  Keep the narrow `SIGKILL` scope and use documented OS APIs.
+- [ ] **SIG-05** After the required signal and owned-group checks pass, qualify
+  packaged `timeout`: deadline/status 124, preserve-status exit 7, and
+  TERM-to-KILL escalation; retain positive-pid/group and SIGCHLD
+  pid/code/status tests. Re-run pselect, process stress, fd snapshots, fork,
+  waitpid, shell and full Windows CTest before enabling the applet.
+
+#### P1 - Public ABI baseline and runtime architecture hardening
+
+Finish P1-02 and review its export/import differences before narrowing the ABI.
+This does not reopen accepted backend object-boundary work. Use the
 [native boundary audit](docs/design/host_abi_firewall.md#existing-real-host-regression-evidence)
-and
-[future-boundary checklist](docs/design/host_abi_firewall.md#future-boundary-acceptance-checklist)
-. Run the new export comparison and affected downstream SDK replays when an ABI change
-is proposed.
+and [future-boundary checklist](docs/design/host_abi_firewall.md#future-boundary-acceptance-checklist).
+Run the export comparison and affected downstream SDK replays when proposing
+an ABI change.
 
 - [ ] **P1-01** Replace libc's ELF `CRT_1.0 { global: *; };` export policy with an explicit
   Bionic-compatible public-symbol manifest and generated version map, preserving
   required runtime symbols and establishing an ABI evolution baseline
   ([libc build](libc/CMakeLists.txt),
   [ABI boundary policy](docs/design/host_abi_firewall.md)).
-- [ ] **P1-02** Extend the [Dev SDK ABI baseline](HISTORY.md#review-abi-changes-in-the-five-dev-sdk-050-production-candidates-p1-02)
-  to a separately runnable all-library export/import and compatibility regression gate.
-  Reuse the [distribution verification](tools/verify_dist.py) and
-  [Web export audit](tools/crt_web_exports.py).
-  The [recorded Dev SDK comparisons](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L474-L492)
-  supply the bounded ELF, Mach-O and PE baselines.
 
-### Broader workflow and feature expansion
+#### Interactive job control (deferred until it's an actual priority)
 
-The following tranches keep their original IDs and capability prerequisites.
-D4 is P2 expansion. The [0.5.0 closeout](HISTORY.md#close-the-dev-sdk-050-release-queue)
-records the Dev SDK release scope of D5/D6. The tranches below retain broader work.
+Replay basis:
+[interactive job-control policy](docs/design/job_control.md#interactive-job-control-decided-policy-not-yet-implemented)
+. A future interactive consumer supplies the terminal acceptance cases.
 
-### Tranche 5. Dependencies, variants, locks and cache (D4)
+- [ ] **JOB-01** Activate only for a real interactive-shell requirement: console-signal
+  delivery, foreground process-group arbitration and an explicit stopped-child
+  policy (Windows [`raise()` of a stop signal](docs/design/signal_delivery.md#sending-a-signal-and-default-actions-2026-11-27)
+  fails with `ENOTSUP` today) before revisiting mksh's current job-control disablement. This is
+  separate from non-interactive timeout/cancellation; do not enable it by merely
+  defining `MKSH_UNEMPLOYED`, which disables job control. Follow the
+  [owning design](docs/design/job_control.md#interactive-job-control-decided-policy-not-yet-implemented).
+
+#### Consumer-driven CRT/PAL extensions
+
+These are not automatic CLI prerequisites. Require a real consumer and
+targeted regression evidence.
+
+- [ ] **PAL-EXT-02** Extend the Linux/Windows built-in DNS resolver beyond A-record UDP lookup
+  when required: AAAA, TCP fallback, search domains and caching. IPv6 literals,
+  sockets and address lists already exist; macOS uses the system resolver
+  ([network port evidence](docs/porting/porting_status.md#curl)).
+- [ ] **PAL-EXT-03** Extend Windows AF_UNIX only for a concrete consumer: datagrams/abstract
+  names, seqpacket MSG_PEEK, framed-stream ancillary messages, additional fd
+  kinds, socket dup and CRT-path address reporting. Preserve accepted stream/
+  seqpacket and existing file/pipe/memfd/socket-passing subsets
+  ([Web acceptance](docs/acceptance/crtweb_acceptance.md),
+  [PAL porting guide](docs/porting/sysroot_ports.md)).
+- [ ] **PAL-EXT-04** Revisit a CRT-owned ELF loader only when a real consumer needs semantics
+  the host adapter cannot provide
+  ([loader milestones](docs/design/dynamic_loading.md#project-elf-loader-decision-and-milestones)).
+
+#### Conditional Scudo production allocator
+
+Keep the [baseline decision](docs/acceptance/allocator_baseline.md#final-decision).
+The current allocator has indexed free bins, local coalescing and a heap tail,
+not the former full-heap scans; it still has a global lock
+([indexed-allocator evidence](docs/acceptance/allocator_baseline.md#web-camera-follow-up-2026-10-15)).
+The resolved allocator-domain linkage incident does not justify replacement.
+
+Regression basis: [fork test policy](docs/design/process_fork.md#test-policy-current),
+the [Windows heap snapshot](docs/design/windows_fork_emulation.md#heap-snapshot-2026-11-27)
+and the allocator baseline above. Adoption remains conditional on the workload and fork
+evidence.
+
+- [ ] **ALLOC-01** Evaluate Scudo only after a repeatable current-allocator limitation is
+  measured in a real workload; retain the current implementation as reference.
+- [ ] **ALLOC-02** Before any swap, decouple both Windows fork implementations from
+  `__crt_malloc_os_region_count()`/`_base()`/`_size()` through an allocator-neutral
+  heap-region snapshot contract; prove many-region child preservation first.
+  The contract includes the [lock boundary](docs/design/windows_fork_emulation.md#heap-snapshot-2026-11-27):
+  quiesce across the heap and image copy and release in parent and child, `_Fork()`
+  included. Keep `fork_thread_test`'s allocator churn passing.
+- [ ] **ALLOC-03** If justified, add an explicit allocator selection with pinned provenance
+  and unchanged Bionic public behavior. Compare correctness, fork, performance,
+  RSS, distribution and upper-runtime workloads on supported hosts before
+  adoption; no mandatory Scudo conversion is scheduled.
+
+### SDK and Developer Workflow
+
+D4 is P2 expansion. The tranches below extend the bounded public 0.5.0
+workflow without reopening its acceptance.
+
+#### Tranche 5. Dependencies, variants, locks and cache (D4)
 
 Baselines:
 [CRT D3 producer review](docs/acceptance/sdk_split_acceptance.md#d3-closure-review-and-affected-host-plan-2026-11-09)
@@ -116,7 +222,7 @@ resolution and store behavior with
   static/shared, ABI-mismatch, collision and rerun/recovery evidence.
   Bind native ports to exact SDK/target/tool identities regardless of storage backend.
 
-### Tranche 6. SDK-only application workflow (D5)
+#### Tranche 6. SDK-only application workflow (D5)
 
 Acceptance basis:
 [installed portable provider](docs/design/sdk_development_contract.md#portable-toolchain-contract-crt-31-stage-2)
@@ -141,7 +247,7 @@ for broader SDK selection.
   and [macOS replay](docs/acceptance/sdk_split_acceptance.md#macosarm64-selection-first-build-and-https-handoff-replay-2026-11-06);
   general profile/offline behavior stays here.
 
-### Tranche 7. Deployment and automation contracts (D6)
+#### Tranche 7. Deployment and automation contracts (D6)
 
 Acceptance basis:
 [release assembly review](docs/acceptance/release_qualification.md#final-combined-assembly-review-2026-10-28)
@@ -168,7 +274,7 @@ The complete package and lifecycle gates remain open.
   Keep project locks, release versions and CI bootstrap pins distinct.
   [Prior Windows handoff](docs/acceptance/sdk_split_acceptance.md#windows-cli-preview-publication-handoff-2026-11-10).
 
-### Tranche 8. Developer-tool integration and exercised combinations (D7)
+#### Tranche 8. Developer-tool integration and exercised combinations (D7)
 
 Adoption evidence goes in the
 [CLI compatibility ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#adoption-and-exercised-combinations)
@@ -193,7 +299,7 @@ Studio SDK-only S0/UI PoCs may proceed earlier. Live build/run requires the
 applicable D5/D6 capabilities, not completion of every tranche or D7 approval
 ([feature prerequisites](docs/design/crt_studio.md#5-staged-goals)).
 
-### SDK workflow beyond the first preview
+#### SDK workflow beyond the first preview
 
 SDK-01 uses the
 [CLI upgrade gates UP-01 through UP-07](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/lifecycle_acceptance.md#d2---cli-self-upgrade)
@@ -218,98 +324,12 @@ and requires a native replay for each added pair.
 - [ ] **SDK-03** Expand the new workflow to additional native pairs before advertising it;
   retain existing five-pair results at their original artifact/source identities.
 
-The following sections are independent follow-ups, not prerequisites for the
-current SDK/CLI/editor workflow or a reopening of accepted SDK stages;
-long-term extensions stay conditional on a real consumer.
-
-### Windows process signals and Toybox `timeout`
-
-Positive-pid existence/access probes and `SIGKILL` already exist, as do
-self-directed delivery with default actions and the signal-killed wait status
-([sending signals](docs/design/signal_delivery.md#sending-a-signal-and-default-actions-2026-11-27)). Remaining
-work is catchable cross-process delivery, general process groups and real child-exit
-siginfo. This is non-interactive lifecycle work, not full POSIX job control
-([signal dispatch](docs/design/signal_delivery.md),
-[Toybox applet status](docs/porting/toybox_applet_status.md)).
-
-Use the
-[Windows signal verification plan](docs/design/signal_delivery.md#windows-verification)
-and the owned-spawn result under SIG-04. Coordinate with
-[crt-cli D6-01](https://github.com/webos21/crt-cli/blob/main/TODO.md#d6---packaging-and-automation)
-only where its owned-child cancellation scope needs a new PAL capability.
-
-- [ ] **SIG-01** Freeze Bionic pid-domain/errno/default-action and SIGCHLD rules. Add bounded
-  live/dead-pid and child/group regressions, plus a child exiting 7 whose handler
-  must see its real pid, `CLD_EXITED` and status; recheck the timeout deadline
-  failure without discarding the existing probe/SIGKILL behavior.
-  The [self-directed default-action table](docs/design/signal_delivery.md#sending-a-signal-and-default-actions-2026-11-27)
-  is recorded; the pid-domain, other-process errno and SIGCHLD rules stay open.
-- [ ] **SIG-02** Carry actual child-registry exit data through dispatch, distinguishing
-  natural and signal-killed exits; preserve raise's self-delivery, once-per-
-  state-change notification, blocked SIGCHLD and pselect behavior.
-- [ ] **SIG-03** Design CRT-owned cooperative delivery for catchable signals, with PID-reuse,
-  permissions, pending/coalescing and checkpoint rules. Do not equate SIGTERM
-  with unconditional TerminateProcess; unsupported delivery must fail honestly.
-- [ ] **SIG-04** Owned spawn group cancellation passes on Windows/x64
-  ([evidence](docs/acceptance/sdk_split_acceptance.md#windowsx64-owned-spawn-cancellation-2026-11-01)); replay on
-  Windows/arm64 and settle general/post-fork membership separately. Preserve
-  the narrow SIGKILL scope and documented OS APIs.
-- [ ] **SIG-05** Accept through packaged timeout: deadline/status 124, preserve-status exit
-  7, and TERM-to-KILL escalation; retain positive-pid/group and SIGCHLD
-  pid/code/status tests. Re-run pselect, process stress, fd snapshots, fork,
-  waitpid, shell and full Windows CTest before enabling the applet.
-
-### Conditional Scudo production allocator
-
-Keep the [baseline decision](docs/acceptance/allocator_baseline.md#final-decision).
-The current allocator has indexed free bins, local coalescing and a heap tail,
-not the former full-heap scans; it still has a global lock
-([indexed-allocator evidence](docs/acceptance/allocator_baseline.md#web-camera-follow-up-2026-10-15)).
-The resolved allocator-domain linkage incident does not justify replacement.
-
-Regression basis: [fork test policy](docs/design/process_fork.md#test-policy-current),
-the [Windows heap snapshot](docs/design/windows_fork_emulation.md#heap-snapshot-2026-11-27)
-and the allocator baseline below. Adoption remains conditional on the workload and fork
-evidence.
-
-- [ ] **ALLOC-01** Evaluate Scudo only after a repeatable current-allocator limitation is
-  measured in a real workload; retain the current implementation as reference.
-- [ ] **ALLOC-02** Before any swap, decouple both Windows fork implementations from
-  `__crt_malloc_os_region_count()`/`_base()`/`_size()` through an allocator-neutral
-  heap-region snapshot contract; prove many-region child preservation first.
-  The contract includes the [lock boundary](docs/design/windows_fork_emulation.md#heap-snapshot-2026-11-27):
-  quiesce across the heap and image copy and release in parent and child, `_Fork()`
-  included. Keep `fork_thread_test`'s allocator churn passing.
-- [ ] **ALLOC-03** If justified, add an explicit allocator selection with pinned provenance
-  and unchanged Bionic public behavior. Compare correctness, fork, performance,
-  RSS, distribution and upper-runtime workloads on supported hosts before
-  adoption; no mandatory Scudo conversion is scheduled.
-
-### Consumer-driven CRT/PAL extensions
-
-These remain visible for future consumers, not automatic CLI prerequisites.
-
-The links on PAL-EXT-01 through PAL-EXT-06 are existing investigations, evidence or
-design triggers. Define a targeted regression and a real consumer before qualifying a
-change.
+### Porting, Packaging and Host Tools
 
 - [ ] **PAL-EXT-01** Re-measure CRT mksh/Make FFmpeg-configure scaling only if it is still a
   current bottleneck, including an optimized build and the indexed allocator;
   do not apply the old allocator diagnosis without new evidence
   ([Windows investigation](docs/bringup/crtweb_windows_tranche8.md)).
-- [ ] **PAL-EXT-02** Extend the Linux/Windows built-in DNS resolver beyond A-record UDP lookup
-  when required: AAAA, TCP fallback, search domains and caching. IPv6 literals,
-  sockets and address lists already exist; macOS uses the system resolver
-  ([network port evidence](docs/porting/porting_status.md#curl)).
-- [ ] **PAL-EXT-03** Extend Windows AF_UNIX only for a concrete consumer: datagrams/abstract
-  names, seqpacket MSG_PEEK, framed-stream ancillary messages, additional fd
-  kinds, socket dup and CRT-path address reporting. Preserve accepted stream/
-  seqpacket and existing file/pipe/memfd/socket-passing subsets
-  ([Web acceptance](docs/acceptance/crtweb_acceptance.md),
-  [PAL porting guide](docs/porting/sysroot_ports.md)).
-- [ ] **PAL-EXT-04** Revisit a CRT-owned ELF loader only when a real consumer needs semantics
-  the host adapter cannot provide
-  ([loader milestones](docs/design/dynamic_loading.md#project-elf-loader-decision-and-milestones)).
 - [ ] **PAL-EXT-05** Consider a documented FreeType fallback mirror if source availability
   warrants it. Reuse existing shared-fetch retries and cached-archive SHA-256
   validation; these are not missing work
@@ -320,7 +340,20 @@ change.
   [Windows/arm64](docs/acceptance/crtui_acceptance.md#windowsarm64-packaging-and-closure-replay-2026-11-24),
   [macOS](docs/acceptance/crtui_acceptance.md#macosarm64-skia-less-and-ffmpeg-less-closure-packages-2026-11-24)). Do it only for a consumer that wants such a package; it needs its own native Linux replay.
 
-### Upper runtime roadmap: long-term extensions
+#### Toybox applet expansion (deferred until it's an actual priority)
+
+Acceptance basis:
+[deferred applet status](docs/porting/toybox_applet_status.md#deferred-applets-and-why)
+and [Windows process signals SIG-05](#windows-process-signals-and-toybox-timeout) for
+the separate timeout case.
+
+- [ ] **TOYBOX-01** Select additional applets only when an actual consumer needs them and the
+  audited Bionic-compatible CRT/PAL surface and per-applet regressions exist.
+  Keep the applet list, registration details and reasons in
+  [Toybox applet status](docs/porting/toybox_applet_status.md); timeout follows the
+  bounded process-signal gate, not a blanket applet-enablement pass.
+
+### Upper Runtime Extensions
 
 Keep these deferred; none is a prerequisite for the accepted SDK stages.
 Scope and dependency policy belong to
@@ -343,30 +376,3 @@ existing scope. Define feature-specific acceptance after a deferred feature is s
 - [ ] **WEB-05** JS-native application bindings: define the required application/ABI contract
   before scheduling
   ([roadmap](docs/design/runtime_roadmap.md#deferred-scope)).
-
-### Interactive job control (deferred until it's an actual priority)
-
-Replay basis:
-[interactive job-control policy](docs/design/job_control.md#interactive-job-control-decided-policy-not-yet-implemented)
-. A future interactive consumer supplies the terminal acceptance cases.
-
-- [ ] **JOB-01** Activate only for a real interactive-shell requirement: console-signal
-  delivery, foreground process-group arbitration and an explicit stopped-child
-  policy (Windows [`raise()` of a stop signal](docs/design/signal_delivery.md#sending-a-signal-and-default-actions-2026-11-27)
-  fails with `ENOTSUP` today) before revisiting mksh's current job-control disablement. This is
-  separate from non-interactive timeout/cancellation; do not enable it by merely
-  defining `MKSH_UNEMPLOYED`, which disables job control. Follow the
-  [owning design](docs/design/job_control.md#interactive-job-control-decided-policy-not-yet-implemented).
-
-### Toybox applet expansion (deferred until it's an actual priority)
-
-Acceptance basis:
-[deferred applet status](docs/porting/toybox_applet_status.md#deferred-applets-and-why)
-and [Windows process signals SIG-05](#windows-process-signals-and-toybox-timeout) for
-the separate timeout case.
-
-- [ ] **TOYBOX-01** Select additional applets only when an actual consumer needs them and the
-  audited Bionic-compatible CRT/PAL surface and per-applet regressions exist.
-  Keep the applet list, registration details and reasons in
-  [Toybox applet status](docs/porting/toybox_applet_status.md); timeout follows the
-  bounded process-signal gate above, not a blanket applet-enablement pass.
