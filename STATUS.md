@@ -5,13 +5,40 @@ does not repeat the implementation diary in [`HISTORY.md`](HISTORY.md), the
 open work queue in [`TODO.md`](TODO.md), or the per-port matrix in
 [`docs/porting/porting_status.md`](docs/porting/porting_status.md).
 
-The SDK, CLI and host-tools snapshot was reviewed on **2026-11-24** against
-CRT `88b172c`, CLI `af849da` and `crt-vscode` `e418379`.
-This review uses the work queues, completed work and recorded acceptance results.
-Each result retains its original source revision, artifact identities and host
-scope; it is not a new native replay or artifact adoption. The published-release
-inventory includes the November 25 Linux/x86_64 signing qualification against
-CRT `c89ae1ac` and CLI `20ee7e6`. Unchanged entries retain their earlier scope.
+Release and developer-workflow status reviewed on **2026-12-02** at
+CRT `9ab11eda`, CRT-CLI `f5e466c` and `crt-vscode` `fd9eb30`, with the
+0.5.0 closeout records. This is a review of existing evidence, not a new
+native replay. Earlier runtime and device results retain their original
+artifact identities and host scope.
+
+## Released: Development SDK 0.5.0
+
+- **Dev SDK 0.5.0 (2026-12-01).** The five signed GitHub releases cover
+  Linux/x86_64, Linux/aarch64, macOS/arm64, Windows/x64 and Windows/arm64.
+  All are from producer `9164d0f`. The five releases contain 30 payloads and
+  30 detached signatures, verified after public download. Use the
+  [exact host downloads](README.md#download-development-sdk-050) and the
+  [public release identities](docs/acceptance/release_qualification.md#dev-sdk-050-public-releases-and-cli-handoff-2026-12-01).
+- **Qualification.** Production jobs passed the static/shared runtime
+  consumer; separate verification built, tested and ran C/C++ projects with
+  the exact archives. Released SDK and retained signed Host Tools
+  combinations were checked for notices, source provenance and the zlib
+  1.3.1 workflow. D6-01 and D7-02 are closed for the recorded scope.
+  [Release closeout](docs/acceptance/release_qualification.md#dev-sdk-050-production-runtime-and-compatibility-closeout-2026-12-02).
+- **Related releases (2026-12-02).** The separately signed
+  [CRT-CLI 0.5.0](https://github.com/webos21/crt-cli#download-crt-cli-050)
+  uses the public SDK on the same five host pairs. The signed
+  [CRT for VS Code 0.5.0 VSIX](https://github.com/webos21/crt-vscode/releases/tag/v0.5.0)
+  has installed-workflow evidence on Linux/x86_64, macOS/arm64 and Windows/x64.
+  The [CLI compatibility ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#adoption-and-exercised-combinations)
+  owns the exact combinations and tooling.
+- **Release limits.** This release is `dev` at stage `02-cxx`, not Full,
+  and does not bundle the compiler or OS SDK. macOS requires 15.0 or newer;
+  the Linux/aarch64 production replay used Ubuntu 26.04 and does not certify
+  older loaders or other devices. zlib remains at 1.3.1 without the 1.4
+  security fixes. Publisher signatures are per-file and are not platform code
+  signing or notarization.
+  [Release notes](docs/releases/release_notes_v0.5.0_dev_sdk.md).
 
 ## Current Baseline
 
@@ -338,18 +365,17 @@ natively on all five pairs (Linux x86_64/aarch64, macOS/arm64, Windows
 x64/arm64) from rehearsal releases of committed CRT trees, with a self-built
 SDK-only CLI; every record is in
 [SDK split acceptance](docs/acceptance/sdk_split_acceptance.md) and the CLI's
-`docs/acceptance/sdk_install_acceptance.md`. These are unpromoted rehearsal
-assets: they are not releases. The published Previews below were built afterwards from clean
-commits. There are no explicit SDK updates or self-upgrade, and no Full-stage (`06-web`)
-install metadata yet.
+`docs/acceptance/sdk_install_acceptance.md`. Those rehearsals remain separate
+from the [public 0.5.0 release](#released-development-sdk-050). SDK updates,
+CLI self-upgrade and Full-stage installation are not part of this release.
 
 The CLI supports native `dev` selection, installation-time receipt pins,
 explicit repair, first-build binding and caller-pinned HTTPS acquisition. These
 have per-host records in [SDK acceptance](docs/acceptance/sdk_split_acceptance.md)
 and CLI installation acceptance. Windows/x64's earlier concurrent-install crash
 was fixed in the pinned libunwind recipe and replayed with the fixed SDK; its
-old failure is retained. General profiles/Full installation, default publisher
-trust and future artifact promotion remain separate; external LLVM/OS SDKs are prerequisites.
+old failure is retained. General profiles/Full installation and built-in
+default publisher trust remain separate; external LLVM/OS SDKs are prerequisites.
 
 Signed independent Host Tools Previews are recorded for all five host pairs.
 The bounded D3 zlib adapter is approved (CRT `90989ac`). Hosted source-port execution, store, provider, lock and oracle checks pass
@@ -359,43 +385,18 @@ DLLs, collision controls and recovery. The public Windows host-tools bundles use
 [Hosted integration](https://github.com/webos21/crt-cli/blob/ec498ce842d109b4e55edb54c60b05a045afdbc8/docs/acceptance/ci_acceptance.md#windowsarm64-hosted-integration-expansion-2026-11-20) · [ARM64 public D1 replay](https://github.com/webos21/crt-cli/blob/ec498ce842d109b4e55edb54c60b05a045afdbc8/docs/acceptance/host_environment_acceptance.md#windowsarm64-d1-public-preview-replay-2026-11-20) ·
 [Producer host-tools acceptance](docs/acceptance/host_tools_acceptance.md#host-qualification-closure-2026-11-20).
 
-**Published Dev SDK and CLI Previews** (recorded through 2026-11-25). These `dev`/`02-cxx` SDK archives and workflow-built CLI archives carry
-detached publisher signatures. The table is a release inventory, not a compatibility or CI pin matrix. See the [publisher-key policy](docs/security/publisher_signing.md).
+The [public 0.5.0 Dev SDK and CLI](#released-development-sdk-050) supersede
+the old Preview downloads for the stated release scope. The Preview results
+remain useful as [historical qualification](docs/acceptance/release_qualification.md#sign-before-publishing-qualification-2026-11-25)
+and as the signed comparison baselines in the production ABI reviews.
 
-| Host | Development SDK Preview | Signed workflow CLI Preview |
-| --- | --- | --- |
-| Linux/x86_64 | [`v0.0.1-preview.20261125.linux.x64.1`](https://github.com/webos21/crt/releases/tag/v0.0.1-preview.20261125.linux.x64.1) | [`v0.1.0-preview.20261125.linux-x86_64.1`](https://github.com/webos21/crt-cli/releases/tag/v0.1.0-preview.20261125.linux-x86_64.1) |
-| Linux/aarch64 | [`v0.0.1-preview.20261110.linux.arm64.2`](https://github.com/webos21/crt/releases/tag/v0.0.1-preview.20261110.linux.arm64.2) | [`v0.1.0-preview.20261116.linux-arm64.1`](https://github.com/webos21/crt-cli/releases/tag/v0.1.0-preview.20261116.linux-arm64.1) |
-| macOS/arm64 | [`v0.0.1-preview.20261110.macos.1`](https://github.com/webos21/crt/releases/tag/v0.0.1-preview.20261110.macos.1) | [`v0.1.0-preview.20261117.macos-arm64.1`](https://github.com/webos21/crt-cli/releases/tag/v0.1.0-preview.20261117.macos-arm64.1) |
-| Windows/x64 | [`v0.0.1-preview.20261110.windows.1`](https://github.com/webos21/crt/releases/tag/v0.0.1-preview.20261110.windows.1) | [`v0.1.0-preview.20261117.windows-x86_64.1`](https://github.com/webos21/crt-cli/releases/tag/v0.1.0-preview.20261117.windows-x86_64.1) |
-| Windows/arm64 | [`v0.0.1-preview.20261118.windows.arm64.1`](https://github.com/webos21/crt/releases/tag/v0.0.1-preview.20261118.windows.arm64.1) | [`v0.1.0-preview.20261120.windows-arm64.1`](https://github.com/webos21/crt-cli/releases/tag/v0.1.0-preview.20261120.windows-arm64.1) |
-
-The Windows/arm64 producer and consumer CI rows use the signed hand-built 20261118 CLI as their bootstrap. The later workflow release
-passes public C/C++ and signature replay with the listed Dev SDK. [Producer smoke](docs/acceptance/release_qualification.md#hosted-windowsarm64-consumer-smoke-by-the-pinned-cli-s7-steps-4-5-2026-11-18) ·
-[CLI release evidence](https://github.com/webos21/crt-cli/blob/ec498ce842d109b4e55edb54c60b05a045afdbc8/docs/acceptance/preview_acceptance.md#windowsarm64-workflow-preview-release-2026-11-20).
-
-The Linux/x86_64 `.4` repair retains its [Ubuntu 24.04 and 26.04 loader evidence](docs/acceptance/sdk_split_acceptance.md#linux-loader-compatibility-repair-2026-11-10).
-The November 25 [sign-before-publishing qualification](docs/acceptance/release_qualification.md#sign-before-publishing-qualification-2026-11-25)
-verified all six SDK and both CLI payload signatures after public download. The SDK smoke used the November 16 CLI, and the new CLI
-was built and exercised with the November 18 SDK. The two new artifacts were not exercised as a pair and CI pins did not move.
-Linux/aarch64's [public replay](docs/acceptance/sdk_split_acceptance.md#linuxaarch64-dev-sdk-public-promotion-2026-11-10) covers glibc 2.43.
-Use the [installation guide](docs/guides/dev_sdk_preview.md) for external toolchain requirements and explicit SDK selection. Each detached signature covers its file only. Authenticode, Developer ID and notarization
-remain separate platform gates. The historical Linux pure C shared SDK-provider
-control resolved host libz. The current C static/shared SDK policy is replayed natively on Linux, Windows and macOS from unpromoted candidates ([Tranche 6.4](docs/acceptance/sdk_split_acceptance.md#windowsx64-physical-machine-pure-c-shared-provider-replay-2026-11-23)).
-The published Windows SDKs keep the older behavior until a corrected SDK is promoted.
-
-**Windows C++ public compile policy (P1-01) is verified.** CRT `3c8c712`
-removes the global consumer `-U_WIN32 ...` options and confines the POSIX/Bionic
-persona to CRT-owned curl and mbedTLS header shims, preserving the packaged
-libc++'s Windows filesystem types. Corrected SDK candidates from CRT `770ed07b`
-pass the CLI's external C++17 static/shared-runtime replay on physical Windows
-x64 and arm64 machines. These are unpromoted candidates, not updated public SDKs
-or consumer pins. The completed item lives in
-[HISTORY](HISTORY.md#close-the-windows-c-public-compile-options-item-p1-01);
-the CLI owns the exact
-[exercised SDK-CLI combinations](https://github.com/webos21/crt-cli/blob/183178d/docs/compatibility.md#windowsarm64-c17-persona-consumer-combination-2026-11-23).
-The separate path-taking stream-constructor defect was also fixed and
-replayed; see the candidate-versus-release distinction below.
+The 0.5.0 Windows SDKs include the corrected C shared-provider and C++ public
+compile policies, and the PAL descriptor and path-stream fixes. The
+[C++ policy](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L812-L819)
+keeps the POSIX/Bionic header persona private to CRT's port shims and
+preserves the Windows libc++ filesystem types. Earlier native fixture results
+remain tied to their candidate identities; CLI pins now select the production
+SDK on the five host pairs.
 
 **Release state.** The old `v0.4.0-preview.1` GitHub binary release was withdrawn;
 its source tag remains. The owner's `web_public_release.approved: true`
@@ -405,13 +406,12 @@ still prevent publication. Existing development SDKs keep their recorded
 candidate decisions; new artifacts must embed the approval and pass current
 release checks. The [local assembly rehearsal](docs/acceptance/release_qualification.md)
 records the clean frozen producer, native Dev/Full collectors and separate ARM
-cross scope at WebKit 2.54.2; the Dev SDK Previews above are a separate, Dev-only publication. The later
+cross scope at WebKit 2.54.2; the public 0.5.0 release is Dev-only. The later
 [Tranche 1.7 selection](docs/acceptance/release_qualification.md#common-source-candidate-selection-2026-11-02)
 repairs cache validation and selects new canonical Linux 02/03 source candidates;
 older variants remain historical. Neither that selection nor later D2 rehearsal
 assets constitute a newly promoted public upload set.
-The recorded public binaries are the Dev SDK, independent Host Tools and CLI
-Previews. The replacement Full/graphics release remains planned.
+The replacement Full/graphics release remains planned.
 [Release scope and prerequisites](docs/guides/release_preview.md#05-ui-and-06-web).
 
 ## Verification Model
@@ -489,13 +489,14 @@ statuses, and exceptions are maintained in:
 
 ### CRT/PAL
 
-- Earlier Windows SDKs retain their recorded descriptor-concurrency and
-  libc++ path limitations. Current candidates fix descriptor ownership,
-  direct `fstream(path)` opens and supplementary-plane filesystem names.
+- Earlier Windows Previews retain their recorded descriptor-concurrency and
+  libc++ path limitations. The 0.5.0 producer includes corrections for
+  descriptor ownership, direct `fstream(path)` opens and supplementary-plane
+  filesystem names.
   Physical ARM64 and x64 evidence is recorded in the
   [PAL acceptance](docs/acceptance/release_qualification.md#windows-descriptor-ownership-and-stdio-block-transfers-2026-11-23)
   and [x64 replay](docs/acceptance/release_qualification.md#native-windowsx64-pal-replay-2026-11-23).
-  These results do not update any published SDK or CLI pin.
+  Those fixture measurements keep their own candidate and host scope.
 - The built-in Linux/Windows DNS resolver supplies synchronous UDP A-record
   lookup; AAAA queries, TCP fallback, search domains and caching remain open.
   IPv6 literals and sockets already exist; macOS uses the system resolver.
@@ -612,26 +613,9 @@ statuses, and exceptions are maintained in:
 
 ## Next Priorities
 
-The producer focus is promoting verified runtime corrections and supplying the
-SDK contract for the first editor workflow. Artifact promotion and pin
-adoption are separate from completed native replay and signing gates.
-
-- **Promote a corrected Windows SDK** so consumers can adopt it. The pure C
-  shared provider policy (Tranche 6.4) is verified on every host from
-  unpromoted candidates, and the Windows C++ public compile policy is verified
-  on both Windows architectures. The recorded published Windows SDKs predate
-  these corrections. Promotion, signing and CLI pin adoption remain separate
-  from the completed replays.
-  [Replay records](docs/acceptance/sdk_split_acceptance.md#windowsx64-physical-machine-pure-c-shared-provider-replay-2026-11-23).
-
-`crt-vscode` is the first consumer of the planned editor API. The CLI owns
-compilation database export and project-state queries. CRT supplies SDK policy
-and fixtures where the existing provider needs changes. Standalone Studio
-remains a long-term consumer.
-[CRT SDK support](TODO.md#p1---sdk-support-for-the-first-editor-workflow) ·
-[CLI editor API](https://github.com/webos21/crt-cli/blob/main/TODO.md#p0---minimal-public-editor-api-d7-slice-coordinated-with-d5d6).
-
-Broader Linux device and loader coverage, ABI baselines, SQLite/libpng,
-application deployment and Full SDK delivery are in [Planned](TODO.md#planned).
-Per-host evidence and release decisions stay in acceptance records and
-[HISTORY](HISTORY.md).
+The [0.5.0 release queue is closed](HISTORY.md#close-the-dev-sdk-050-release-queue).
+Broader ABI and loader/device coverage, SQLite/libpng, application deployment
+and Full SDK delivery remain in [Planned](TODO.md#planned). CRT supplies SDK
+policy and fixtures for verified CLI and editor needs; those consumers own
+their workflow and host support. Standalone Studio remains a long-term
+consumer. New compatibility claims need evidence for the affected inputs.

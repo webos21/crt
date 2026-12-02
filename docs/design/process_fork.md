@@ -117,7 +117,7 @@ duplication on Windows.
 
 A `fork_thread_test` crash seen on Linux/aarch64 was not a `fork()` defect: `pthread_create()` wrote
 to a detached thread's freed control block and corrupted the heap of whichever process did so. See
-the [2026-11-28 record](../../HISTORY.md#linux-pthread_create-wrote-to-the-control-block-of-a-thread-that-could-already-be-freed).
+the [2026-11-28 record](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L311-L358).
 A heap crash after `fork()` can come from corruption made before or after the snapshot; check the
 allocator state in the core before suspecting the snapshot.
 

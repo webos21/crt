@@ -17,21 +17,34 @@ The primary target is a Linux-kernel embedded product: set-top boxes, Raspberry-
 > through CRT-owned APIs. See [STATUS](STATUS.md) for accepted host/device scope,
 > limitations and the Web runtime's embedding/security boundary.
 
-Signed Development SDK Previews (`dev`, `02-cxx`) are available for
-[Linux/x86_64](https://github.com/webos21/crt/releases/tag/v0.0.1-preview.20261125.linux.x64.1),
-[Linux/aarch64](https://github.com/webos21/crt/releases/tag/v0.0.1-preview.20261110.linux.arm64.2),
-[macOS/arm64](https://github.com/webos21/crt/releases/tag/v0.0.1-preview.20261110.macos.1),
-[Windows/x64](https://github.com/webos21/crt/releases/tag/v0.0.1-preview.20261110.windows.1) and
-[Windows/arm64](https://github.com/webos21/crt/releases/tag/v0.0.1-preview.20261118.windows.arm64.1).
-Signed [CLI Previews](https://github.com/webos21/crt-cli#download-the-previews)
-are available for the same hosts. Use the [SDK installation guide](docs/guides/dev_sdk_preview.md)
-to verify the archive digest and detached signature against the trusted
-[publisher key](docs/security/publisher_signing.md), then select the SDK explicitly.
-The November 25 Linux/x86_64 SDK and CLI Previews sign every release file
-before publication. Verify the individual signature of any file you rely on;
-the archive signature does not cover metadata or source archives.
-Signed [Host Tools Previews](docs/acceptance/host_tools_acceptance.md#host-qualification-closure-2026-11-20)
-are separate downloads for source-port workflows.
+## Download Development SDK 0.5.0
+
+The signed **Development SDK 0.5.0** is a regular GitHub release for each of
+the five native host targets below. It includes the `dev` profile at
+`02-cxx` for C and C++ development, not the graphics, media, UI or Web SDK
+stages. The SDK does not bundle a compiler or an OS SDK.
+
+| Host | Development SDK release |
+| --- | --- |
+| Linux/x86_64 | [`v0.5.0+linux.x64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Blinux.x64) |
+| Linux/aarch64 | [`v0.5.0+linux.arm64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Blinux.arm64) |
+| macOS/arm64 (15.0 or later) | [`v0.5.0+macos.arm64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Bmacos.arm64) |
+| Windows/x64 | [`v0.5.0+windows.x64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Bwindows.x64) |
+| Windows/arm64 | [`v0.5.0+windows.arm64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Bwindows.arm64) |
+
+Use the matching [CRT-CLI 0.5.0](https://github.com/webos21/crt-cli#download-crt-cli-050)
+and its [installation example](https://github.com/webos21/crt-cli#try-the-local-workflow).
+Use the exact host tag and the manifest digest from the
+[release qualification records](docs/acceptance/release_qualification.md#dev-sdk-050-public-releases-and-cli-handoff-2026-12-01).
+Verify each file you rely on with its detached signature and the independently
+trusted [publisher key](docs/security/publisher_signing.md). An archive
+signature does not cover the manifest, toolchain policy or source archives.
+
+[Signed Host Tools](docs/acceptance/host_tools_acceptance.md#host-qualification-closure-2026-11-20)
+are separate downloads for source ports. The signed
+[CRT for VS Code 0.5.0 VSIX](https://github.com/webos21/crt-vscode/releases/tag/v0.5.0)
+is also separate; its installed workflow was verified on Linux/x86_64,
+macOS/arm64 and Windows/x64.
 
 [Documentation](docs/README.md) ·
 [Roadmap](docs/design/runtime_roadmap.md) ·
@@ -232,17 +245,17 @@ WebRTC, WebGPU, EME/DRM and other large Web capabilities are consumer-driven
 follow-ups, not prerequisites of the accepted Web embedding baseline.
 
 CRT can produce the cumulative Full SDK and the smaller Development SDK.
-The public Development SDK is the input to the CLI Preview workflow.
-`crt-cli` installs a pinned SDK, selects an immutable SDK and toolchain binding
+The published Development SDK is the input to the released CLI workflow.
+`crt-cli` installs a pinned SDK, records its immutable SDK and toolchain binding
 for each project, and uses that binding for native C/C++ builds. Supply the
 external LLVM tools and any required vendor OS SDK.
-[Try the Dev SDK workflow](docs/guides/dev_sdk_preview.md).
+[Try the Dev SDK workflow](https://github.com/webos21/crt-cli#try-the-local-workflow).
 
 [crt-vscode](https://github.com/webos21/crt-vscode) is the first editor
-integration and is currently a development scaffold. CRT owns the SDK and
-compiler policy, and `crt-cli` owns the build and the planned editor API.
+integration. Its published 0.5.0 release uses Editor API 1. CRT owns the SDK
+and compiler policy, and `crt-cli` owns the build and editor-facing commands.
 The standalone CRT Studio remains a long-term project.
-[Current developer workflow](TODO.md#p1---sdk-support-for-the-first-editor-workflow) ·
+[Verified editor workflow](https://github.com/webos21/crt-vscode/blob/main/STATUS.md) ·
 [Verified distribution scope](STATUS.md#distribution-and-host-scope).
 
 See [docs/design/runtime_roadmap.md](docs/design/runtime_roadmap.md) for the dependency order and stage policy.
@@ -735,7 +748,9 @@ Metal and required system frameworks come from the platform SDK.
 
 ## Using A Distribution
 
-Select a stage and provide an external toolchain:
+For the public Dev SDK, start with the
+[0.5.0 downloads](#download-development-sdk-050) above. To use a stage
+built from this checkout directly, provide an external toolchain:
 
 ```sh
 export CRT_CC=/path/to/clang
@@ -960,7 +975,8 @@ Runtime/application layers:
 Build/distribution:
 
 - [Distribution stages](docs/guides/distribution.md)
-- [Developer preview release contract](docs/guides/release_preview.md)
+- [Dev SDK 0.5.0 release evidence](docs/acceptance/release_qualification.md#dev-sdk-050-public-releases-and-cli-handoff-2026-12-01)
+- [Preview and Full SDK release scope](docs/guides/release_preview.md)
 - [Sysroot porting](docs/porting/sysroot_ports.md)
 - [C++ runtime](docs/design/cxx_runtime.md)
 - [Porting status](docs/porting/porting_status.md)
@@ -969,8 +985,9 @@ Build/distribution:
 
 ## Project Status
 
-CRT is a developer-preview project, not a promise of universal platform or
-device support. The owning [acceptance documents](docs/README.md#acceptance-contracts-and-measured-evidence)
+The signed Dev SDK 0.5.0 is released, but CRT remains pre-1.0 and does not
+claim universal platform or device support. The owning
+[acceptance documents](docs/README.md#acceptance-contracts-and-measured-evidence)
 record measured scope and limitations. [TODO](TODO.md) tracks active and planned
 work. [HISTORY](HISTORY.md) and the [monthly archive](docs/history/README.md)
 record completed work. [STATUS](STATUS.md) is a dated

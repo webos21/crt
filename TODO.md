@@ -50,77 +50,21 @@ policy, acceptance evidence and provenance stay in `docs/` and import manifests.
 
 ## Done
 
-<!-- Preserve the inbound editor-queue links from CRT-CLI and CRT VS Code. -->
-<a name="p1---sdk-support-for-the-first-editor-workflow"></a>
-
 See [`HISTORY.md`](HISTORY.md) for the full, dated, reverse-chronological
 record of completed work. This section stays empty in `TODO.md` itself. Finished
 top-level work moves to `HISTORY.md`; terse checked prerequisite gates may remain
 under an active tranche only to make its execution order legible.
+
+[Completed Dev SDK 0.5.0 release](HISTORY.md#close-the-dev-sdk-050-release-queue).
 
 Task IDs are scoped to their topic heading. Refer to the repository and topic
 when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
 
-### Release 0.5.0 - Dev SDK and Host Tools
-
-The [public `dev` (`02-cxx`) SDK release set](docs/acceptance/release_qualification.md#dev-sdk-050-public-releases-and-cli-handoff-2026-12-01)
-covers Linux/x86_64, Linux/aarch64, macOS/arm64, Windows/x64 and Windows/arm64.
-Use the recorded exact-byte replays to qualify the supported runtime modes.
-The [CLI release queue](https://github.com/webos21/crt-cli/blob/main/TODO.md#release-050---standalone-cli)
-owns CLI packaging and exact SDK adoption. The
-[extension release queue](https://github.com/webos21/crt-vscode/blob/main/TODO.md#release-050---vs-code-extension)
-owns VSIX verification and the editor support matrix. Keep separate version
-identities for the Dev SDK, Host Tools, CLI and VSIX.
-
-The checkboxes below cover 0.5.0. Items with the same ID in Planned
-cover the follow-up scope. R05 numbers link the release work across repositories.
-
-#### D5 - Dev SDK application workflow
-
-- [x] **D5-01** (R05-02) Replay external C and C++ consumers against the
-  extracted SDK with the producer tree hidden. Verify public imports, startup,
-  supported static/shared link and load modes, and declared host dependencies.
-  See [SDK acceptance](docs/acceptance/sdk_split_acceptance.md).
-  [Linux/x86_64 RC1 producer replay](docs/acceptance/release_qualification.md#linuxx86_64-dev-sdk-050-rc1-2026-11-26)
-  covers the first native archive and its associated distribution checks; the [Linux/aarch64 RC1](docs/acceptance/release_qualification.md#linuxaarch64-dev-sdk-050-rc1-2026-11-26)
-  repeats the producer, editor-policy and hidden-producer consumer replays on aarch64.
-  [macOS/arm64 RC2](docs/acceptance/release_qualification.md#macos-150-deployment-target-2026-11-26)
-  passes the hidden-producer C++ consumer, C provider and editor policy. The
-  programs built by the CLI replay declare macOS 15.0.
-  The [Windows/x64 RC1](docs/acceptance/release_qualification.md#windowsx64-dev-sdk-050-rc1-2026-11-26) adds the
-  restricted-token consumer, C 36/36, C++17 22/22 and a cleared-environment editor-policy replay.
-  The [Windows/arm64 RC1](docs/acceptance/release_qualification.md#windowsarm64-dev-sdk-050-rc1-2026-11-26)
-  passes the restricted-token static and shared C++ consumer with both source
-  checkouts hidden, C provider 36/36 and C++17 22/22.
-  [Completed RC replay scope](HISTORY.md#record-the-050-dev-sdk-candidate-replay-gates).
-  Confirm the supported modes for the published inputs in D7-02.
-
-#### D6 - Dev SDK and Host Tools distribution
-
-- [ ] **D6-01** (R05-02) Verify the resources, notices and source obligations
-  of the Dev SDK and Host Tools release bundles. Check the supported runtime
-  resource layout with the external consumers from D5-01.
-  - [x] Independently verify the Dev SDK packages for the five recorded RC
-    host pairs. See the [candidate records](HISTORY.md#record-the-050-dev-sdk-candidate-replay-gates)
-    for package, notice and source-asset evidence.
-  - [x] Verify package layout, notices and source provenance on all five
-    [production SDK and Host Tools combinations](docs/acceptance/release_qualification.md#dev-sdk-050-production-resources-and-source-provenance-2026-12-01).
-  - [ ] Confirm the supported native runtime resource coverage from D5-01
-    across the exact production combinations.
-
-#### D7 - Release compatibility
-
-- [ ] **D7-02** (R05-06) Confirm SDK and Host Tools provenance, notices and
-  supported host/mode scope in the release records and the
-  [CLI compatibility ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#adoption-and-exercised-combinations).
-  Review the combinations exercised with the exact release candidates.
-- [x] **D7-03** (R05-04) macOS 15.0 is the supported minimum: set, enforced by the release gate and
-  [executed on a hosted `macos-15` runner](docs/acceptance/release_qualification.md#hosted-macos-15-execution-2026-11-26).
-
-The published SDK must pass verification before the CLI adopts its exact pin.
-The VSIX release uses the approved CLI and SDK combinations.
+No active 0.5.0 release items remain. See the
+[release closeout](HISTORY.md#close-the-dev-sdk-050-release-queue) for the
+verified scope and limits.
 
 ## Planned
 
@@ -142,18 +86,18 @@ is proposed.
   required runtime symbols and establishing an ABI evolution baseline
   ([libc build](libc/CMakeLists.txt),
   [ABI boundary policy](docs/design/host_abi_firewall.md)).
-- [ ] **P1-02** Extend the [Dev SDK ABI baseline](#p1---dev-sdk-abi-baseline)
+- [ ] **P1-02** Extend the [Dev SDK ABI baseline](HISTORY.md#review-abi-changes-in-the-five-dev-sdk-050-production-candidates-p1-02)
   to a separately runnable all-library export/import and compatibility regression gate.
   Reuse the [distribution verification](tools/verify_dist.py) and
   [Web export audit](tools/crt_web_exports.py).
-  The [recorded Dev SDK comparisons](HISTORY.md#record-the-050-dev-sdk-candidate-replay-gates)
+  The [recorded Dev SDK comparisons](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L474-L492)
   supply the bounded ELF, Mach-O and PE baselines.
 
 ### Broader workflow and feature expansion
 
 The following tranches keep their original IDs and capability prerequisites.
-D4 is P2 expansion. The [0.5.0 queue](#release-050---dev-sdk-and-host-tools)
-covers the Dev SDK release scope of D5/D6. The tranches below retain broader work.
+D4 is P2 expansion. The [0.5.0 closeout](HISTORY.md#close-the-dev-sdk-050-release-queue)
+records the Dev SDK release scope of D5/D6. The tranches below retain broader work.
 
 ### Tranche 5. Dependencies, variants, locks and cache (D4)
 
@@ -187,7 +131,7 @@ and
 for broader SDK selection.
 
 - [ ] **D5-01** **6.1** Extend public imports and startup/link/runtime-query rules
-  to supported Full stages. The [completed Dev SDK RC consumer replay](HISTORY.md#record-the-050-dev-sdk-candidate-replay-gates)
+  to supported Full stages. The [completed Dev SDK RC consumer replay](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L474-L492)
   does not qualify Full stages.
 - [ ] **D5-02** **6.2** Validate CLI-owned templates and external C/C++/GFX/Media/UI/Web
   consumers, including runtime/worker resources and CLI self-build/run.
@@ -207,20 +151,20 @@ and
 [public Preview replay](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/preview_acceptance.md)
 as the bounded baseline. Pair with
 [crt-cli D6-01 through D6-03](https://github.com/webos21/crt-cli/blob/main/TODO.md#d6---packaging-and-automation)
-and the [0.5.0 handoff in D6-04](https://github.com/webos21/crt-cli/blob/main/TODO.md#d6---standalone-cli-packaging-and-promotion).
+and the [0.5.0 CLI publication record](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/ci_acceptance.md#publication-2026-12-02).
 The complete package and lifecycle gates remain open.
 
 - [ ] **D6-01** **7.1** Extend the SDK-owned runtime/resource/source-notice
   contract to general application packages that run without SDK/build/store roots.
-  The [Dev SDK RC evidence](HISTORY.md#record-the-050-dev-sdk-candidate-replay-gates)
+  The [Dev SDK RC evidence](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L474-L492)
   does not cover general application packages.
 - [ ] **D6-02** **7.2** Review general CLI application packaging, versioned JSON
   job events, and broader cancellation, locked/offline and recovery behavior
-  through consumer evidence. The [Dev SDK RC Host Tools replays](HISTORY.md#record-the-050-dev-sdk-candidate-replay-gates)
+  through consumer evidence. The [Dev SDK RC Host Tools replays](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L474-L492)
   cover the bounded zlib workflow. The standalone CLI, scoped Doctor and initial
-  recovery checks are in the [CLI release checks](https://github.com/webos21/crt-cli/blob/main/TODO.md#d6---standalone-cli-packaging-and-promotion).
+  recovery checks are in the [CLI release closeout](https://github.com/webos21/crt-cli/blob/main/HISTORY.md#close-the-standalone-cli-050-release-queue).
 - [ ] **D6-03** **7.3** Review general default/project pin adoption and additional
-  qualified host or SDK combinations beyond the [0.5.0 handoff](#d6---dev-sdk-and-host-tools-distribution).
+  qualified host or SDK combinations beyond the [0.5.0 handoff](docs/acceptance/release_qualification.md#dev-sdk-050-public-releases-and-cli-handoff-2026-12-01).
   Keep project locks, release versions and CI bootstrap pins distinct.
   [Prior Windows handoff](docs/acceptance/sdk_split_acceptance.md#windows-cli-preview-publication-handoff-2026-11-10).
 
@@ -231,7 +175,7 @@ Adoption evidence goes in the
 . Pair with
 [crt-cli D7-01 and D7-02](https://github.com/webos21/crt-cli/blob/main/TODO.md#d7---developer-tool-integration)
 ,
-[crt-vscode native replay](https://github.com/webos21/crt-vscode/blob/main/TODO.md#v1-follow-up---native-replay)
+[crt-vscode installed VSIX replay](https://github.com/webos21/crt-vscode/blob/main/HISTORY.md#close-v4-02)
 and
 [crt-vscode V3-01 through V3-03](https://github.com/webos21/crt-vscode/blob/main/TODO.md#v3---debugging)
 for the corresponding editor and debugger runs.
@@ -239,9 +183,9 @@ for the corresponding editor and debugger runs.
 - [ ] **D7-01** **8.1** Support consumer-proven generic SDK/PAL/debugger gaps. `crt-vscode`
   owns extension/clangd/debug UX, CLI owns workflow and public command/JSON APIs;
   standalone Studio retains its later S0-S5 UI/input/IME/editor acceptance.
-- [ ] **D7-02** **8.2** Review SDK/CLI/editor combinations beyond the 0.5.0
-  release matrix in [D7-02](#d7---release-compatibility), including future
-  debugger or editor capabilities.
+- [ ] **D7-02** **8.2** Review SDK/CLI/editor combinations beyond the
+  [0.5.0 compatibility closeout](docs/acceptance/release_qualification.md#dev-sdk-050-production-runtime-and-compatibility-closeout-2026-12-02),
+  including future debugger or editor capabilities.
   Record exact identities and native evidence in the CLI compatibility ledger.
   Windows debug acceptance requires its own ABI and debugger evidence.
 

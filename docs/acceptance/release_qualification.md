@@ -633,7 +633,7 @@ exact asset set and rebuild/recollect affected candidates where required.
 The owner subsequently retained common version/OS/stage naming; see the
 [adopted contract](../design/sdk_development_contract.md#common-source-stage-assets-adopted-2026-11-02).
 The gate that retained this (SDK Producer Contract Gate P0) was later completed and removed from the active queue; see
-[the 2026-11-12 queue cleanup](../../HISTORY.md#remove-completed-sdkcli-gates-from-the-active-work-queue).
+[the 2026-11-12 queue cleanup](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L1089-L1095).
 It does not reopen the completed source-hidden SDK split or invalidate an
 individually identified local collection.
 
@@ -1871,7 +1871,7 @@ project-pin cases (`84f3a944ac0cc51a87dd46a83004901c469abeea09e57fc4ad6b98bdee3b
 **VS Code (V1-01, macOS part).** The extension `cadea6e` passes **54/54** checks in a VS Code 1.148.0 Extension Development Host with the
 candidate CLI and SDK, clangd extension 0.6.0 and Apple clangd 21 without `--query-driver`: Restricted Mode and trust, build consent, C and
 C++ Build/Test/Run/Doctor, Problems, the compilation database and clangd completion, definitions, headers and diagnostics. It used the
-source checkout, not a VSIX. The [extension record](https://github.com/webos21/crt-vscode/blob/main/HISTORY.md#replay-the-editor-workflow-on-macosarm64-v1-01)
+source checkout, not a VSIX. The [extension record](https://github.com/webos21/crt-vscode/blob/fd9eb308f70f6ef9a01857e0dc3a37279b7194ff/HISTORY.md#L219-L281)
 owns the method, excluded attempts and limits. Before it, Node typecheck and the three protocol tests passed.
 
 **Retained failures (test inputs and drivers, not product).** Contract replay r1: the Seatbelt execution allow list lacked the newer editor
@@ -1984,7 +1984,7 @@ A local package of it (`crt-cli-local-windows-x86_64-rc1.tar.xz`, 5,732,712 byte
 With that bundle, this CLI and the candidate, `replay_port_windows.py` passes all six port suites (recipe **147**, build **36**, store **97**, project **83**, command **33**, oracle **21** checks) and one real `port build zlib` from the pinned archive (`9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23`), published as `351c404ad9458e645ec54e877c7e3fd7c1927009452c99636f3f050588d8019e`, with 0 undeclared process images in 5,823 recorded and unchanged SDK, Host Tools and source inventories; the SDK-hidden help/version/doctor/imports checks pass. This adapter publishes once; the cached-reuse check of the Linux records was not repeated.
 
 **Not claimed.** Signature or publication of the candidate, so the CLI has not acquired a signed candidate; CLI pin adoption; version, tag and asset-name decision (R05-04; `tools/ci_sdk_publish.py` still derives tags from the fixed `0.0.1` base); Windows/arm64; a VSIX or clean installed editor profile (the source-checkout VS Code replay of this combination is the
-[extension record](https://github.com/webos21/crt-vscode/blob/main/HISTORY.md#replay-the-editor-workflow-on-windowsx64-v1-01)); Windows network or file-system denial beyond the restricted token; a hosted CI run of this candidate.
+[extension record](https://github.com/webos21/crt-vscode/blob/fd9eb308f70f6ef9a01857e0dc3a37279b7194ff/HISTORY.md#L195-L218)); Windows network or file-system denial beyond the restricted token; a hosted CI run of this candidate.
 On this host four `tools.test_ci_sdk_release` fixtures fail identically on the clean candidate commit (a symlink fixture is reported as escaping the extracted SDK); the real candidate verification above passes, and the fixtures were not changed. Evidence (outside the repositories): `C:\Users\Lee\s14\` (`c/out/r050`, `rel`, `abi`, `ext2`, `editor2`, `contract`, `cshared-out`, `cpp17-out`, `ht-replay`, `d3`, `pkg-replay`).
 
 ## Windows/arm64 Dev SDK 0.5.0 RC1 (2026-11-26)
@@ -2105,7 +2105,7 @@ also pass. This pass exercises a fresh port build.
 passes Restricted Mode and the trusted C++ task workflow with the RC1 CLI
 and SDK. Build, Test, Run and Doctor exit 0. The four exported compile
 commands and clangd's definition in the installed libc++ are checked.
-[Extension host and scope](https://github.com/webos21/crt-vscode/blob/main/HISTORY.md#run-the-native-windowsarm64-extension-development-host).
+[Extension host and scope](https://github.com/webos21/crt-vscode/blob/fd9eb308f70f6ef9a01857e0dc3a37279b7194ff/HISTORY.md#L134-L194).
 
 `v0.5.0-rc.1` is a local, unsigned candidate. The public release version,
 signing, publication and adoption of consumer pins remain under R05-04.
@@ -2842,3 +2842,38 @@ CLI manifest pins and installed content inventories. Their notices and
 provenance are present for each recorded component, including the GNU make
 `COPYING` and the AOSP source recipe. Raw results are in
 `/home/syszone/GitLocal/crt-sdk-050-hosted.E8PjoZ/production/resource-provenance-verification.json`.
+
+### Dev SDK 0.5.0 production runtime and compatibility closeout (2026-12-02)
+
+The five production `package` logs record
+`Development SDK consumer: static/shared HTTPS+inflate and trust negatives pass`
+before release collection. This runs the C++17 consumer with the SDK's static
+and shared curl, mbedTLS, zlib, cJSON and liblzma inputs and checks the import
+closure. Each mode uses the supplied test CA and rejects a wrong, missing or
+malformed CA; the macOS consumer also audits Mach-O bindings. The separate
+`verify` jobs ran the pinned signed CLI Preview against the **actual archive**
+on each host: fresh C and C++ projects built, tested and ran, and their warm
+builds reused the outputs. The released downloads match those staged archives.
+
+| Host | Production package and archive consumer | Signed Host Tools and native zlib 1.3.1 replay |
+| --- | --- | --- |
+| Linux/x86_64 | [46536377553](https://github.com/webos21/crt/actions/runs/46536377553) | [40/40 Host Tools, 17/17 port](#linuxx86_64-dev-sdk-050-production-qualification-2026-12-01) |
+| Linux/aarch64 | [46539667997](https://github.com/webos21/crt/actions/runs/46539667997) | [26/26 Host Tools, 27/27 port](#linuxaarch64-dev-sdk-050-production-qualification-2026-12-01) |
+| macOS/arm64 | [46541121088](https://github.com/webos21/crt/actions/runs/46541121088) | [18/18 Host Tools, 28/28 port](#macosarm64-dev-sdk-050-production-qualification-2026-12-01) |
+| Windows/x64 | [46549650262](https://github.com/webos21/crt/actions/runs/46549650262) | [18/18 Host Tools, 32/32 port](#windowsx64-dev-sdk-050-production-qualification-2026-12-01) |
+| Windows/arm64 | [46551889179](https://github.com/webos21/crt/actions/runs/46551889179) | [18/18 Host Tools, 32/32 port](#windowsarm64-dev-sdk-050-production-qualification-2026-12-01) |
+
+This closes the production runtime-resource review (D6-01) together with the
+[package, notice and source checks](#dev-sdk-050-production-resources-and-source-provenance-2026-12-01).
+The broader producer-hidden static/shared, link and load checks remain the
+recorded D5-01 candidate evidence; the Linux/x86_64 production record also
+includes a producer-hidden replay. This review is not a claim that every
+candidate fixture was rerun from every released archive.
+
+For D7-02, the [public SDK identities](#dev-sdk-050-public-releases-and-cli-handoff-2026-12-01)
+match the five [CLI adoption rows](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#cli-050-release-artifacts-with-the-public-dev-sdk-050-on-five-hosts-2026-12-02).
+The signed Host Tools and their provenance remain separate from the SDK and
+CLI identities. The [published VSIX evidence](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#vsix-050-identity-and-the-verified-editor-hosts-2026-12-02)
+covers Linux/x86_64, macOS/arm64 and Windows/x64 only. Full/upper SDK stages,
+additional editor hosts and unexercised runtime modes are outside this
+closeout. No asset was replaced and no supported mode was added.
