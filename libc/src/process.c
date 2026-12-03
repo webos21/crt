@@ -158,6 +158,11 @@ long __crt_sys_execve(const char* path, char* const argv[], char* const envp[]) 
   if (result < 0) {
     return result;
   }
+  /* This process stands in for the successor: its parent's waitpid() and SIGCHLD must see how the
+   * successor ended. A signal death keeps the tag that says so. */
+  if (WIFSIGNALED(status)) {
+    _exit((int)(CRT_EXIT_SIGNAL_TAG | (unsigned int)WTERMSIG(status)));
+  }
   if (WIFEXITED(status)) {
     _exit(WEXITSTATUS(status));
   }

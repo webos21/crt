@@ -13,6 +13,20 @@ substantive update.
 
 ## 2026-12-03
 
+### Windows exit code 259 and the execve() waiter's signal status (SIG-03 prerequisites)
+
+`kill()` judged a process "exited" by `GetExitCodeProcess() != 259`, so a child that exited with 259 still
+answered the probe and got `ENOSYS` for `SIGTERM`. It now asks the handle's signaled state. Separately, the
+process that waits for an `execve()` successor turned a successor's signal death into `_exit(127)`; it now ends
+with the same signal tag. `kill_pid_domain_test` failed on both before the change, then passed 30 repetitions
+on Windows 11/x64. Windows/arm64, Linux and macOS were not run locally.
+
+The [design](docs/design/windows_process_signals.md) now fixes the acceptance point of a signal request: no
+sender retracts an accepted bit. How requests cross `execve()` stays open. Reading the code for it turned up two
+gaps, recorded there and in `TODO.md` and not
+fixed: `SIGKILL` of a fork-capable program's PID ends only its relaunch waiter (the program, seen under another
+PID, kept running), and spawned children do not keep ignored dispositions (from reading, not reproduced).
+
 ### Count ready bits in select()
 
 The `poll()`-based `select()` counted each ready descriptor once, cleared the caller's sets even when the wait

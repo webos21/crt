@@ -8329,20 +8329,28 @@ long __crt_sys_kill(long pid, int sig) {
   }
   process = OpenProcess(sig == 9 /* SIGKILL */
                             ? (0x0001UL /* PROCESS_TERMINATE */ | 0x1000UL)
-                            : 0x1000UL /* PROCESS_QUERY_LIMITED_INFORMATION */,
+                            : (0x00100000UL /* SYNCHRONIZE */ | 0x1000UL /* PROCESS_QUERY_LIMITED_INFORMATION */),
                         0, (DWORD)pid);
+  if (process == 0 && sig != 9 /* SIGKILL */ && GetLastError() == 5 /* ERROR_ACCESS_DENIED */) {
+    process = OpenProcess(0x1000UL, 0, (DWORD)pid);
+  }
   if (process == 0) {
     error = GetLastError();
     return error == 5 /* ERROR_ACCESS_DENIED */ ? -EPERM : -ESRCH;
   }
   if (sig != 9 /* SIGKILL */) {
+    /* The handle's signaled state says whether the process ended; its exit code cannot (a process
+     * may exit with 259, STILL_ACTIVE). A process that refuses SYNCHRONIZE only has the code. */
+    DWORD state = WaitForSingleObject(process, 0);
     DWORD code = 0;
-    BOOL known = GetExitCodeProcess(process, &code);
+    int exited = state == CRT_WAIT_OBJECT_0 ||
+                 (state == CRT_WAIT_FAILED && GetExitCodeProcess(process, &code) &&
+                  code != 259 /* STILL_ACTIVE */);
 
     CloseHandle(process);
     /* A process that has exited but whose object is still referenced is gone for this purpose
      * (a POSIX zombie would answer 0; nothing here depends on that difference). */
-    if (known && code != 259 /* STILL_ACTIVE */) {
+    if (exited) {
       return -ESRCH;
     }
     /* Live: the probe succeeds, any other signal but SIGKILL is one Windows cannot deliver. */

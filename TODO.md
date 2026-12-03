@@ -89,8 +89,13 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
 - [ ] **SIG-03** `kill(child, SIGTERM)` from a parent to its own unreaped CRT child, applying the target's mask
   and disposition ([design](docs/design/windows_process_signals.md): scope, channel, waits). Never an unconditional
   TerminateProcess; unsupported targets fail with an error. Steps land in order, each tested on Windows x64 and arm64:
-  - [ ] Prerequisite: decide process exit from the handle's signaled state, so exit code 259 is not "alive".
-  - [ ] Prerequisite: `execve()` waiter keeps the successor's signal status instead of exit 127.
+  - [x] Prerequisites: exit code 259 is not "alive"; the `execve()` waiter keeps the successor's signal status
+    ([evidence](HISTORY.md#windows-exit-code-259-and-the-execve-waiters-signal-status-sig-03-prerequisites); x64 only, arm64 pending).
+  - [ ] Prerequisite: `SIGKILL` of a fork-capable program's PID ends the program as well as its relaunch waiter,
+    then replay `crt-cli` cancellation ([scope](docs/design/windows_process_signals.md#prerequisites-independent-of-delivery)).
+  - [ ] Prerequisite: spawned and exec'd children keep ignored dispositions (same section).
+  - [ ] Before the channel: settle how accepted requests cross `execve()`
+    ([open points](docs/design/windows_process_signals.md#execve-forwarding)).
   - [ ] Parent-created channel, claim, default and ignored dispositions; measure startup, thread and handle cost.
   - [ ] Process-pending set and caught handlers.
   - [ ] `EINTR`/resume behavior of each wait per the design table.

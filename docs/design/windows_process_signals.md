@@ -1,6 +1,6 @@
 # Windows Process-Directed Signals (SIG-03)
 
-Status: **accepted** (2026-12-03), not implemented. Linux and macOS use the kernel and are the behavior reference.
+Status: **accepted** (2026-12-03). The two prerequisite fixes are implemented; delivery is not. Linux and macOS use the kernel and are the behavior reference.
 This builds on [signal delivery](signal_delivery.md#kill-and-the-pid-domain-2026-12-02) and its
 thread-directed Windows backend. Interactive [job control](job_control.md) and console Ctrl-C are not part of it.
 
@@ -17,6 +17,11 @@ Groups belong to SIG-04 and enabling `timeout` to SIG-05.
 ## Current behavior that constrains the design
 
 - Delivery exists only inside one process (`pthread_kill()`, `raise()`, hardware faults).
+- A program linked with the fork-capable relaunch (mksh, toybox, the tests) runs as two processes: the PID the
+  parent holds only waits, and user code runs in a second one, also for a spawned child. `SIGKILL` of that PID
+  ends the waiter and **leaves the program running** (reproduced 2026-12-03; an owned spawn group ends both).
+- A `posix_spawn()` or `execve()` child does not inherit ignored dispositions: only the mask and the
+  default-reset set are passed on.
 - The CRT cannot tell whether an executable speaks the CRT bootstrap protocol
   ([PAL-03](windows_fork_emulation.md#native-child-selection-pal-03)), and this design adds no classifier.
 - `execve()` starts a new process with a new PID and the caller waits for it. A successor that ends by a signal
@@ -26,12 +31,19 @@ Groups belong to SIG-04 and enabling `timeout` to SIG-05.
 - `setpgid()` only updates a CRT variable. It does not create the Job Object that group `kill()` addresses.
 - `vfork()` is `fork()`.
 
-## Prerequisite fixes, independent of delivery
+## Prerequisites, independent of delivery
 
-1. **Liveness.** `kill()` decides "exited" with `GetExitCodeProcess() != 259`, so a process that exited with
-   code 259 looks alive. Use the process handle's signaled state (`SYNCHRONIZE`).
-2. **`execve()` status.** The waiter ends with the successor's signal tag instead of 127, so `waitpid()` and
-   `SIGCHLD` report the same cause as for a direct child.
+1. **Liveness** (done). `kill()` decides "exited" from the process handle's signaled state, so exit code 259
+   is not "alive". Only a process that refuses `SYNCHRONIZE` is still judged by its code.
+2. **`execve()` status** (done). The waiter ends with the successor's signal tag instead of 127, so
+   `waitpid()` and `SIGCHLD` report the same cause as for a direct child.
+3. **Relaunch waiter** (open), before the channel passes through it. `SIGKILL` of the waiter ends the program
+   and `waitpid()` reports it. This is limited to the relaunch pair the CRT owns: `SIGKILL` of a positive PID
+   does not become a kill of the process tree the program started. The test holds a handle of the process that
+   runs `main()` and checks that both ended. Then replay `crt-cli` cancellation, which uses an owned group.
+4. **Ignored dispositions** (open), as an independent regression, following Bionic's spawn rules: `SIG_IGN` is
+   kept, caught handlers become default, `POSIX_SPAWN_SETSIGDEF` overrides an inherited ignore, and the state
+   survives the relaunch.
 
 ## Channel
 
@@ -41,6 +53,7 @@ Identity and permission are separate questions. The first scope needs neither a 
 - `fork()` and `posix_spawn()` create the channel with the child suspended and pass the handles into it through
   the existing bootstrap/fork handshake. They are never inheritable by third processes. The exact transport is
   fixed in step 1.
+- A relaunch waiter never claims. It passes the handles on to the process that runs user code, which does.
 - The child registry owns the parent's handles and releases them with the child.
 - The section holds a protocol version, one state-and-pending word and the receiver's claim. The sender is
   always the parent, so its PID is known to the receiver and need not be trusted from shared memory.
@@ -57,8 +70,13 @@ rejects reuse; it authenticates nothing.
 `kill()` returns 0 when the target's channel has **accepted** the request. It does not mean a handler ran or the
 process ended, and there is no acknowledgement.
 
-- Sender sets the pending bit only while the state is ready, then sets the event. If setting the event fails, it
-  retracts the bit atomically and returns the error; if the receiver already took the bit, the result is 0.
+- **Acceptance is one atomic step:** the sender's compare-and-swap that sets the pending bit while the state is
+  ready. From then on the result is 0 and no sender removes the bit. A retraction could erase the same bit
+  another sender had already been told was accepted.
+- The sender then sets the event, which only hurries the receiver. The receiver also rereads the word on a
+  bounded timeout (at most one second), so a failed notification delays an accepted request and cannot lose it.
+  That bound is the recheck interval, not a delivery guarantee. Tests force the notification to fail, and cover
+  a `TERM`-to-`KILL` grace period shorter than the interval.
 - Child exited: `ESRCH`. Closed or no channel: `ENOSYS`.
 - **Unclaimed** child: an unknown program that is not hinted as native looks the same whether it is still
   starting or will never claim. `kill()` waits for claim or exit only until a short grace period **measured from
@@ -103,25 +121,27 @@ wake event and waits in short slices instead.
 
 ## `execve()` forwarding
 
-A separate change after the status fix. Until it lands, a process that calls `execve()` **closes** its channel,
-so `kill()` of that PID reports `ENOSYS`. A signal accepted before the close is handled first: close succeeds
-only while nothing is pending, in the same atomic word.
+A separate change after the status fix. Success from `kill()` is a promise that survives `execve()`: Linux keeps
+the pending set and the mask across it, so an accepted request, blocked ones included, **must reach the new
+receiver**. It is not dropped because the successor started.
 
-Forwarding must define and test, before it is enabled:
+Not yet designed, and to be settled before the channel is implemented:
 
-- who holds a request that arrives before the successor is ready, and who handles it if the successor fails to
-  start or turns out to be native;
-- that `SIGKILL` on the old PID does not leave the successor running (for example a kill-on-close Job Object);
+- whether a new request is accepted while the successor is being started, and by whom;
+- what happens to accepted requests when the successor's bootstrap or resume fails, or when it turns out to be
+  native;
+- what a handler already running at `execve()` counts as;
+- that `SIGKILL` on the old PID does not leave the successor running;
 - that the successor's exit cause reaches the original parent unchanged.
 
-Toybox `timeout` runs its command through `fork()` and `execve()`, so the first scope alone does not reach that
-command.
+Until forwarding is enabled, delivery is for internal validation only, not a release contract, and Toybox
+`timeout` (which runs its command through `fork()` and `execve()`) stays disabled.
 
 ## Implementation order
 
 Each step lands with tests on Windows x64 and arm64.
 
-1. Prerequisite fixes.
+1. Prerequisites.
 2. Channel, claim and `kill(child, SIGTERM)` with default and ignored dispositions: status seen by `waitpid()`
    and `SIGCHLD`, native and hinted-native children, exited child, startup grace, closed on `execve()`.
 3. Process-pending set and caught handlers: coalescing, concurrent senders, all-blocked then unblock,
