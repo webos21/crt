@@ -2514,7 +2514,7 @@ int __crt_windows_fd_snapshot_relaunch_finish(unsigned long long child_process_h
     }
   }
   if (result == 0) {
-    uint64_t channel_values[2];
+    uint64_t channel_values[CRT_SIGNAL_CHANNEL_VALUES];
 
     __crt_windows_channel_pass_on(child_process, channel_values);
     if (bootstrap_write_exact(relaunch_fd_snapshot_pipe_write, channel_values, (DWORD)sizeof(channel_values)) != 0) {
@@ -2829,7 +2829,7 @@ static int bootstrap_read_fd_snapshot_from_pipe(char* buffer, DWORD size) {
   buffer[length] = 0;
   {
     /* The channel record; a parent without one just closes the pipe here. */
-    uint64_t channel_values[2];
+    uint64_t channel_values[CRT_SIGNAL_CHANNEL_VALUES];
 
     if (bootstrap_read_exact(pipe_handle, channel_values, (DWORD)sizeof(channel_values)) == 0) {
       __crt_windows_channel_inherit(channel_values);
@@ -9125,7 +9125,7 @@ long __crt_sys_posix_spawn(
       }
     }
     if (result == 0) {
-      uint64_t channel_values[2];
+      uint64_t channel_values[CRT_SIGNAL_CHANNEL_VALUES];
 
       /* execve()'s successor (the private wait) gets none: handing the caller's own on is its
        * own step. A child that cannot get one just cannot be signalled. */

@@ -1,7 +1,7 @@
 # Windows Process-Directed Signals (SIG-03)
 
-Status: **accepted** (2026-12-03). The four prerequisites and delivery with default and ignored
-dispositions are implemented; caught handlers and `execve()` forwarding are not. Linux and macOS use the kernel and are the behavior reference.
+Status: **accepted** (2026-12-03). The four prerequisites and delivery to default, ignored and
+caught dispositions are implemented; the wait table and `execve()` forwarding are not. Linux and macOS use the kernel and are the behavior reference.
 This builds on [signal delivery](signal_delivery.md#kill-and-the-pid-domain-2026-12-02) and its
 thread-directed Windows backend. Interactive [job control](job_control.md) and console Ctrl-C are not part of it.
 
@@ -57,7 +57,7 @@ Identity and permission are separate questions. The first scope needs neither a 
 - The section holds a protocol version and **one atomic word**: the PID of the current receiver (0 while
   unclaimed) and the pending bits. That word is also the target's process-pending set for these requests: no
   second copy exists, so nothing has to be moved when the receiver changes.
-- The sender is always the parent, so its PID is known to the receiver and is not read from shared memory.
+- The sender is always the parent, so its PID is passed with the handles and is not read from shared memory.
 - A CRT child claims the channel (writes its PID) before user code; a `fork()` child before the fork handshake
   completes. A child launched with `CRT_SPAWN_NATIVE_WINDOWS` gets no channel.
 
@@ -99,8 +99,10 @@ the process ended, and there is no acknowledgement.
   The CRT has no `sigpending()` yet; one added later must report these bits.
 - Disposition is read at delivery. Ignored: discard. Default: the process ends with `CRT_EXIT_SIGNAL_TAG`, so
   `waitpid()` reports "killed by `SIGTERM`"; this does not wait for threads parked in blocking calls. Caught:
-  handed to the chosen thread through the existing thread-directed path. A bit taken for delivery counts as
-  delivered.
+  handed to the chosen thread through the existing thread-directed path (the signal pump). It counts as
+  delivered when the handler starts: if the thread blocks the signal or ends first, the request goes back
+  to the word.
+- Both the receiver and the pump end with the last CRT thread, so neither keeps a process alive.
 - A request is never recorded as a child exit: externally sent signals and the registry's polled `SIGCHLD`
   stay separate when the signal set grows.
 - A `fork()` child gets its own channel with nothing pending; mask and ignored/default inheritance are

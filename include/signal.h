@@ -162,6 +162,10 @@ struct sigaction {
 #define CLD_STOPPED 5
 #define CLD_CONTINUED 6
 
+/* si_code of a signal sent by kill() and by tgkill()/pthread_kill() (Linux/Bionic values). */
+#define SI_USER 0
+#define SI_TKILL (-6)
+
 // SIGFPE si_code values (matches Linux/Bionic <bits/siginfo-consts.h>
 // numbering). Added for onetrueawk's SIGFPE handler (main.c), which
 // switches on these to report which kind of floating-point exception

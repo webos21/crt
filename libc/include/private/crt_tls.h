@@ -12,6 +12,7 @@
 typedef struct crt_signal_state {
   volatile unsigned long mask;
   volatile unsigned long pending;
+  volatile unsigned long external; /* the pending bits that came from the parent process (kill()) */
   volatile long waiting;      /* 1 while the thread is blocked in sigsuspend() */
   volatile long alive;        /* 0 once the thread has ended */
   volatile long injecting;    /* 1 while a sender is interrupting this thread (one at a time) */

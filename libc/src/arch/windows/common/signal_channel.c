@@ -72,14 +72,16 @@ static volatile long senders_lock;
 
 static struct crt_signal_channel own;   /* the channel this process was given */
 static volatile long own_claimed;       /* 1 once this process is its receiver */
+static unsigned long own_parent;        /* who sends on it */
 /* The receiver must not outlive the last CRT thread: Windows ends a process only with its last
  * thread, and pthread_exit() of the last one has to end it. */
 enum { RECEIVER_NONE, RECEIVER_RUNNING, RECEIVER_STOPPING };
 static volatile long receiver_state;
 static struct crt_signal_channel forking;
-static uint64_t fork_inbox[2];          /* written into a fork() child by its parent */
+static uint64_t fork_inbox[CRT_SIGNAL_CHANNEL_VALUES];          /* written into a fork() child by its parent */
 
 int __crt_windows_signal_blocked_everywhere(int sig);
+int __crt_windows_signal_external(int sig, int on_receiver, unsigned long sender);
 
 static void lock_senders(void) {
   while (__atomic_exchange_n(&senders_lock, 1, __ATOMIC_ACQUIRE) != 0) {
@@ -122,12 +124,14 @@ void __crt_windows_channel_discard(struct crt_signal_channel* channel) {
   memset(channel, 0, sizeof(*channel));
 }
 
-void __crt_windows_channel_give(const struct crt_signal_channel* channel, void* process, uint64_t values[2]) {
+static void give(const struct crt_signal_channel* channel, void* process, unsigned long parent,
+                 uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]) {
   HANDLE section = 0;
   HANDLE event = 0;
 
   values[0] = 0;
   values[1] = 0;
+  values[2] = 0;
   if (channel->section == 0 || channel->event == 0 ||
       !DuplicateHandle(GetCurrentProcess(), channel->section, process, &section, 0, 0, DUPLICATE_SAME_ACCESS_FLAG) ||
       !DuplicateHandle(GetCurrentProcess(), channel->event, process, &event, 0, 0, DUPLICATE_SAME_ACCESS_FLAG)) {
@@ -135,6 +139,11 @@ void __crt_windows_channel_give(const struct crt_signal_channel* channel, void* 
   }
   values[0] = (uint64_t)(uintptr_t)section;
   values[1] = (uint64_t)(uintptr_t)event;
+  values[2] = parent;
+}
+
+void __crt_windows_channel_give(const struct crt_signal_channel* channel, void* process, uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]) {
+  give(channel, process, GetCurrentProcessId(), values);
 }
 
 void __crt_windows_channel_remember(unsigned long pid, struct crt_signal_channel* channel) {
@@ -219,18 +228,35 @@ long __crt_windows_channel_send(unsigned long pid, int sig, void* process) {
   }
 }
 
-void __crt_windows_channel_inherit(const uint64_t values[2]) {
+void __crt_windows_channel_inherit(const uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]) {
   if (values[0] != 0 && values[1] != 0) {
     own.section = (void*)(uintptr_t)values[0];
     own.event = (void*)(uintptr_t)values[1];
+    own_parent = (unsigned long)values[2];
   }
 }
 
-void __crt_windows_channel_pass_on(void* process, uint64_t values[2]) {
-  __crt_windows_channel_give(&own, process, values);
+void __crt_windows_channel_pass_on(void* process, uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]) {
+  give(&own, process, own_parent, values);
 }
 
-void __crt_windows_channel_deliver(void) {
+/* Takes back a request a thread was chosen for and did not run: it is process-pending again. */
+void __crt_windows_channel_return(unsigned long bits) {
+  if (bits != 0 && __atomic_load_n(&own_claimed, __ATOMIC_ACQUIRE) != 0) {
+    (void)__atomic_fetch_or(&((struct channel_shared*)own.view)->word, (uint64_t)bits, __ATOMIC_SEQ_CST);
+    SetEvent(own.event);
+  }
+}
+
+/* A handler returned, and with it a mask: look again now rather than at the next recheck. */
+void __crt_windows_channel_kick(void) {
+  if (__atomic_load_n(&own_claimed, __ATOMIC_ACQUIRE) != 0 &&
+      (__atomic_load_n(&((struct channel_shared*)own.view)->word, __ATOMIC_SEQ_CST) & 0xffffffffULL) != 0) {
+    SetEvent(own.event);
+  }
+}
+
+static void deliver(int on_receiver) {
   struct channel_shared* shared;
   uint64_t self = (uint64_t)GetCurrentProcessId();
   int sig;
@@ -248,9 +274,6 @@ void __crt_windows_channel_deliver(void) {
       continue;
     }
     disposition = __crt_signal_disposition(sig);
-    if (disposition == CRT_SIGNAL_CAUGHT) {
-      continue; /* delivery to a handler is not implemented yet: the request stays pending */
-    }
     for (;;) {
       if ((word & bit) == 0 || (word >> 32) != self) {
         break; /* another thread delivered it, or this process is no longer the receiver */
@@ -258,11 +281,18 @@ void __crt_windows_channel_deliver(void) {
       if (__atomic_compare_exchange_n(&shared->word, &word, word & ~bit, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
         if (disposition == CRT_SIGNAL_DEFAULT) {
           (void)__crt_signal_backend_default_action(sig);
+        } else if (disposition == CRT_SIGNAL_CAUGHT &&
+                   !__crt_windows_signal_external(sig, on_receiver, own_parent)) {
+          __crt_windows_channel_return((unsigned long)bit); /* blocked meanwhile */
         }
         break;
       }
     }
   }
+}
+
+void __crt_windows_channel_deliver(void) {
+  deliver(0);
 }
 
 static DWORD CRT_WINAPI receiver_main(void* argument) {
@@ -274,7 +304,7 @@ static DWORD CRT_WINAPI receiver_main(void* argument) {
                                     __ATOMIC_SEQ_CST)) {
       return 0;
     }
-    __crt_windows_channel_deliver();
+    deliver(1);
     (void)WaitForSingleObject(own.event, RECHECK_MILLISECONDS);
   }
 }
@@ -355,7 +385,7 @@ void __crt_windows_channel_fork_set(const struct crt_signal_channel* channel) {
 }
 
 void __crt_windows_channel_fork_hook(void* process) {
-  uint64_t values[2];
+  uint64_t values[CRT_SIGNAL_CHANNEL_VALUES];
   size_t written = 0;
 
   /* Same image at the same address: the child's fork_inbox is where this one is. Written even when
@@ -365,7 +395,7 @@ void __crt_windows_channel_fork_hook(void* process) {
 }
 
 void __crt_windows_channel_after_fork_child(void) {
-  uint64_t values[2];
+  uint64_t values[CRT_SIGNAL_CHANNEL_VALUES];
 
   /* The parent's handles and views did not come along (nothing here is inheritable): forget the
    * numbers without closing them. */
@@ -375,8 +405,7 @@ void __crt_windows_channel_after_fork_child(void) {
   memset(&own, 0, sizeof(own));
   own_claimed = 0;
   receiver_state = RECEIVER_NONE;
-  values[0] = fork_inbox[0];
-  values[1] = fork_inbox[1];
+  memcpy(values, fork_inbox, sizeof(values));
   memset(fork_inbox, 0, sizeof(fork_inbox));
   __crt_windows_channel_inherit(values);
   __crt_windows_channel_claim();

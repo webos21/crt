@@ -7,6 +7,9 @@
 
 #include <stdint.h>
 
+/* What passes through the bootstrap pipe: section, event, parent pid. */
+#define CRT_SIGNAL_CHANNEL_VALUES 3
+
 /* One end's handles to a channel: a shared section and the event that hurries its receiver. */
 struct crt_signal_channel {
   void* section;
@@ -19,8 +22,8 @@ struct crt_signal_channel {
 /* A new channel for a child about to be started; neither handle is inheritable. 0 or -1. */
 int __crt_windows_channel_create(struct crt_signal_channel* channel);
 /* Duplicates the channel into the (suspended) child and stores the child's handle values in
- * values[0..1]; zeros for no channel or a failure. */
-void __crt_windows_channel_give(const struct crt_signal_channel* channel, void* process, uint64_t values[2]);
+ * values[0..1], with the sender's pid; zeros for no channel or a failure. */
+void __crt_windows_channel_give(const struct crt_signal_channel* channel, void* process, uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]);
 /* Closes this end. */
 void __crt_windows_channel_discard(struct crt_signal_channel* channel);
 /* Takes over `channel` as the one for the child `pid`, started now. */
@@ -34,14 +37,17 @@ long __crt_windows_channel_send(unsigned long pid, int sig, void* process);
 /* ---- the receiver (the child) ---- */
 
 /* The handles a parent gave this process; not claimed yet. */
-void __crt_windows_channel_inherit(const uint64_t values[2]);
+void __crt_windows_channel_inherit(const uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]);
 /* This process's handles, for a relaunch waiter to hand on. */
-void __crt_windows_channel_pass_on(void* process, uint64_t values[2]);
+void __crt_windows_channel_pass_on(void* process, uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]);
 /* Called by the process that runs user code, before it does: claim and start receiving. */
 void __crt_windows_channel_claim(void);
 /* Delivers what is deliverable now; for a call that unblocked something. */
 void __crt_windows_channel_deliver(void);
 
+/* For the signal backend. */
+void __crt_windows_channel_return(unsigned long bits);
+void __crt_windows_channel_kick(void);
 /* The signal backend's notice of CRT threads coming and going. */
 void __crt_windows_channel_thread_started(void);
 void __crt_windows_channel_last_thread_ended(void);

@@ -51,6 +51,111 @@ static void* park(void* arg) {
   return 0;
 }
 
+static pid_t getppid_of_test;
+static volatile sig_atomic_t runs;
+static volatile sig_atomic_t seen_code;
+static volatile sig_atomic_t seen_pid;
+static pthread_t runner;
+
+/* What the handler's record says about the sender. The CRT on macOS passes Darwin's si_code
+ * through (not Linux's SI_USER), so it is not checked there. */
+#if defined(CRT_TARGET_OS_MACOS) || defined(__APPLE__)
+#define SENT_BY(parent) ((void)(parent), (void)seen_code, (void)seen_pid, 1)
+#else
+#define SENT_BY(parent) (seen_code == SI_USER && seen_pid == (parent))
+#endif
+
+static void on_term(int sig, siginfo_t* info, void* context) {
+  (void)sig;
+  (void)context;
+  runner = pthread_self();
+  seen_code = info->si_code;
+  seen_pid = info->si_pid;
+  ++runs;
+}
+
+static int catch_term(void) {
+  struct sigaction action;
+
+  memset(&action, 0, sizeof action);
+  action.sa_sigaction = on_term;
+  action.sa_flags = SA_SIGINFO | SA_RESTART;
+  return sigaction(SIGTERM, &action, 0);
+}
+
+static void until_run(void) {
+  long long end = now_ms() + 10000;
+
+  while (runs == 0 && now_ms() < end) {
+  }
+}
+
+/* A thread other than the initial one, with SIGTERM unblocked, parked in a sleep. */
+static void* sleeper_thread(void* arg) {
+  sigset_t term;
+
+  sigemptyset(&term);
+  sigaddset(&term, SIGTERM);
+  sigprocmask(SIG_UNBLOCK, &term, 0);
+  say('r');
+  while (runs == 0) {
+    pause_ms(20);
+  }
+  *(int*)arg = pthread_equal(runner, pthread_self());
+  return 0;
+}
+
+/* Children that catch SIGTERM; each exits 0 when what it saw is right. */
+static int handler_child(const char* mode) {
+  sigset_t term;
+  sigset_t old;
+  char byte;
+
+  sigemptyset(&term);
+  sigaddset(&term, SIGTERM);
+  if (catch_term() != 0) {
+    return 30;
+  }
+  if (strcmp(mode, "catch-compute") == 0) {
+    say('r');
+    until_run();
+  } else if (strcmp(mode, "catch-sleep") == 0) {
+    say('r');
+    while (runs == 0) {
+      pause_ms(20);
+    }
+  } else if (strcmp(mode, "catch-blocked") == 0) {
+    /* Several requests while blocked: one delivery, before sigprocmask() returns. */
+    sigprocmask(SIG_BLOCK, &term, 0);
+    say('r');
+    if (read(0, &byte, 1) != 1 || runs != 0) {
+      return 31;
+    }
+    sigprocmask(SIG_UNBLOCK, &term, 0);
+    if (runs != 1) {
+      return 32;
+    }
+    pause_ms(1200);
+  } else if (strcmp(mode, "catch-suspend") == 0) {
+    sigprocmask(SIG_BLOCK, &term, &old);
+    say('r');
+    if (sigsuspend(&old) != -1 || errno != EINTR) {
+      return 33;
+    }
+  } else if (strcmp(mode, "catch-thread") == 0) {
+    pthread_t thread;
+    int on_it = 0;
+
+    sigprocmask(SIG_BLOCK, &term, 0);
+    if (pthread_create(&thread, 0, sleeper_thread, &on_it) != 0 || pthread_join(thread, 0) != 0 || !on_it) {
+      return 34;
+    }
+  } else {
+    return 98;
+  }
+  return runs == 1 && SENT_BY(getppid_of_test) ? 0 : 35;
+}
+
 /* The programs the test signals. Each writes 'r' once it is set up. */
 static int child_main(const char* mode) {
   sigset_t term;
@@ -58,6 +163,9 @@ static int child_main(const char* mode) {
 
   sigemptyset(&term);
   sigaddset(&term, SIGTERM);
+  if (strncmp(mode, "catch-", 6) == 0) {
+    return handler_child(mode);
+  }
   if (strcmp(mode, "sleep") == 0) {
     say('r');
   } else if (strcmp(mode, "ignore") == 0) {
@@ -111,12 +219,14 @@ struct child {
 };
 
 static int start(char* self, const char* mode, struct child* child) {
-  char* args[] = {self, (char*)mode, 0};
+  char parent[16];
+  char* args[] = {self, (char*)mode, parent, 0};
   posix_spawn_file_actions_t actions;
   int in[2];
   int out[2];
   int result;
 
+  snprintf(parent, sizeof parent, "%d", (int)getpid());
   if (pipe(in) != 0 || pipe(out) != 0 || posix_spawn_file_actions_init(&actions) != 0) {
     return -1;
   }
@@ -162,6 +272,17 @@ static int status_within(pid_t pid, int ms) {
   }
 }
 
+static void* send_many(void* arg) {
+  int i;
+
+  for (i = 0; i < 50; ++i) {
+    if (kill(*(pid_t*)arg, SIGTERM) != 0) {
+      return (void*)1;
+    }
+  }
+  return 0;
+}
+
 static int terminated(int status) {
   return status >= 0 && WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM;
 }
@@ -187,7 +308,8 @@ int main(int argc, char** argv) {
   int status;
   int i;
 
-  if (argc == 2) {
+  if (argc == 3) {
+    getppid_of_test = (pid_t)atoi(argv[2]);
     return child_main(argv[1]);
   }
 
@@ -242,6 +364,65 @@ int main(int argc, char** argv) {
   CHECK(kill(child.pid, SIGTERM) == 0, "SIGTERM after the initial thread left");
   CHECK(terminated(status_within(child.pid, 10000)), "still received");
   finish(&child);
+
+  {
+    static const char* const modes[] = {"catch-compute", "catch-sleep", "catch-suspend", "catch-thread"};
+
+    for (i = 0; i < 4; ++i) {
+      CHECK(start(argv[0], modes[i], &child) == 0, "start");
+      CHECK(next_byte(child.out) == 'r', modes[i]);
+      pause_ms(50);
+      CHECK(kill(child.pid, SIGTERM) == 0, modes[i]);
+      status = status_within(child.pid, 15000);
+      if (status < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        fprintf(stderr, "%s: status 0x%x\n", modes[i], status);
+        return 1;
+      }
+      finish(&child);
+    }
+  }
+
+  /* Concurrent and repeated senders while blocked coalesce. */
+  CHECK(start(argv[0], "catch-blocked", &child) == 0, "start");
+  CHECK(next_byte(child.out) == 'r', "ready");
+  {
+    pthread_t senders[4];
+    void* result;
+
+    for (i = 0; i < 4; ++i) {
+      CHECK(pthread_create(&senders[i], 0, send_many, &child.pid) == 0, "sender");
+    }
+    for (i = 0; i < 4; ++i) {
+      CHECK(pthread_join(senders[i], &result) == 0 && result == 0, "every send was accepted");
+    }
+  }
+  CHECK(write(child.in, "g", 1) == 1, "let it unblock");
+  status = status_within(child.pid, 15000);
+  CHECK(status >= 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0, "one delivery for them all");
+  finish(&child);
+
+  /* A fork() child that catches. */
+  getppid_of_test = getpid();
+  {
+    int ready[2];
+    char byte;
+
+    CHECK(pipe(ready) == 0, "pipe");
+    child.pid = fork();
+    if (child.pid == 0) {
+      if (catch_term() != 0 || write(ready[1], "r", 1) != 1) {
+        _exit(1);
+      }
+      until_run();
+      _exit(runs == 1 && SENT_BY(getppid_of_test) ? 0 : 2);
+    }
+    CHECK(child.pid > 0 && read(ready[0], &byte, 1) == 1, "fork child ready");
+    CHECK(kill(child.pid, SIGTERM) == 0, "SIGTERM to it");
+    status = status_within(child.pid, 15000);
+    CHECK(status >= 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0, "its handler ran");
+    close(ready[0]);
+    close(ready[1]);
+  }
 
   /* A fork() child, and what its parent's SIGCHLD handler is told. */
   memset(&action, 0, sizeof action);

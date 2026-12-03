@@ -13,6 +13,18 @@ substantive update.
 
 ## 2026-12-03
 
+### Windows `SIGTERM` to an own child: caught handlers (SIG-03)
+
+An accepted request for a caught signal is now taken off the channel for a CRT thread that does not block it
+(the initial one first) and delivered through the thread-directed pump, with `si_code = SI_USER` and the
+parent as `si_pid`. `sigprocmask()` and `sigsuspend()` that unblock it run the handler before returning; a
+thread that blocks it or ends before running it returns it to the channel. The pump, like the receiver, now
+ends with the last CRT thread. `<signal.h>` gained `SI_USER` and `SI_TKILL`.
+
+`kill_child_sigterm_test` adds a handler in a compute loop, a sleeping thread, `sigsuspend()`, delivery to the
+only unblocked thread, 200 sends from four threads while blocked (one delivery) and a `fork()` child. It and
+`fork_thread_test` passed 20 repetitions on Windows 11/x64. Not yet run on arm64.
+
 ### Windows `SIGTERM` to an own child: the channel, default and ignored (SIG-03)
 
 `kill(child, SIGTERM)` returned `ENOSYS`. A parent now creates a section and event per `posix_spawn()` or
