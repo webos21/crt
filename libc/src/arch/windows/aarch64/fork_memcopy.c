@@ -14,6 +14,7 @@
  * aarch64 hardware. x86_64 keeps the existing RtlCloneUserProcess-based
  * __crt_sys_fork() (syscall.c) until this is ported and verified there --
  * see TODO.md. */
+#include <private/crt_signal_channel.h>
 #include <errno.h>
 #include <setjmp.h>
 #include <stddef.h>
@@ -654,6 +655,7 @@ long __crt_windows_memcopy_fork(unsigned long* out_child_pid, void** out_child_p
     return -EAGAIN;
   }
 
+  __crt_windows_channel_fork_hook(pi.hProcess);
   ResumeThread(pi.hThread);
   CloseHandle(pi.hThread);
 

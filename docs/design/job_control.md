@@ -57,10 +57,11 @@ Only the creating process can address these owned jobs through
 for an absent/empty owned job. Cancellation uses `TerminateJobObject`, which
 also terminates descendants and nested jobs. This deliberately cancels an
 owned tree, including nested logical groups; it does not implement the global
-POSIX group namespace, arbitrary group joining, or post-fork membership moves.
+POSIX group namespace or arbitrary group joining. A `fork()` child's own `setpgid(0, 0)` and `SIGTERM` to a
+group leader are covered by [SIG-04](windows_process_signals.md#process-groups-sig-04).
 A nonzero spawn `pgroup` fails synchronously (`EINVAL` if negative,
-`ENOTSUP` if positive). `kill(0/-1)` and catchable cross-process/group signals
-remain unsupported; `SIGTERM` is not silently converted into forced exit.
+`ENOTSUP` if positive). `kill(0/-1)` and other catchable
+signals remain unsupported; `SIGTERM` is not silently converted into forced exit.
 
 The job registry is independent of `waitpid`: reaping the leader leaves a
 live descendant tree addressable. A non-inheritable duplicate of the leader

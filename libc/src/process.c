@@ -13,6 +13,9 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#if defined(CRT_TARGET_OS_WINDOWS)
+#include <private/crt_signal_channel.h>
+#endif
 #include <private/crt_signal_backend.h>
 #include <private/crt_fd_table.h>
 #include <private/crt_seqpacket.h>
@@ -115,6 +118,13 @@ long __crt_sys_setpgid(long pid, long pgid) {
   if (pgid == 0) {
     pgid = pid != 0 ? pid : self;
   }
+  if (pgid == self) {
+    long joined = __crt_windows_join_own_group();
+
+    if (joined != 0) {
+      return joined;
+    }
+  }
   windows_process_group = pgid;
   return 0;
 }
@@ -138,6 +148,7 @@ long __crt_sys_setsid(void) {
    * (-Werror,-Wunused-but-set-global), a new diagnostic class this
    * project's own genuinely dead state had been quietly triggering
    * unnoticed until then. */
+  (void)__crt_windows_join_own_group();
   windows_process_group = self;
   return self;
 }
@@ -147,12 +158,11 @@ long __crt_sys_execve(const char* path, char* const argv[], char* const envp[]) 
   int status = 0;
   long result;
 
+  __crt_windows_channel_execing(CRT_CHANNEL_EXEC_STARTING);
   result = __crt_sys_posix_spawn(path, argv, envp != 0 ? envp : environ, &pid, 0, 0, 0);
-  if (result > 0) {
-    return -result;
-  }
-  if (result < 0) {
-    return result;
+  if (result != 0) {
+    __crt_windows_channel_execing(CRT_CHANNEL_EXEC_NONE); /* still this image, still the receiver */
+    return result > 0 ? -result : result;
   }
   result = __crt_sys_waitpid(pid, &status, 0);
   if (result < 0) {
@@ -513,6 +523,9 @@ static void crt_runtime_after_fork_child(crt_thread_context* current_context) {
   __crt_pthread_after_fork_child();
   __crt_malloc_after_fork_child();
   __crt_fd_after_fork_child();
+#if defined(CRT_TARGET_OS_WINDOWS)
+  __crt_windows_channel_after_fork_child(); /* last: it starts a thread */
+#endif
   __crt_stdio_after_fork_child();
 }
 
@@ -1266,8 +1279,10 @@ int system(const char* command) {
     __set_errno(spawn_result);
     return -1;
   }
-  if (waitpid(child_pid, &status, 0) < 0) {
-    return -1;
+  while (waitpid(child_pid, &status, 0) < 0) {
+    if (errno != EINTR) {
+      return -1;
+    }
   }
   return status;
 }

@@ -10,6 +10,9 @@ void __crt_signal_reset_defaults(sigset64_t mask);
  * backend that starts programs itself (Windows) has to carry into the new one. */
 sigset64_t __crt_signal_ignored_set(void);
 void __crt_signal_ignore(sigset64_t mask);
+/* What delivering `sig` now would do. */
+enum crt_signal_disposition { CRT_SIGNAL_DEFAULT, CRT_SIGNAL_IGNORED, CRT_SIGNAL_CAUGHT };
+enum crt_signal_disposition __crt_signal_disposition(int sig);
 
 /* Monotonically increasing count of how many times a real signal handler has
  * actually been invoked (SIG_IGN and default-disposition deliveries don't

@@ -16,6 +16,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <private/crt_signal_channel.h>
+#include <private/crt_signal_wait.h>
 #include <private/crt_atomic.h>
 #include <private/crt_fd_table.h>
 #include <private/crt_fork_memcopy.h>
@@ -389,8 +391,12 @@ __declspec(dllimport) BOOL CRT_WINAPI GetExitCodeProcess(HANDLE hProcess, DWORD*
 __declspec(dllimport) DWORD CRT_WINAPI ResumeThread(HANDLE hThread);
 __declspec(dllimport) BOOL CRT_WINAPI TerminateProcess(HANDLE hProcess, unsigned int uExitCode);
 __declspec(dllimport) HANDLE CRT_WINAPI CreateJobObjectA(void* attributes, const char* name);
+__declspec(dllimport) BOOL CRT_WINAPI SetInformationJobObject(HANDLE job, int info_class, void* info, DWORD length);
 __declspec(dllimport) BOOL CRT_WINAPI AssignProcessToJobObject(HANDLE job, HANDLE process);
 __declspec(dllimport) BOOL CRT_WINAPI TerminateJobObject(HANDLE job, unsigned int exit_code);
+__declspec(dllimport) BOOL CRT_WINAPI IsProcessInJob(HANDLE process, HANDLE job, BOOL* result);
+__declspec(dllimport) BOOL CRT_WINAPI WriteProcessMemory(
+    HANDLE process, void* address, const void* buffer, size_t size, size_t* written);
 __declspec(dllimport) BOOL CRT_WINAPI QueryInformationJobObject(
     HANDLE job, int information_class, void* information, DWORD size, DWORD* returned);
 struct crt_job_accounting {
@@ -789,11 +795,17 @@ static DWORD private_wait_pid;
  * independently of waitpid's child registry: reaping a leader must not orphan its live tree.
  * Jobs have no breakaway or kill-on-close policy; normal parent exit keeps POSIX children alive.
  * This is owned-tree cancellation, not general setpgid/session or catchable-signal support. */
-static HANDLE owned_spawn_jobs[CRT_FD_TABLE_SIZE];
-static DWORD owned_spawn_pids[CRT_FD_TABLE_SIZE];
+/* The first half of the table holds spawned groups. The second holds one job per fork() child,
+ * empty until that child joins it with setpgid(0, 0): the group exists while the job has members. */
+#define CRT_GROUP_SLOTS (2 * CRT_FD_TABLE_SIZE)
+static HANDLE owned_spawn_jobs[CRT_GROUP_SLOTS];
+static DWORD owned_spawn_pids[CRT_GROUP_SLOTS];
 /* Pin the leader's process object even after waitpid closes its handle, preventing Windows
  * from reusing its PID while descendants still make that owned group addressable. */
-static HANDLE owned_spawn_leaders[CRT_FD_TABLE_SIZE];
+static HANDLE owned_spawn_leaders[CRT_GROUP_SLOTS];
+/* fork(): the job of the child being made; in a child, its handle to join with (0: none). */
+static HANDLE forking_group_job;
+static HANDLE own_group_job;
 static crt_spinlock owned_spawn_lock = CRT_SPINLOCK_INIT;
 
 static int map_windows_error(DWORD error);
@@ -804,21 +816,30 @@ static int owned_spawn_job_empty(HANDLE job) {
       &info, sizeof(info), 0) && info.active_processes == 0;
 }
 
+static void release_group_slot(int i) {
+  CloseHandle(owned_spawn_jobs[i]);
+  if (owned_spawn_leaders[i] != 0) CloseHandle(owned_spawn_leaders[i]);
+  owned_spawn_leaders[i] = 0;
+  owned_spawn_jobs[i] = 0;
+  owned_spawn_pids[i] = 0;
+}
+
+/* Under owned_spawn_lock. A slot with pid zero is an in-flight spawn or fork(). An empty job is done
+ * with only once its leader ended: until then a fork() child may still join it. */
+static void reclaim_group_slot(int i) {
+  if (owned_spawn_jobs[i] != 0 && owned_spawn_pids[i] != 0 && owned_spawn_job_empty(owned_spawn_jobs[i]) &&
+      WaitForSingleObject(owned_spawn_leaders[i], 0) == CRT_WAIT_OBJECT_0) {
+    release_group_slot(i);
+  }
+}
+
 static long reserve_owned_spawn_job(int* slot, HANDLE* job) {
   int i;
   HANDLE created = CreateJobObjectA(0, 0);
   if (created == 0) return -map_windows_error(GetLastError());
   crt_spin_lock(&owned_spawn_lock);
   for (i = 0; i < CRT_FD_TABLE_SIZE; ++i) {
-    /* pid zero reserves an in-flight spawn; another thread must not reclaim its empty job. */
-    if (owned_spawn_jobs[i] != 0 && owned_spawn_pids[i] != 0 &&
-        owned_spawn_job_empty(owned_spawn_jobs[i])) {
-      CloseHandle(owned_spawn_jobs[i]);
-      CloseHandle(owned_spawn_leaders[i]);
-      owned_spawn_leaders[i] = 0;
-      owned_spawn_jobs[i] = 0;
-      owned_spawn_pids[i] = 0;
-    }
+    reclaim_group_slot(i);
     if (owned_spawn_jobs[i] == 0) {
       owned_spawn_jobs[i] = created;
       owned_spawn_pids[i] = 0;
@@ -863,6 +884,135 @@ static void finish_owned_spawn_job(int slot, long error, DWORD pid) {
     owned_spawn_pids[slot] = pid;
   }
   crt_spin_unlock(&owned_spawn_lock);
+}
+
+/* A job for the child fork() is about to make, or -1: that child then makes no group. */
+static int reserve_fork_group(void) {
+  HANDLE created = CreateJobObjectA(0, 0);
+  int i;
+
+  if (created == 0) return -1;
+  crt_spin_lock(&owned_spawn_lock);
+  for (i = CRT_FD_TABLE_SIZE; i < CRT_GROUP_SLOTS; ++i) {
+    reclaim_group_slot(i);
+    if (owned_spawn_jobs[i] == 0) {
+      owned_spawn_jobs[i] = created;
+      owned_spawn_pids[i] = 0;
+      crt_spin_unlock(&owned_spawn_lock);
+      forking_group_job = created;
+      return i;
+    }
+  }
+  crt_spin_unlock(&owned_spawn_lock);
+  CloseHandle(created);
+  return -1;
+}
+
+/* In the parent after fork(): `child` is 0 when none was made. */
+static void finish_fork_group(int slot, HANDLE child, DWORD pid) {
+  HANDLE leader = 0;
+
+  forking_group_job = 0;
+  if (slot < 0) return;
+  if (child != 0 && !DuplicateHandle(GetCurrentProcess(), child, GetCurrentProcess(), &leader,
+                                     0, 0, DUPLICATE_SAME_ACCESS)) {
+    leader = 0;
+  }
+  crt_spin_lock(&owned_spawn_lock);
+  if (leader == 0) {
+    release_group_slot(slot);
+  } else {
+    owned_spawn_leaders[slot] = leader;
+    owned_spawn_pids[slot] = pid;
+  }
+  crt_spin_unlock(&owned_spawn_lock);
+}
+
+/* Called with the suspended fork() child, after memory was copied into it: gives it the right to
+ * join its job, and nothing else. Same image, same address. Written even when empty. */
+void __crt_windows_group_fork_hook(void* process) {
+  HANDLE given = 0;
+  size_t written = 0;
+
+  if (forking_group_job != 0 &&
+      !DuplicateHandle(GetCurrentProcess(), forking_group_job, (HANDLE)process, &given,
+                       0x0001UL /* JOB_OBJECT_ASSIGN_PROCESS */, 0, 0)) {
+    given = 0;
+  }
+  (void)WriteProcessMemory((HANDLE)process, &own_group_job, &given, sizeof(own_group_job), &written);
+}
+
+/* setpgid(0, 0) and setsid(): a fork() child enters its own job, and with it every process it
+ * starts from now on. Other processes keep only the CRT's group number. */
+long __crt_windows_join_own_group(void) {
+  HANDLE job = __atomic_exchange_n(&own_group_job, 0, __ATOMIC_ACQ_REL);
+
+  if (job == 0) return 0;
+  if (!AssignProcessToJobObject(job, GetCurrentProcess())) {
+    __atomic_store_n(&own_group_job, job, __ATOMIC_RELEASE);
+    return -EPERM;
+  }
+  CloseHandle(job);
+  return 0;
+}
+
+/* kill(-group, sig) on a group this process holds the job of. */
+static long kill_owned_group(DWORD group, int sig) {
+  HANDLE leader = 0;
+  long result = -ESRCH;
+  int i;
+
+  crt_spin_lock(&owned_spawn_lock);
+  for (i = 0; i < CRT_GROUP_SLOTS; ++i) {
+    BOOL member = 0;
+
+    if (owned_spawn_jobs[i] == 0 || owned_spawn_pids[i] != group) continue;
+    if (owned_spawn_job_empty(owned_spawn_jobs[i])) {
+      reclaim_group_slot(i);
+    } else if (sig == 0) {
+      result = 0;
+    } else if (sig == 9 /* SIGKILL */) {
+      result = TerminateJobObject(owned_spawn_jobs[i], CRT_EXIT_SIGNAL_TAG | (unsigned int)sig)
+          ? 0 : -map_windows_error(GetLastError());
+    } else {
+      result = -ENOSYS; /* a live group, a signal Windows cannot deliver */
+      if (sig == 15 /* SIGTERM */ && IsProcessInJob(owned_spawn_leaders[i], owned_spawn_jobs[i], &member) &&
+          member && WaitForSingleObject(owned_spawn_leaders[i], 0) != CRT_WAIT_OBJECT_0 &&
+          !DuplicateHandle(GetCurrentProcess(), owned_spawn_leaders[i], GetCurrentProcess(), &leader,
+                           0, 0, DUPLICATE_SAME_ACCESS)) {
+        leader = 0;
+      }
+    }
+    break;
+  }
+  crt_spin_unlock(&owned_spawn_lock);
+  if (leader != 0) {
+    /* The member there is a channel to; it passes the request on. Not under the lock: an unclaimed
+     * child makes this wait. Success says that member accepted, not that the group ended. */
+    if (__crt_windows_channel_send((unsigned long)group, sig, leader, 1) == 0) {
+      result = 0;
+    }
+    CloseHandle(leader);
+  }
+  return result;
+}
+
+/* The job that ends an execve() successor with its waiter, SIGKILL of the old pid included: this
+ * process keeps the only handle until it exits. Silent breakaway leaves the processes the successor
+ * starts out of it. A surrounding job that does not allow nesting leaves the successor untied. */
+static void tie_exec_successor(HANDLE process) {
+  unsigned long long limits[18]; /* JOBOBJECT_EXTENDED_LIMIT_INFORMATION */
+  HANDLE job = CreateJobObjectA(0, 0);
+
+  if (job == 0) {
+    return;
+  }
+  memset(limits, 0, sizeof(limits));
+  ((DWORD*)limits)[4] = 0x2000UL /* KILL_ON_JOB_CLOSE */ | 0x1000UL /* SILENT_BREAKAWAY_OK */;
+  if (!SetInformationJobObject(job, 9 /* JobObjectExtendedLimitInformation */, limits, (DWORD)sizeof(limits)) ||
+      !AssignProcessToJobObject(job, process)) {
+    CloseHandle(job);
+  }
 }
 
 long __crt_sys_geteuid(void);
@@ -2512,6 +2662,14 @@ int __crt_windows_fd_snapshot_relaunch_finish(unsigned long long child_process_h
       result = -EIO;
     }
   }
+  if (result == 0) {
+    uint64_t channel_values[CRT_SIGNAL_CHANNEL_VALUES];
+
+    __crt_windows_channel_pass_on(child_process, channel_values);
+    if (bootstrap_write_exact(relaunch_fd_snapshot_pipe_write, channel_values, (DWORD)sizeof(channel_values)) != 0) {
+      result = -EIO;
+    }
+  }
   CloseHandle(relaunch_fd_snapshot_pipe_write);
   relaunch_fd_snapshot_pipe_write = 0;
   __crt_fd_snapshot_dispose(&relaunch_fd_snapshot);
@@ -2642,7 +2800,8 @@ void __crt_fd_after_fork_child(void) {
   }
   private_wait_process = 0;
   private_wait_pid = 0;
-  for (i = 0; i < CRT_FD_TABLE_SIZE; ++i) {
+  forking_group_job = 0;
+  for (i = 0; i < CRT_GROUP_SLOTS; ++i) {
     if (windows_unregistered_clone) {
       if (owned_spawn_jobs[i] != 0) CloseHandle(owned_spawn_jobs[i]);
       if (owned_spawn_leaders[i] != 0) CloseHandle(owned_spawn_leaders[i]);
@@ -2818,6 +2977,14 @@ static int bootstrap_read_fd_snapshot_from_pipe(char* buffer, DWORD size) {
     return EIO;
   }
   buffer[length] = 0;
+  {
+    /* The channel record; a parent without one just closes the pipe here. */
+    uint64_t channel_values[CRT_SIGNAL_CHANNEL_VALUES];
+
+    if (bootstrap_read_exact(pipe_handle, channel_values, (DWORD)sizeof(channel_values)) == 0) {
+      __crt_windows_channel_inherit(channel_values);
+    }
+  }
   CloseHandle(pipe_handle);
   return 0;
 }
@@ -3247,6 +3414,7 @@ static HANDLE find_child_process(long pid, int* index) {
 
 static void forget_child_process_at(int index) {
   crt_debug_spawn_trace("forget_child_slot", (unsigned long long)index);
+  __crt_windows_channel_forget(child_pid_table[index]);
   child_process_table[index] = 0;
   child_pid_table[index] = 0;
   child_notified_table[index] = 0;
@@ -3274,6 +3442,19 @@ static int child_wait_status(DWORD exit_code) {
 
   decode_child_exit(exit_code, &killed, &value);
   return killed ? value : value << 8;
+}
+
+static void fill_child_siginfo(siginfo_t* info, DWORD pid, DWORD exit_code) {
+  int killed;
+  int value;
+
+  decode_child_exit(exit_code, &killed, &value);
+  memset(info, 0, sizeof(*info));
+  info->si_signo = SIGCHLD;
+  info->si_code = killed ? CLD_KILLED : CLD_EXITED;
+  info->si_pid = (pid_t)pid;
+  info->si_uid = (uid_t)__crt_sys_geteuid();
+  info->si_status = value;
 }
 
 /* Real SIGCHLD delivery for Windows -- see docs/design/signal_delivery.md, "Windows (SIGCHLD)".
@@ -3304,8 +3485,6 @@ int __crt_windows_take_sigchld(siginfo_t* info) {
   }
   for (i = 0; i < CRT_FD_TABLE_SIZE; ++i) {
     DWORD exit_code = 127; /* waitpid()'s own default if the code cannot be read */
-    int killed;
-    int value;
 
     if (child_process_table[i] == 0 || child_notified_table[i] != 0) {
       continue;
@@ -3316,13 +3495,7 @@ int __crt_windows_take_sigchld(siginfo_t* info) {
     child_notified_table[i] = 1;
     if (info != 0) {
       (void)GetExitCodeProcess(child_process_table[i], &exit_code);
-      decode_child_exit(exit_code, &killed, &value);
-      memset(info, 0, sizeof(*info));
-      info->si_signo = SIGCHLD;
-      info->si_code = killed ? CLD_KILLED : CLD_EXITED;
-      info->si_pid = (pid_t)child_pid_table[i];
-      info->si_uid = (uid_t)__crt_sys_geteuid();
-      info->si_status = value;
+      fill_child_siginfo(info, child_pid_table[i], exit_code);
     }
     return 1;
   }
@@ -5175,16 +5348,27 @@ static short poll_eventfd(int fd, short events) {
   return revents;
 }
 
+/* One step of a polling wait, during which a signal sent to this thread is run as the step ends. */
+static void signal_poll_pause(void) {
+  if (!__crt_windows_signal_wait_begin(0)) {
+    Sleep(1);
+  }
+  (void)__crt_windows_signal_wait_end();
+}
+
 long __crt_sys_poll(struct pollfd* fds, unsigned long nfds, int timeout) {
   unsigned long i;
   long ready;
   DWORD slept = 0;
   long long qpc_frequency = 0;
   long long qpc_start = 0;
+  unsigned long runs;
 
   if (fds == 0 && nfds != 0) {
     return -EFAULT;
   }
+  runs = __crt_windows_signal_wait_baseline();
+  runs = runs != 0 ? runs - 1 : __crt_windows_signal_handler_runs();
   if (timeout > 0 &&
       (!QueryPerformanceFrequency(&qpc_frequency) || qpc_frequency <= 0 || !QueryPerformanceCounter(&qpc_start))) {
     qpc_frequency = 0;
@@ -5214,8 +5398,16 @@ long __crt_sys_poll(struct pollfd* fds, unsigned long nfds, int timeout) {
         ++ready;
       }
     }
-    if (ready != 0 || timeout == 0) {
+    if (ready != 0) {
       return ready;
+    }
+    /* A caught handler ran since the call began (or since ppoll() changed the mask): EINTR
+     * whatever its SA_RESTART, as in the kernel. */
+    if (__crt_windows_signal_handler_runs() != runs) {
+      return -EINTR;
+    }
+    if (timeout == 0) {
+      return 0;
     }
     /* About to actually block (Sleep(1) below, possibly repeatedly): this is
      * the Windows equivalent of the point a real blocking select()/poll()
@@ -5241,7 +5433,7 @@ long __crt_sys_poll(struct pollfd* fds, unsigned long nfds, int timeout) {
       }
     }
     if (timeout < 0) {
-      Sleep(1);
+      signal_poll_pause();
       continue;
     }
     /* Measure the timeout against real elapsed time, not iterations:
@@ -5260,7 +5452,7 @@ long __crt_sys_poll(struct pollfd* fds, unsigned long nfds, int timeout) {
     if (qpc_frequency <= 0 && slept >= (DWORD)timeout) {
       return 0;
     }
-    Sleep(1);
+    signal_poll_pause();
     ++slept;
   } while (1);
 }
@@ -8124,13 +8316,20 @@ long __crt_sys_fork(void) {
   DWORD old_inherit_flags[CRT_FD_TABLE_SIZE];
   unsigned long child_pid = 0;
   void* child_process = 0;
+  struct crt_signal_channel channel;
   long result;
+  int group_slot;
 
   crt_debug_handle_count("fork_entry_handles");
   memset(old_inherit_flags, 0, sizeof(old_inherit_flags));
   init_fd_table();
   crt_spin_lock(&fd_slots_lock);
   fd_set_inherit_for_fork(inherit_touched, old_inherit_flags);
+  if (__crt_windows_channel_create(&channel) != 0) {
+    memset(&channel, 0, sizeof(channel)); /* that child cannot be signalled */
+  }
+  __crt_windows_channel_fork_set(&channel);
+  group_slot = reserve_fork_group();
   result = __crt_windows_memcopy_fork(&child_pid, &child_process);
   if (result == 0) {
     __atomic_add_fetch(&windows_fork_epoch, 1, __ATOMIC_RELAXED);
@@ -8145,10 +8344,22 @@ long __crt_sys_fork(void) {
   crt_spin_unlock(&fd_slots_lock);
 
   if (result <= 0) {
-    return result;
+    if (result < 0) {
+      __crt_windows_channel_discard(&channel);
+      finish_fork_group(group_slot, 0, 0);
+    }
+    return result; /* the child: crt_runtime_after_fork_child() takes its own channel */
   }
+  __crt_windows_channel_fork_set(0);
+  finish_fork_group(group_slot, (HANDLE)child_process, (DWORD)child_pid);
   crt_debug_spawn_trace("remember_from_memcopy_fork", 1);
-  return remember_child_process((DWORD)child_pid, (HANDLE)child_process);
+  result = remember_child_process((DWORD)child_pid, (HANDLE)child_process);
+  if (result > 0) {
+    __crt_windows_channel_remember(child_pid, &channel);
+  } else {
+    __crt_windows_channel_discard(&channel);
+  }
+  return result;
 }
 #else
 /* Reached only on a Windows architecture other than aarch64/x86_64 (both
@@ -8290,8 +8501,8 @@ long __crt_sys_fchown(int fd, unsigned int owner, unsigned int group) {
 /* kill(pid, sig) for a process other than the caller; the rules are in docs/design/signal_delivery.md,
  * "kill() and the pid domain". Windows has no signals; what is honest to offer is the existence
  * probe (sig 0) and SIGKILL, which cannot be caught on any system and so is exactly
- * TerminateProcess(). Negative group ids address only this process's owned spawn jobs;
- * TerminateJobObject also cancels their descendants/nested jobs.
+ * TerminateProcess(). Negative group ids address only the jobs this process made for its spawned
+ * and fork()ed children (kill_owned_group above).
  *
  * The target comes first, as in the kernel's lookup: one that does not exist is ESRCH whatever the
  * signal, one that exists but cannot be opened is EPERM, and ENOSYS is left for a live target and a
@@ -8303,30 +8514,7 @@ long __crt_sys_kill(long pid, int sig) {
   DWORD error;
 
   if (pid < -1) {
-    DWORD group = (DWORD)(0UL - (unsigned long)pid);
-    int i;
-    long result = -ESRCH;
-    crt_spin_lock(&owned_spawn_lock);
-    for (i = 0; i < CRT_FD_TABLE_SIZE; ++i) {
-      if (owned_spawn_jobs[i] == 0 || owned_spawn_pids[i] != group) continue;
-      if (owned_spawn_job_empty(owned_spawn_jobs[i])) {
-        CloseHandle(owned_spawn_jobs[i]);
-        CloseHandle(owned_spawn_leaders[i]);
-        owned_spawn_leaders[i] = 0;
-        owned_spawn_jobs[i] = 0;
-        owned_spawn_pids[i] = 0;
-      } else if (sig == 0) {
-        result = 0;
-      } else if (sig == 9 /* SIGKILL */) {
-        result = TerminateJobObject(owned_spawn_jobs[i], CRT_EXIT_SIGNAL_TAG | (unsigned int)sig)
-            ? 0 : -map_windows_error(GetLastError());
-      } else {
-        result = -ENOSYS; /* a live group, a signal Windows cannot deliver */
-      }
-      break;
-    }
-    crt_spin_unlock(&owned_spawn_lock);
-    return result;
+    return kill_owned_group((DWORD)(0UL - (unsigned long)pid), sig);
   }
   if (sig == 0 && pid == (long)GetCurrentProcessId()) {
     return 0;
@@ -8346,6 +8534,7 @@ long __crt_sys_kill(long pid, int sig) {
     return error == 5 /* ERROR_ACCESS_DENIED */ ? -EPERM : -ESRCH;
   }
   if (sig != 9 /* SIGKILL */) {
+    long sent;
     /* The handle's signaled state says whether the process ended; its exit code cannot (a process
      * may exit with 259, STILL_ACTIVE). A process that refuses SYNCHRONIZE only has the code. */
     DWORD state = WaitForSingleObject(process, 0);
@@ -8354,6 +8543,12 @@ long __crt_sys_kill(long pid, int sig) {
                  (state == CRT_WAIT_FAILED && GetExitCodeProcess(process, &code) &&
                   code != 259 /* STILL_ACTIVE */);
 
+    /* SIGTERM travels over the channel of a child this process started; its handle is what tells
+     * an unclaimed child that exited from one still starting. */
+    sent = -ENOSYS;
+    if (!exited && sig == 15 /* SIGTERM */ && state != CRT_WAIT_FAILED) {
+      sent = __crt_windows_channel_send((unsigned long)pid, sig, process, 0);
+    }
     CloseHandle(process);
     /* A process that has exited but whose object is still referenced is gone for this purpose
      * (a POSIX zombie would answer 0; nothing here depends on that difference). */
@@ -8361,7 +8556,7 @@ long __crt_sys_kill(long pid, int sig) {
       return -ESRCH;
     }
     /* Live: the probe succeeds, any other signal but SIGKILL is one Windows cannot deliver. */
-    return sig == 0 ? 0 : -ENOSYS;
+    return sig == 0 ? 0 : sent;
   }
   if (!TerminateProcess(process, (unsigned int)(CRT_EXIT_SIGNAL_TAG | (unsigned int)sig))) {
     long result = fail_last_error();
@@ -8726,6 +8921,7 @@ long __crt_sys_posix_spawn(
   DWORD process_error;
   long result;
   long remembered;
+  struct crt_signal_channel channel;
   int owned_group_slot = -1;
   HANDLE owned_group_job = 0;
 
@@ -8814,6 +9010,7 @@ long __crt_sys_posix_spawn(
   if (result != 0) {
     RETURN(result);
   }
+  memset(&channel, 0, sizeof(channel));
   if (native_windows_spawn) {
     extras[extra_count].name = "CRT_SPAWN_NATIVE_WINDOWS";
     extras[extra_count].value = 0;
@@ -8840,6 +9037,9 @@ long __crt_sys_posix_spawn(
       __crt_fd_snapshot_dispose(&fd_snapshot);
       RETURN(-ENOMEM);
     }
+    if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
+      creation_flags |= CRT_CREATE_SUSPENDED;
+    }
     memset(&process, 0, sizeof(process));
     memset(native_stdio_old_flags, 0, sizeof(native_stdio_old_flags));
     set_native_spawn_stdio_inherit(
@@ -8865,10 +9065,24 @@ long __crt_sys_posix_spawn(
       SetLastError(process_error);
       RETURN(fail_last_error());
     }
+    if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
+      tie_exec_successor(process.hProcess);
+    }
     if (owned_group_job != 0) {
       result = attach_owned_spawn_job(owned_group_slot, owned_group_job, process.hProcess);
       if (result == 0 && ResumeThread(process.hThread) == (DWORD)0xffffffffUL) result = fail_last_error();
       if (result != 0) {
+        TerminateProcess(process.hProcess, 127);
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        RETURN(result);
+      }
+    }
+    if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
+      __crt_windows_channel_execing(CRT_CHANNEL_EXEC_WAITING); /* never claimed: this process receives */
+      if (ResumeThread(process.hThread) == (DWORD)0xffffffffUL) {
+        result = fail_last_error();
+        __crt_windows_channel_execing(CRT_CHANNEL_EXEC_NONE);
         TerminateProcess(process.hProcess, 127);
         CloseHandle(process.hThread);
         CloseHandle(process.hProcess);
@@ -9048,6 +9262,9 @@ long __crt_sys_posix_spawn(
     RETURN(fail_last_error());
   }
   free(environment_block);
+  if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
+    tie_exec_successor(process.hProcess);
+  }
   result = owned_group_job != 0
       ? attach_owned_spawn_job(owned_group_slot, owned_group_job, process.hProcess) : 0;
   if (result != 0) {
@@ -9082,24 +9299,46 @@ long __crt_sys_posix_spawn(
         result = -EIO;
       }
     }
+    if (result == 0) {
+      uint64_t channel_values[CRT_SIGNAL_CHANNEL_VALUES];
+
+      /* execve()'s successor (the private wait) takes over this process's own channel, so the
+       * parent keeps signalling the same word. A child that cannot get one just cannot be
+       * signalled. */
+      if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
+        __crt_windows_channel_pass_on(process.hProcess, channel_values);
+      } else {
+        (void)__crt_windows_channel_create(&channel);
+        __crt_windows_channel_give(&channel, process.hProcess, channel_values);
+      }
+      if (bootstrap_write_exact(fd_snapshot_pipe_write, channel_values, (DWORD)sizeof(channel_values)) != 0) {
+        result = -EIO;
+      }
+    }
     CloseHandle(fd_snapshot_pipe_write);
     fd_snapshot_pipe_write = 0;
     if (result != 0) {
       TerminateProcess(process.hProcess, 127);
       CloseHandle(process.hThread);
       CloseHandle(process.hProcess);
+      __crt_windows_channel_discard(&channel);
       if (fd_snapshot_ready) {
         __crt_fd_snapshot_dispose(&fd_snapshot);
       }
       RETURN(result);
     }
   }
+  if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
+    __crt_windows_channel_execing(CRT_CHANNEL_EXEC_WAITING);
+  }
   if ((creation_flags & CRT_CREATE_SUSPENDED) != 0) {
     if (ResumeThread(process.hThread) == (DWORD)0xffffffffUL) {
       result = fail_last_error();
+      __crt_windows_channel_execing(CRT_CHANNEL_EXEC_NONE);
       TerminateProcess(process.hProcess, 127);
       CloseHandle(process.hThread);
       CloseHandle(process.hProcess);
+      __crt_windows_channel_discard(&channel);
       if (fd_snapshot_ready) {
         __crt_fd_snapshot_dispose(&fd_snapshot);
       }
@@ -9121,8 +9360,10 @@ long __crt_sys_posix_spawn(
   remembered = remember_child_process(process.dwProcessId, process.hProcess);
   if (remembered < 0) {
     CloseHandle(process.hProcess);
+    __crt_windows_channel_discard(&channel);
     RETURN(remembered);
   }
+  __crt_windows_channel_remember(process.dwProcessId, &channel);
   if (pid != 0) {
     *pid = remembered;
   }
@@ -9137,6 +9378,83 @@ long __crt_sys_posix_spawn(
 #undef application_path
 }
 
+/* Blocks until one of `count` (at most 64) children exits, or until a handler installed without
+ * SA_RESTART runs on this thread: returns the child's index, -EINTR, or another negative errno. */
+static long wait_for_children(const HANDLE* handles, DWORD count) {
+  HANDLE all[CRT_FD_TABLE_SIZE];
+  unsigned long interrupts = __crt_windows_signal_interrupts();
+
+  memcpy(all, handles, count * sizeof(all[0]));
+  for (;;) {
+    HANDLE wake;
+    DWORD waiting = count;
+    DWORD result = CRT_WAIT_TIMEOUT;
+    DWORD milliseconds = CRT_INFINITE;
+    int blocked = __crt_windows_signal_wait_begin(0);
+
+    wake = __crt_windows_signal_wake_event();
+    if (wake != 0 && count < CRT_FD_TABLE_SIZE) {
+      all[waiting++] = wake;
+    } else {
+      milliseconds = 10; /* a full table leaves no room for the event */
+    }
+    if (!blocked) {
+      result = WaitForMultipleObjects(waiting, all, 0, milliseconds);
+    }
+    (void)__crt_windows_signal_wait_end();
+    if (result == CRT_WAIT_FAILED) {
+      return fail_last_error();
+    }
+    if (result >= CRT_WAIT_OBJECT_0 && result < CRT_WAIT_OBJECT_0 + count) {
+      return (long)(result - CRT_WAIT_OBJECT_0);
+    }
+    if (__crt_windows_signal_interrupts() != interrupts) {
+      /* A child that is already waitable wins over the interruption. */
+      result = WaitForMultipleObjects(count, all, 0, 0);
+      return result >= CRT_WAIT_OBJECT_0 && result < CRT_WAIT_OBJECT_0 + count
+                 ? (long)(result - CRT_WAIT_OBJECT_0)
+                 : -EINTR;
+    }
+  }
+}
+
+void __crt_windows_signal_reaped_child(siginfo_t* info);
+
+/* Whether a child left this process's group for one of its own. */
+static int child_has_own_group(DWORD pid) {
+  int found = 0;
+  int i;
+
+  crt_spin_lock(&owned_spawn_lock);
+  for (i = 0; i < CRT_GROUP_SLOTS; ++i) {
+    if (owned_spawn_jobs[i] != 0 && owned_spawn_pids[i] == pid) {
+      found = !owned_spawn_job_empty(owned_spawn_jobs[i]);
+      break;
+    }
+  }
+  crt_spin_unlock(&owned_spawn_lock);
+  return found;
+}
+
+/* Runs on the signal receiver thread. A child reaped meanwhile has no channel left, so its request
+ * goes nowhere. Native children and ones started before an execve() are not reached. */
+void __crt_windows_forward_group_signal(int sig) {
+  int i;
+
+  for (i = 0; i < CRT_FD_TABLE_SIZE; ++i) {
+    DWORD pid = child_pid_table[i];
+    HANDLE process = 0;
+
+    if (child_process_table[i] == 0 || child_has_own_group(pid) ||
+        !DuplicateHandle(GetCurrentProcess(), child_process_table[i], GetCurrentProcess(), &process,
+                         0, 0, DUPLICATE_SAME_ACCESS)) {
+      continue;
+    }
+    (void)__crt_windows_channel_send(pid, sig, process, 1);
+    CloseHandle(process);
+  }
+}
+
 long __crt_sys_waitpid(long pid, int* status, int options) {
   HANDLE process;
   HANDLE wait_handles[CRT_FD_TABLE_SIZE];
@@ -9147,6 +9465,7 @@ long __crt_sys_waitpid(long pid, int* status, int options) {
   int index = -1;
   DWORD timeout = CRT_INFINITE;
   DWORD child_pid;
+  int unreported;
 
   if ((options & ~WNOHANG) != 0) {
     return -ENOTSUP;
@@ -9198,7 +9517,16 @@ long __crt_sys_waitpid(long pid, int* status, int options) {
     if (wait_count == 0) {
       return -ECHILD;
     }
-    wait_result = WaitForMultipleObjects(wait_count, wait_handles, 0, timeout);
+    if (timeout != 0) {
+      long found = wait_for_children(wait_handles, wait_count);
+
+      if (found < 0) {
+        return found;
+      }
+      wait_result = CRT_WAIT_OBJECT_0 + (DWORD)found;
+    } else {
+      wait_result = WaitForMultipleObjects(wait_count, wait_handles, 0, 0);
+    }
     if (wait_result == CRT_WAIT_TIMEOUT && (options & WNOHANG) != 0) {
       return 0;
     }
@@ -9217,7 +9545,16 @@ long __crt_sys_waitpid(long pid, int* status, int options) {
       return -ECHILD;
     }
     child_pid = child_pid_table[index];
-    wait_result = WaitForSingleObject(process, timeout);
+    if (timeout != 0) {
+      long found = wait_for_children(&process, 1);
+
+      if (found < 0) {
+        return found;
+      }
+      wait_result = CRT_WAIT_OBJECT_0;
+    } else {
+      wait_result = WaitForSingleObject(process, 0);
+    }
     if (wait_result != CRT_WAIT_OBJECT_0 && (options & WNOHANG) != 0) {
       return 0;
     }
@@ -9232,11 +9569,20 @@ long __crt_sys_waitpid(long pid, int* status, int options) {
     long result = fail_last_error();
     return result;
   }
+  /* A blocking wait that reaps an exit nothing has reported yet still owes its SIGCHLD: on Linux the
+   * handler has run by the time such a call returns (Toybox timeout takes the status there). */
+  unreported = (options & WNOHANG) == 0 && child_notified_table[index] == 0;
   forget_child_process_at(index);
   CloseHandle(process);
   crt_debug_handle_count("after_waitpid_reap_handles");
   if (status != 0) {
     *status = child_wait_status(exit_code);
+  }
+  if (unreported) {
+    siginfo_t info;
+
+    fill_child_siginfo(&info, child_pid, exit_code);
+    __crt_windows_signal_reaped_child(&info); /* last: the handler may not return */
   }
   return (long)child_pid;
 }

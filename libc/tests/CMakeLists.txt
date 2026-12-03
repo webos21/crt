@@ -344,6 +344,11 @@ set_tests_properties(stdlib_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "stdlib_test: ok"
 )
 
+add_crt_test(sigsetjmp_mask_test sigsetjmp_mask_test.c)
+set_tests_properties(sigsetjmp_mask_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "sigsetjmp_mask_test: ok"
+  TIMEOUT 30
+)
 add_crt_test(setjmp_test setjmp_test.c)
 set_tests_properties(setjmp_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "setjmp_test: ok"
@@ -667,6 +672,13 @@ if(CRT_TARGET_OS STREQUAL "windows")
   set_tests_properties(cxa_thread_atexit_test_runs PROPERTIES
     PASS_REGULAR_EXPRESSION "cxa_thread_atexit_test: ok")
 endif()
+# Windows: a new thread has one signal state (it once left a temporary one registered).
+if(CRT_TARGET_OS STREQUAL "windows")
+  add_crt_test(windows_thread_start_state_test windows_thread_start_state_test.c)
+  set_tests_properties(windows_thread_start_state_test_runs PROPERTIES
+    PASS_REGULAR_EXPRESSION "windows_thread_start_state_test: ok"
+    TIMEOUT 120)
+endif()
 # A spawned child with an argument vector far beyond Windows' 32,767-character command line.
 add_crt_test(spawn_long_argv_test spawn_long_argv_test.c)
 set_tests_properties(spawn_long_argv_test_runs PROPERTIES
@@ -809,6 +821,27 @@ set_tests_properties(kill_pid_domain_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "kill_pid_domain_test: ok"
   TIMEOUT 60
 )
+
+add_crt_test(kill_child_sigterm_test kill_child_sigterm_test.c)
+set_tests_properties(kill_child_sigterm_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "kill_child_sigterm_test: ok"
+  TIMEOUT 90
+)
+
+add_crt_test(fork_group_kill_test fork_group_kill_test.c)
+set_tests_properties(fork_group_kill_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "fork_group_kill_test: ok"
+  TIMEOUT 150
+)
+
+# macOS keeps its own wait behavior; Linux is the reference for the Windows rules.
+if(NOT APPLE)
+  add_crt_test(signal_wait_eintr_test signal_wait_eintr_test.c)
+  set_tests_properties(signal_wait_eintr_test_runs PROPERTIES
+    PASS_REGULAR_EXPRESSION "signal_wait_eintr_test: ok"
+    TIMEOUT 120
+  )
+endif()
 
 add_crt_test(spawn_sigign_test spawn_sigign_test.c)
 set_tests_properties(spawn_sigign_test_runs PROPERTIES

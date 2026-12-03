@@ -76,45 +76,8 @@ UTF-8-assuming text edit.
   `FORCED_FLAG` check as trap 2 above before being considered done, not
   just `globals.h` -- check each of these seven individually rather than
   assuming they all need only the `globals.h` fix.
-- **`timeout`**: its original hang is fixed (a real, general Windows
-  `poll()` bug -- `poll_handle()` called `PeekNamedPipe()` unconditionally
-  on any pipe handle to answer `POLLIN`, but that call does not reliably
-  report "no data" on a pipe's *write* end the way it does for a real read
-  end; confirmed with a minimal standalone repro. Fixed by tracking pipe
-  write ends (`fd_pipe_write_only[]`) and never calling `PeekNamedPipe()`
-  on one; new regression `tests/poll_pipe_write_end_test.c`. This is a
-  real, general `poll()` fix independent of `timeout`'s own status), but
-  the applet itself still needs two more, separate PAL features before
-  it's actually correct:
-  - **Closed 2026-12-02:** the `SIGCHLD` handler's `siginfo_t`. The Windows
-    path used to synthesize it (`si_code = 0`, `si_status = 0`, `si_pid` of
-    the caller), so `timeout.c`'s handler always computed a wrong exit
-    status (always `128`, since `si_code` could never equal `CLD_EXITED`).
-    The record now carries the child's pid, `CLD_EXITED` or `CLD_KILLED`
-    and the exit status or signal, decoded as `waitpid()` does
-    ([what the handler receives](../design/signal_delivery.md#what-a-sigchld-handler-receives-2026-12-02)).
-    `sigchld_siginfo_test` runs a copy of `timeout.c`'s handler (the
-    `si_status + ((si_code != CLD_EXITED) << 7)` computation, left with
-    `siglongjmp()` while `poll()` waits) and gets 7 for a child that exited 7
-    and 143 for one ended by `SIGTERM`, as on Linux.
-  - Windows `kill()` cannot deliver a catchable signal to another process:
-    other processes accept only the existence probe and `SIGKILL`
-    ([sending signals](../design/signal_delivery.md#sending-a-signal-and-default-actions-2026-11-27)),
-    so `timeout`'s own deadline enforcement (`kill(pid, SIGTERM)` on the
-    child once the clock runs out) cannot work. When it was investigated,
-    that call did nothing and `timeout 2 sleep 10` ran the full ~10 seconds;
-    it then failed with `ENOSYS`. Rechecked 2026-12-02 by repeating the calls
-    `timeout` makes, not by running the applet (it is still disabled):
-    `kill(-pid, SIGTERM)` of a live owned group is still `ENOSYS`, so the
-    deadline is not enforced with the default signal. `kill(-pid, SIGKILL)`
-    ends the group and its descendants, so `-s KILL` and the `-k` escalation
-    would work. A group that is already gone is now `ESRCH`, not `ENOSYS`
-    ([rules](../design/signal_delivery.md#kill-and-the-pid-domain-2026-12-02);
-    `kill_pid_domain_test`, `windows_owned_spawn_group_test`).
-
-  `timeout` stays disabled until at least the `kill()` gap closes --
-  re-registering it now would ship a command that reports the right exit
-  codes but, worse, silently fails to enforce the one thing it exists to do.
+- **`timeout`** was enabled on 2026-12-03. What it can end on Windows is narrower than on Linux:
+  [signals and limits](../design/windows_process_signals.md#toybox-timeout-sig-05).
 - Beyond those, the Android/Bionic-parity diff is exhausted for
   non-`/proc`-dependent applets. `shell/toybox/crt/generated/config.h`
   already forces `flock`/`gzip`/`zcat`/`mount`/`nproc`/`pgrep`/`pkill`/

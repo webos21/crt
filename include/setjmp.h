@@ -16,8 +16,12 @@ void longjmp(jmp_buf env, int value) __attribute__((noreturn));
 void _longjmp(jmp_buf env, int value) __attribute__((noreturn));
 void siglongjmp(sigjmp_buf env, int value) __attribute__((noreturn));
 
-#define sigsetjmp(env, savesigs) \
-  (((env)[32] = ((savesigs) != 0)), ((env)[33] = 0), setjmp((intptr_t*)(env)))
+/* With savesigs, siglongjmp() restores the signal mask, as in Bionic. env[32] says whether
+ * env[33] holds one. */
+void __crt_sigsetjmp_save_mask(sigjmp_buf env, int savesigs);
+
+/* A macro, so that setjmp() records the caller's own frame. */
+#define sigsetjmp(env, savesigs) (__crt_sigsetjmp_save_mask((env), (savesigs)), setjmp((intptr_t*)(env)))
 
 #ifdef __cplusplus
 }

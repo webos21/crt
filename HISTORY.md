@@ -13,6 +13,128 @@ substantive update.
 
 ## 2026-12-03
 
+### A second signal state per thread on Windows
+
+`kill_child_sigterm_test` `catch-thread` failed twice on Windows/x64 CI (`734a4bbf`, `15057a3a`). 192 loaded runs on
+all CPUs did not reproduce it; confined to two CPUs (affinity `0x3`) 5 of 20 runs failed. A new thread waited for
+`pthread_create()` to publish it before it had set its own context. If it got there first, the wait made a temporary
+context with an empty mask and registered it as a signal state that nothing removed: two states for one thread, and
+two kernel handles leaked per thread. A process signal could then be aimed at the stale state, which is never in a
+CRT wait, and retried injection while the thread slept on the other state's event. `pthread_windows_start()` now
+sets the context first. `windows_thread_start_state_test` failed before the change (handles 101 to 901 over 400
+threads) and passes with it; with the change 40 of 40 two-CPU runs passed.
+
+Native threads that were not made by `pthread_create()` still get a context on first use and never detach it.
+
+### `siglongjmp()` restores the signal mask
+
+`sigsetjmp(env, 1)` recorded the request and `siglongjmp()` ignored it, so a handler left that way kept its signal
+blocked on Linux and macOS (found by `sigchld_siginfo_test` on CI). The mask is now saved and restored, as in
+Bionic. Objects built against the old macro keep the old behavior. New `sigsetjmp_mask_test` fails without the
+change. The same CI run showed that macOS may end a blocking `waitpid()` with `EINTR` for that child's
+`SIGCHLD`; the test retries.
+
+### Replay `crt-cli` cancellation with signal delivery (unofficial)
+
+The [earlier replay](#unofficial-crt-cli-cancellation-replay-windows-11x64) was repeated after SIG-03 to SIG-05,
+with `crt-cli` `1c6b90b` and the same overlaid, unverified SDK, on Windows 11/x64. The timeout and completion
+cases again left nothing behind. New cases send `SIGTERM` to a driver inside `execute()`: a command with the
+default action and nested shells ended in about 2 seconds, a shell that traps `SIGTERM` ran its handler, and a
+tree ignoring it was killed after the grace period; the driver exited 143 and no process remained in any.
+With the old SDK's shells every cancellation took the grace period. `SIGINT` cannot be sent to another process
+on Windows and was not exercised. This is not an acceptance of any CLI or SDK.
+
+### Enable Toybox `timeout` (SIG-05)
+
+Registering the applet and running it against Linux behavior found three defects, fixed before enabling:
+
+- `--preserve-status` gave 0: a `waitpid()` that reaped the child first never ran the `SIGCHLD` handler where
+  `timeout` takes the status. A blocking `waitpid()` now runs it.
+- `timeout 1 sh -c "sleep 6"` took 6 seconds: group `SIGTERM` reached only the leader. A receiver now passes a
+  group request on to its children ([how and what it misses](docs/design/windows_process_signals.md#process-groups-sig-04)).
+- `timeout 0.2` took 1.1 seconds, a defect of the `execve()` forwarding above: the waiter kept waiting on the
+  channel event after the successor claimed it and took its wake-ups, so a request waited for the one-second
+  recheck. The waiter now stops listening. The new latency check fails without the fix.
+
+240 runs with deadlines of 0.2, 0.05 and 0.01 seconds ended in time with status 124. Signal, process, fd
+snapshot and `timeout` tests passed 6 repetitions, and the core CTest set 186 tests with 0 failures, on Windows
+11/x64. A first measurement through Git Bash had run MSYS's own `timeout` and was discarded.
+
+The same work explains the unexplained `crt_mksh_rootfs_toybox_applet_sweep` timeouts: the sweep ran
+`toybox cat` on CTest's stdin and blocked when that never reached end-of-file (reproduced with an open pipe).
+Its applets now read `/dev/null`.
+
+### Process groups of `fork()` children on Windows (SIG-04)
+
+A probe of Toybox `timeout`'s sequence (`fork()`, `setpgid(0, 0)`, `execv()`) first showed `kill(-pid)`
+answering `ESRCH` for signal 0, `SIGTERM` and `SIGKILL`. `fork()` now makes an empty job per child, which the
+child enters in `setpgid(0, 0)`, and group `SIGTERM` goes to the leader over its signal channel
+([design](docs/design/windows_process_signals.md#process-groups-sig-04), including where this differs from
+Linux). Spawned-group slots are now reclaimed only once the leader ended and the job is empty.
+
+New `fork_group_kill_test` covers before/after joining, `execv()`, descendants, a reaped leader and 200 further
+forks. With the other signal and process tests it passed 6 repetitions, and the core CTest set 185 tests with
+0 failures, on Windows 11/x64. The extra job's cost per `fork()` was not measured. Not yet run on arm64.
+
+### Windows signal requests across `execve()` (SIG-03)
+
+The `execve()` caller now hands its own channel to the successor and, until the successor claims it, receives
+for it with what an `execve()` leaves: blocked stays pending, ignored is dropped, anything else ends successor
+and waiter ([design](docs/design/windows_process_signals.md#execve-forwarding)). The successor is in a
+kill-on-close job, so `SIGKILL` of the old PID ends it.
+
+A first version left orphans: a default `SIGTERM` applied while `execve()` was creating the successor ended the
+caller before the successor was tied to it. Nothing is delivered during that interval now.
+`kill_child_sigterm_test` signals spawned and `fork()`ed processes before and after `execve()` (one and two
+steps), with the signal ignored, blocked and pending, with a failing `execve()` and with a native successor,
+and checks that no successor survives. With the other signal and process tests it passed 6 repetitions, and
+the core CTest set 184 tests with 0 failures, on Windows 11/x64. Not yet run on arm64.
+
+### Windows waits interrupted by a handler (SIG-03)
+
+On Windows `poll()` ended only for a caught `SIGCHLD`, blocking `waitpid()` never ended for a signal, and an
+ignored thread-directed signal could end `nanosleep()` and `sigsuspend()`. The waits now follow the
+[design table](docs/design/windows_process_signals.md#waits): only caught handlers count; `poll`, `select`,
+`ppoll` and `pselect` end with `EINTR`; `waitpid()` ends or goes on by `SA_RESTART`; the count taken before
+`ppoll`/`pselect` install their mask covers a handler that runs before the wait starts.
+
+`signal_wait_eintr_test` signals a child inside each wait; on Windows it also runs a handler between mask
+installation and wait and interrupts `waitpid(-1)` with all 64 child slots in use. It is built on Linux too,
+as the reference, and not on macOS.
+
+### Windows `SIGTERM` to an own child: caught handlers (SIG-03)
+
+An accepted request for a caught signal is now taken off the channel for a CRT thread that does not block it
+(the initial one first) and delivered through the thread-directed pump, with `si_code = SI_USER` and the
+parent as `si_pid`. `sigprocmask()` and `sigsuspend()` that unblock it run the handler before returning; a
+thread that blocks it or ends before running it returns it to the channel. The pump, like the receiver, now
+ends with the last CRT thread. `<signal.h>` gained `SI_USER` and `SI_TKILL`.
+
+`kill_child_sigterm_test` adds a handler in a compute loop, a sleeping thread, `sigsuspend()`, delivery to the
+only unblocked thread, 200 sends from four threads while blocked (one delivery) and a `fork()` child. It and
+`fork_thread_test` passed 20 repetitions on Windows 11/x64. Not yet run on arm64.
+
+### Windows `SIGTERM` to an own child: the channel, default and ignored (SIG-03)
+
+`kill(child, SIGTERM)` returned `ENOSYS`. A parent now creates a section and event per `posix_spawn()` or
+`fork()` child; the process running user code claims it and a receiver thread applies the child's mask and
+disposition ([design](docs/design/windows_process_signals.md#channel)). The handles travel after the fd
+snapshot in the bootstrap pipe, through the relaunch waiter, and into a `fork()` child by a write before it is
+resumed. A request for a caught signal is accepted and stays pending: handler delivery is the next step, as is
+`execve()` forwarding (until then a request to a child that has `execve()`d reaches only the waiter).
+
+`kill_child_sigterm_test` covers a running child, 20 requests made during startup, ignored, blocked then
+unblocked (delivered before `sigprocmask()` returns), one unblocked thread, a `fork()` child with its
+`SIGCHLD` record, a suppressed notification, `TERM` followed by `KILL`, an exited child and native children.
+`kill_pid_domain_test` now uses `SIGHUP` for the unsupported-signal case.
+A first version hung `fork_thread_test`: the receiver thread kept a process alive after its last CRT thread
+ended. The receiver now stops then, and returns if a thread that was still starting arrives. That also needed
+`pthread_exit()` to detach the thread's signal state, which it had never done (two handles and a registry
+entry leaked per such thread). On Windows 11/x64 the core CTest set ran 183 tests with 0 failures (6 skipped
+by design). In one earlier run `crt_mksh_rootfs_toybox_applet_sweep` timed out; it did not recur in the later
+runs or 15 repetitions, and its cause is not known. Not yet run on arm64.
+[Cost](docs/design/windows_process_signals.md#measured-cost-of-the-channel).
+
 ### Windows relaunch pairs end together and children keep ignored signals (SIG-03 prerequisites)
 
 A fork-capable program is a waiter plus the process that runs `main()`. `SIGKILL` of the PID the parent held

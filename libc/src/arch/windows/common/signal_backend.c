@@ -8,6 +8,8 @@
 
 #include <private/crt_signal.h>
 #include <private/crt_signal_backend.h>
+#include <private/crt_signal_channel.h>
+#include <private/crt_signal_wait.h>
 #include <private/crt_signal_wait.h>
 #include <private/crt_tls.h>
 
@@ -281,6 +283,15 @@ static crt_signal_state* current_state(void) {
   return &__crt_thread_get_current()->signal;
 }
 
+/* waitpid() reaped a child whose exit had not been reported: run a caught SIGCHLD handler for it,
+ * unless blocked. As at the other delivery points, the signal is not blocked while it runs. */
+void __crt_windows_signal_reaped_child(siginfo_t* info) {
+  if (__crt_signal_disposition(SIGCHLD) == CRT_SIGNAL_CAUGHT &&
+      (current_state()->mask & bit_of(SIGCHLD)) == 0) {
+    __crt_signal_dispatch_info(SIGCHLD, info, 0);
+  }
+}
+
 /* The initial thread's own state, for pthread_kill(initial thread). */
 static crt_signal_state* initial_state;
 static unsigned long initial_thread_id;
@@ -307,8 +318,10 @@ static restore_context_fn restore_context_function(void) {
 #if defined(CRT_SIGNAL_INJECT)
 static int in_operating_system_code(unsigned long long address);
 static void registry_add(crt_signal_state* state);
-static void registry_remove(crt_signal_state* state);
+static int registry_remove(crt_signal_state* state);
 static void registry_reset(void);
+static void pump_stop(void);
+static volatile long pump_stopping;
 #endif
 
 void __crt_windows_signal_attach_current(void) {
@@ -327,9 +340,13 @@ void __crt_windows_signal_attach_current(void) {
     state->wake_event = CreateEventA(0, 0, 0, 0);
   }
   state->pending = 0;
+  state->external = 0;
+  state->wait_baseline = 0;
   __atomic_store_n(&state->alive, 1, __ATOMIC_RELEASE);
 #if defined(CRT_SIGNAL_INJECT)
   registry_add(state);
+  __atomic_store_n(&pump_stopping, 0, __ATOMIC_SEQ_CST);
+  __crt_windows_channel_thread_started();
   /* Everything the sender needs while a target is stopped is resolved now: GetModuleHandleA() and
    * GetProcAddress() take the loader lock, which the stopped thread may be holding. */
   restore_context_function();
@@ -347,7 +364,19 @@ void __crt_windows_signal_detach_current(void) {
   crt_signal_state* state = current_state();
 
 #if defined(CRT_SIGNAL_INJECT)
-  registry_remove(state);
+  {
+    int last = registry_remove(state);
+
+    /* What the parent sent and this thread never ran goes to another one. */
+    __crt_windows_channel_return(__atomic_fetch_and(&state->pending, ~state->external, __ATOMIC_SEQ_CST) &
+                                 state->external);
+    if (last) {
+      __crt_windows_channel_last_thread_ended();
+#if defined(CRT_SIGNAL_INJECT)
+      pump_stop();
+#endif
+    }
+  }
 #endif
   __atomic_store_n(&state->alive, 0, __ATOMIC_RELEASE);
   /* The handle of the thread and its sigsuspend() event were duplicated/created per thread by attach: a
@@ -423,6 +452,59 @@ static void fill_siginfo(siginfo_t* info, int sig, int code) {
 
 #define SI_TKILL_CODE (-6)
 
+static unsigned long external_sender; /* the parent, once it has sent something */
+
+/* The record for a signal that was pending on `state`: from the parent's kill(), or from a thread
+ * of this process. */
+static void fill_pending_siginfo(const crt_signal_state* state, siginfo_t* info, int sig) {
+  fill_siginfo(info, sig, SI_TKILL_CODE);
+  if ((state->external & bit_of(sig)) != 0) {
+    info->si_code = SI_USER;
+    info->si_pid = (pid_t)external_sender;
+    info->si_uid = 0;
+  }
+}
+
+/* The signal is being delivered: forget where it came from, unless it is pending again. */
+static void delivered(crt_signal_state* state, int sig) {
+  if ((__atomic_load_n(&state->pending, __ATOMIC_SEQ_CST) & bit_of(sig)) == 0) {
+    __atomic_fetch_and(&state->external, ~bit_of(sig), __ATOMIC_SEQ_CST);
+  }
+}
+
+/* Dispatches and, for a caught signal only, counts it: an ignored one never ends a wait. */
+static void dispatch_counted(crt_signal_state* state, int sig, const siginfo_t* info, void* context) {
+  int caught = __crt_signal_disposition(sig) == CRT_SIGNAL_CAUGHT;
+  int restarts = (action_flags[sig] & SA_RESTART) != 0;
+
+  __crt_signal_dispatch_info(sig, info, context);
+  if (caught) {
+    if (!restarts) {
+      __atomic_fetch_add(&state->interrupts, 1, __ATOMIC_SEQ_CST);
+    }
+    __atomic_fetch_add(&state->handler_runs, 1, __ATOMIC_SEQ_CST);
+  }
+}
+
+unsigned long __crt_windows_signal_handler_runs(void) {
+  return current_state()->handler_runs;
+}
+
+unsigned long __crt_windows_signal_interrupts(void) {
+  return current_state()->interrupts;
+}
+
+unsigned long __crt_windows_signal_set_wait_baseline(unsigned long runs_plus_one) {
+  unsigned long previous = current_state()->wait_baseline;
+
+  current_state()->wait_baseline = runs_plus_one;
+  return previous;
+}
+
+unsigned long __crt_windows_signal_wait_baseline(void) {
+  return current_state()->wait_baseline;
+}
+
 /* Runs the handler for `sig` right here, on this thread's stack: the mask while it runs is the old
  * mask plus the handler's sa_mask (and the signal itself unless SA_NODEFER), restored afterwards. */
 static void run_handler_now(int sig, const siginfo_t* info, void* context) {
@@ -437,9 +519,9 @@ static void run_handler_now(int sig, const siginfo_t* info, void* context) {
     context = &blank;
   }
   state->mask = mask_for_handler(sig, old_mask);
-  __crt_signal_dispatch_info(sig, info, context);
-  __atomic_fetch_add(&state->handler_runs, 1, __ATOMIC_SEQ_CST);
+  dispatch_counted(state, sig, info, context);
   state->mask = old_mask;
+  __crt_windows_channel_kick();
 }
 
 /* Delivers every pending, unblocked signal to the calling thread (POSIX: on the way out of a call that
@@ -465,7 +547,8 @@ static void deliver_pending_with(void* context) {
       }
     }
     __atomic_fetch_and(&state->pending, ~bit_of(sig), __ATOMIC_SEQ_CST);
-    fill_siginfo(&info, sig, SI_TKILL_CODE);
+    fill_pending_siginfo(state, &info, sig);
+    delivered(state, sig);
     run_handler_now(sig, &info, context);
   }
 }
@@ -618,10 +701,11 @@ static void run_injected_handler(struct inject_frame* frame) {
   old_mask = state->mask;
   __atomic_fetch_add(&state->delivering, 1, __ATOMIC_SEQ_CST);
   state->mask = mask_for_handler(frame->sig, old_mask);
+  delivered(state, frame->sig);
   __atomic_store_n(&state->inject_word, base + INJECT_RUNNING, __ATOMIC_SEQ_CST);
-  __crt_signal_dispatch_info(frame->sig, &frame->info, &frame->uc);
-  __atomic_fetch_add(&state->handler_runs, 1, __ATOMIC_SEQ_CST);
+  dispatch_counted(state, frame->sig, &frame->info, &frame->uc);
   state->mask = old_mask;
+  __crt_windows_channel_kick();
   /* A signal that arrived (and was held back by the mask) while the handler ran sees the same
    * interrupted context, which the handler may rewrite too. */
   deliver_pending_with(&frame->uc);
@@ -811,7 +895,7 @@ static int inject_locked(crt_signal_state* target, int sig, unsigned long long* 
   frame = (struct inject_frame*)(uintptr_t)frame_address;
   old_mask = target->mask;
   frame->saved = context;
-  fill_siginfo(&frame->info, sig, SI_TKILL_CODE);
+  fill_pending_siginfo(target, &frame->info, sig);
   frame->sig = sig;
   frame->saved_mask = old_mask;
   frame->state = target;
@@ -914,17 +998,21 @@ static void registry_add(crt_signal_state* state) {
 }
 
 /* Waits for a pump pass that is looking at the state to finish: the caller frees the state next. */
-static void registry_remove(crt_signal_state* state) {
+/* Returns whether no CRT thread is left. */
+static int registry_remove(crt_signal_state* state) {
+  int others = 0;
   int i;
 
   registry_acquire();
   for (i = 0; i < REGISTRY_SLOTS; ++i) {
     if (registry_slots[i] == state) {
       registry_slots[i] = 0;
-      break;
+    } else if (registry_slots[i] != 0) {
+      others = 1;
     }
   }
   registry_release();
+  return !others;
 }
 
 static void registry_reset(void) {
@@ -952,6 +1040,10 @@ static DWORD CRT_WINAPI pump_main(void* argument) {
     unsigned long passes = 0;
 
     WaitForSingleObject(pump_event, 0xffffffffUL);
+    if (__atomic_load_n(&pump_stopping, __ATOMIC_SEQ_CST) != 0) {
+      __atomic_store_n(&pump_started, 0, __ATOMIC_SEQ_CST);
+      return 0;
+    }
     do {
       int i;
 
@@ -1017,7 +1109,9 @@ static DWORD CRT_WINAPI pump_main(void* argument) {
 /* Hands the signals nobody could deliver yet to the pump (started on first use). */
 static void wake_pump(void) {
   if (__atomic_exchange_n(&pump_started, 1, __ATOMIC_SEQ_CST) == 0) {
-    pump_event = CreateEventA(0, 0, 0, 0);
+    if (pump_event == 0) {
+      pump_event = CreateEventA(0, 0, 0, 0);
+    }
     if (pump_event == 0 || CreateThread(0, 0x20000, pump_main, 0, 0, 0) == 0) {
       __atomic_store_n(&pump_started, 0, __ATOMIC_SEQ_CST);
       return;
@@ -1027,6 +1121,14 @@ static void wake_pump(void) {
     SwitchToThread(); /* another thread is still creating it */
   }
   SetEvent(pump_event);
+}
+
+/* No CRT thread is left: the pump must not be what keeps the process alive. */
+static void pump_stop(void) {
+  if (__atomic_load_n(&pump_started, __ATOMIC_SEQ_CST) != 0 && pump_event != 0) {
+    __atomic_store_n(&pump_stopping, 1, __ATOMIC_SEQ_CST);
+    SetEvent(pump_event);
+  }
 }
 #endif
 
@@ -1152,10 +1254,11 @@ unsigned long __crt_windows_signal_wait_handle(void* handle, unsigned long milli
 int __crt_windows_signal_sleep(unsigned long milliseconds) {
   unsigned long long deadline = clock_microseconds() + milliseconds * 1000ULL;
 
+  unsigned long runs = current_state()->handler_runs;
+
   for (;;) {
     DWORD remaining = milliseconds_until(deadline);
     int blocked;
-    int ran;
 
     if (remaining == 0) {
       return 0;
@@ -1164,8 +1267,8 @@ int __crt_windows_signal_sleep(unsigned long milliseconds) {
     if (!blocked) {
       WaitForSingleObject(__crt_windows_signal_wake_event(), remaining);
     }
-    ran = __crt_windows_signal_wait_end();
-    if (ran) {
+    (void)__crt_windows_signal_wait_end();
+    if (current_state()->handler_runs != runs) {
       return 1;
     }
   }
@@ -1235,11 +1338,15 @@ int __crt_signal_backend_sigprocmask(int how, const sigset_t* set, sigset_t* old
   }
   /* SIGKILL/SIGSTOP cannot be blocked. */
   state->mask &= ~(bit_of(SIGKILL) | bit_of(SIGSTOP));
+  __crt_windows_channel_return(
+      __atomic_fetch_and(&state->pending, ~(state->external & state->mask), __ATOMIC_SEQ_CST) & state->external &
+      state->mask);
   if ((old & ~state->mask) != 0) {
     /* Something was unblocked: a pending SIGCHLD from a child that already exited, and any
      * signal another thread sent while it was blocked, is delivered before this call returns. */
     (void)deliver_child_exits();
     deliver_pending_now();
+    __crt_windows_channel_deliver();
   }
   return 0;
 }
@@ -1277,6 +1384,7 @@ int __crt_signal_backend_sigsuspend(const sigset_t* mask) {
 
   __crt_windows_signal_attach_current();
   state->mask = (unsigned long)*mask & ~(bit_of(SIGKILL) | bit_of(SIGSTOP));
+  __crt_windows_channel_deliver(); /* the temporary mask may let a parent's request through */
   for (;;) {
     /* A handler that an interruption ran on this thread while it waited ends the wait too. */
     if (state->handler_runs != runs) {
@@ -1284,7 +1392,10 @@ int __crt_signal_backend_sigsuspend(const sigset_t* mask) {
     }
     if ((state->pending & ~state->mask) != 0) {
       deliver_pending_now();
-      break;
+      if (state->handler_runs != runs) {
+        break;
+      }
+      continue;
     }
     /* A caught SIGCHLD ends the wait; a default or ignored one does not, as in the kernel. */
     if ((state->mask & bit_of(SIGCHLD)) == 0 && deliver_child_exits()) {
@@ -1302,6 +1413,86 @@ int __crt_signal_backend_sigsuspend(const sigset_t* mask) {
   deliver_pending_now();
   errno = EINTR;
   return -1;
+}
+
+/* Returns to the channel the parent's requests the calling thread has not run. */
+void __crt_windows_signal_give_back(void) {
+  crt_signal_state* state = current_state();
+
+  __crt_windows_channel_return(__atomic_fetch_and(&state->pending, ~state->external, __ATOMIC_SEQ_CST) &
+                               state->external);
+}
+
+/* Whether every CRT thread blocks `sig`: a process-directed signal then stays pending. */
+int __crt_windows_signal_blocked_everywhere(int sig) {
+#if defined(CRT_SIGNAL_INJECT)
+  int seen = 0;
+  int blocked = 1;
+  int i;
+
+  registry_acquire();
+  for (i = 0; i < REGISTRY_SLOTS && blocked; ++i) {
+    crt_signal_state* state = registry_slots[i];
+
+    if (state != 0 && __atomic_load_n(&state->alive, __ATOMIC_ACQUIRE) != 0) {
+      seen = 1;
+      blocked = (state->mask & bit_of(sig)) != 0;
+    }
+  }
+  registry_release();
+  return seen && blocked;
+#else
+  return initial_state != 0 && (initial_state->mask & bit_of(sig)) != 0;
+#endif
+}
+
+/* A caught signal from the parent, just taken off the channel: give it to a thread that does not
+ * block it. Called on the receiver thread, or on a CRT thread that unblocked it, which then runs the
+ * handler before returning. Returns 0 when every thread blocks it. */
+int __crt_windows_signal_external(int sig, int on_receiver, unsigned long sender) {
+#if defined(CRT_SIGNAL_INJECT)
+  crt_signal_state* self = on_receiver ? 0 : current_state();
+  crt_signal_state* target = 0;
+  int i;
+
+  external_sender = sender;
+  registry_acquire();
+  if (self != 0 && (self->mask & bit_of(sig)) == 0) {
+    target = self;
+  } else if (initial_state != 0 && __atomic_load_n(&initial_state->alive, __ATOMIC_ACQUIRE) != 0 &&
+             (initial_state->mask & bit_of(sig)) == 0) {
+    target = initial_state;
+  }
+  for (i = 0; i < REGISTRY_SLOTS && target == 0; ++i) {
+    crt_signal_state* state = registry_slots[i];
+
+    if (state != 0 && __atomic_load_n(&state->alive, __ATOMIC_ACQUIRE) != 0 && (state->mask & bit_of(sig)) == 0) {
+      target = state;
+    }
+  }
+  if (target != 0) {
+    __atomic_fetch_or(&target->external, bit_of(sig), __ATOMIC_SEQ_CST);
+    __atomic_fetch_or(&target->pending, bit_of(sig), __ATOMIC_SEQ_CST);
+    if (target != self && target->wake_event != 0) {
+      SetEvent(target->wake_event);
+    }
+  }
+  registry_release();
+  if (target == 0) {
+    return 0;
+  }
+  if (target == self) {
+    deliver_pending_now();
+  } else {
+    wake_pump(); /* wakes a wait, or interrupts the thread, retrying until it is delivered */
+  }
+  return 1;
+#else
+  (void)sig;
+  (void)on_receiver;
+  (void)sender;
+  return 0;
+#endif
 }
 
 /* pthread_kill(): send `sig` to the thread whose state is `target`. Returns 0 or an errno value. */
