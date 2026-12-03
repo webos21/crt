@@ -2,7 +2,8 @@
 
 Status: **accepted** (2026-12-03). The four prerequisites and delivery to default, ignored and
 caught dispositions are implemented; the wait table and `execve()` forwarding
-are implemented. Process groups (SIG-04) are not. Linux and macOS use the kernel and are the behavior reference.
+are implemented, and so are the
+[groups](#process-groups-sig-04) of `fork()` children (SIG-04). Linux and macOS use the kernel and are the behavior reference.
 This builds on [signal delivery](signal_delivery.md#kill-and-the-pid-domain-2026-12-02) and its
 thread-directed Windows backend. Interactive [job control](job_control.md) and console Ctrl-C are not part of it.
 
@@ -28,7 +29,8 @@ Groups belong to SIG-04 and enabling `timeout` to SIG-05.
   is reported as `_exit(127)`; a signal or `SIGKILL` sent to the old PID reaches only the waiter.
 - Injected delivery cannot interrupt a thread inside operating-system code. `poll()` checks only child exits,
   and `waitpid(-1)` can already use all 64 handles of `WaitForMultipleObjects()`.
-- `setpgid()` only updates a CRT variable. It does not create the Job Object that group `kill()` addresses.
+- Before SIG-04, `setpgid()` only updated a CRT variable and made no Job Object for group `kill()`
+  ([now](#process-groups-sig-04)).
 - `vfork()` is `fork()`.
 
 ## Prerequisites, independent of delivery
@@ -166,7 +168,36 @@ would also have found the default disposition.
   caller from outside, landing between the two, still leaves a suspended successor behind.
 - A successor that is itself a relaunch pair passes the channel on; only the process running user code claims.
 
-Toybox `timeout` runs its command through `fork()` and `execve()` and stays disabled until this and SIG-04 pass.
+Toybox `timeout` runs its command through `fork()` and `execve()` and is enabled by SIG-05.
+
+## Process groups (SIG-04)
+
+`fork()`, `setpgid(0, 0)`, `execv()`, `kill(-pid, sig)` is how Toybox `timeout` runs its command. Before this,
+every group call on such a child answered `ESRCH`.
+
+- `fork()` makes an unnamed job for the child and gives the child a handle that can only assign to it.
+- `setpgid(0, 0)` (also `setpgid(0, getpid())` and `setsid()`) puts the calling process into that job. The
+  processes it starts from then on are members; ones started earlier are not. The group exists exactly while
+  the job has members, so before the call `kill(-pid)` is `ESRCH`, and nothing has to be acknowledged.
+- The group survives `execve()` and the leader's exit. The jobs have no kill-on-close or breakaway limit.
+- Only the `fork()`ing process can address the group, as for [spawned groups](job_control.md#owned-spawn-cancellation-2026-11-01).
+
+| `kill(-pid, sig)` on a live group | Result |
+| --- | --- |
+| signal 0 | 0 |
+| `SIGKILL` | the job is terminated, all descendants included |
+| `SIGTERM` | sent to the leader over its channel; 0 if it accepted, else `ENOSYS` |
+| any other | `ENOSYS` |
+
+**Difference from Linux:** `SIGTERM` reaches the leader only, because the sender has a channel to no other
+member. Descendants are not signalled and keep running unless the leader passes the request on; success means
+the leader accepted, not that the group ended. This applies to spawned groups too. A native leader, or one
+already gone, gives `ENOSYS`. `SIGKILL` is the way to end a whole group.
+
+No group results for: a `posix_spawn()` child without `POSIX_SPAWN_SETPGROUP` that calls `setpgid()` itself, a
+program that calls it only after `execve()`, a parent's `setpgid(child, ...)` (`ENOTSUP`), joining another
+process's group, and a `fork()` made while 64 children or their groups are still live. In these cases
+`setpgid()` behaves as before.
 
 ## Implementation order
 
@@ -193,8 +224,6 @@ view per unreaped child. Shell and `configure` workloads have not been measured.
 
 ## Later
 
-- **SIG-04:** show the real `fork()`/`execve()` group path first, since `setpgid(0, 0)` creates no owned job.
-  For group delivery the default candidate is Linux's rule, success when at least one member accepted; that
-  success must not be read as "the whole group ended".
-- **SIG-05:** enable `timeout` after SIG-04 and `execve()` forwarding.
+- **SIG-05:** enable `timeout`.
+- `SIGTERM` to every member of a group, which needs a way to reach processes that are not the sender's children.
 - Other catchable signals, arbitrary PIDs.

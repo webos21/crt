@@ -816,6 +816,12 @@ set_tests_properties(kill_child_sigterm_test_runs PROPERTIES
   TIMEOUT 90
 )
 
+add_crt_test(fork_group_kill_test fork_group_kill_test.c)
+set_tests_properties(fork_group_kill_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "fork_group_kill_test: ok"
+  TIMEOUT 150
+)
+
 # macOS keeps its own wait behavior; Linux is the reference for the Windows rules.
 if(NOT APPLE)
   add_crt_test(signal_wait_eintr_test signal_wait_eintr_test.c)

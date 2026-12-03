@@ -67,4 +67,11 @@ void __crt_windows_channel_fork_set(const struct crt_signal_channel* channel);
 void __crt_windows_channel_fork_hook(void* process);
 void __crt_windows_channel_after_fork_child(void);
 
+/* ---- process groups (syscall.c) ---- */
+
+/* Part of the fork hook: hands the suspended child its group's job. */
+void __crt_windows_group_fork_hook(void* process);
+/* setpgid(0, 0) in a fork() child. 0, also when there is no job to join, or -errno. */
+long __crt_windows_join_own_group(void);
+
 #endif

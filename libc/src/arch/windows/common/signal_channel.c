@@ -447,6 +447,7 @@ void __crt_windows_channel_fork_hook(void* process) {
    * empty, over whatever the memory copy brought along. */
   __crt_windows_channel_give(&forking, process, values);
   (void)WriteProcessMemory(process, fork_inbox, values, sizeof(fork_inbox), &written);
+  __crt_windows_group_fork_hook(process);
 }
 
 void __crt_windows_channel_after_fork_child(void) {

@@ -13,6 +13,18 @@ substantive update.
 
 ## 2026-12-03
 
+### Process groups of `fork()` children on Windows (SIG-04)
+
+A probe of Toybox `timeout`'s sequence (`fork()`, `setpgid(0, 0)`, `execv()`) first showed `kill(-pid)`
+answering `ESRCH` for signal 0, `SIGTERM` and `SIGKILL`. `fork()` now makes an empty job per child, which the
+child enters in `setpgid(0, 0)`, and group `SIGTERM` goes to the leader over its signal channel
+([design](docs/design/windows_process_signals.md#process-groups-sig-04), including where this differs from
+Linux). Spawned-group slots are now reclaimed only once the leader ended and the job is empty.
+
+New `fork_group_kill_test` covers before/after joining, `execv()`, descendants, a reaped leader and 200 further
+forks. With the other signal and process tests it passed 6 repetitions, and the core CTest set 185 tests with
+0 failures, on Windows 11/x64. The extra job's cost per `fork()` was not measured. Not yet run on arm64.
+
 ### Windows signal requests across `execve()` (SIG-03)
 
 The `execve()` caller now hands its own channel to the successor and, until the successor claims it, receives

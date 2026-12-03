@@ -394,6 +394,9 @@ __declspec(dllimport) HANDLE CRT_WINAPI CreateJobObjectA(void* attributes, const
 __declspec(dllimport) BOOL CRT_WINAPI SetInformationJobObject(HANDLE job, int info_class, void* info, DWORD length);
 __declspec(dllimport) BOOL CRT_WINAPI AssignProcessToJobObject(HANDLE job, HANDLE process);
 __declspec(dllimport) BOOL CRT_WINAPI TerminateJobObject(HANDLE job, unsigned int exit_code);
+__declspec(dllimport) BOOL CRT_WINAPI IsProcessInJob(HANDLE process, HANDLE job, BOOL* result);
+__declspec(dllimport) BOOL CRT_WINAPI WriteProcessMemory(
+    HANDLE process, void* address, const void* buffer, size_t size, size_t* written);
 __declspec(dllimport) BOOL CRT_WINAPI QueryInformationJobObject(
     HANDLE job, int information_class, void* information, DWORD size, DWORD* returned);
 struct crt_job_accounting {
@@ -792,11 +795,17 @@ static DWORD private_wait_pid;
  * independently of waitpid's child registry: reaping a leader must not orphan its live tree.
  * Jobs have no breakaway or kill-on-close policy; normal parent exit keeps POSIX children alive.
  * This is owned-tree cancellation, not general setpgid/session or catchable-signal support. */
-static HANDLE owned_spawn_jobs[CRT_FD_TABLE_SIZE];
-static DWORD owned_spawn_pids[CRT_FD_TABLE_SIZE];
+/* The first half of the table holds spawned groups. The second holds one job per fork() child,
+ * empty until that child joins it with setpgid(0, 0): the group exists while the job has members. */
+#define CRT_GROUP_SLOTS (2 * CRT_FD_TABLE_SIZE)
+static HANDLE owned_spawn_jobs[CRT_GROUP_SLOTS];
+static DWORD owned_spawn_pids[CRT_GROUP_SLOTS];
 /* Pin the leader's process object even after waitpid closes its handle, preventing Windows
  * from reusing its PID while descendants still make that owned group addressable. */
-static HANDLE owned_spawn_leaders[CRT_FD_TABLE_SIZE];
+static HANDLE owned_spawn_leaders[CRT_GROUP_SLOTS];
+/* fork(): the job of the child being made; in a child, its handle to join with (0: none). */
+static HANDLE forking_group_job;
+static HANDLE own_group_job;
 static crt_spinlock owned_spawn_lock = CRT_SPINLOCK_INIT;
 
 static int map_windows_error(DWORD error);
@@ -807,21 +816,30 @@ static int owned_spawn_job_empty(HANDLE job) {
       &info, sizeof(info), 0) && info.active_processes == 0;
 }
 
+static void release_group_slot(int i) {
+  CloseHandle(owned_spawn_jobs[i]);
+  if (owned_spawn_leaders[i] != 0) CloseHandle(owned_spawn_leaders[i]);
+  owned_spawn_leaders[i] = 0;
+  owned_spawn_jobs[i] = 0;
+  owned_spawn_pids[i] = 0;
+}
+
+/* Under owned_spawn_lock. A slot with pid zero is an in-flight spawn or fork(). An empty job is done
+ * with only once its leader ended: until then a fork() child may still join it. */
+static void reclaim_group_slot(int i) {
+  if (owned_spawn_jobs[i] != 0 && owned_spawn_pids[i] != 0 && owned_spawn_job_empty(owned_spawn_jobs[i]) &&
+      WaitForSingleObject(owned_spawn_leaders[i], 0) == CRT_WAIT_OBJECT_0) {
+    release_group_slot(i);
+  }
+}
+
 static long reserve_owned_spawn_job(int* slot, HANDLE* job) {
   int i;
   HANDLE created = CreateJobObjectA(0, 0);
   if (created == 0) return -map_windows_error(GetLastError());
   crt_spin_lock(&owned_spawn_lock);
   for (i = 0; i < CRT_FD_TABLE_SIZE; ++i) {
-    /* pid zero reserves an in-flight spawn; another thread must not reclaim its empty job. */
-    if (owned_spawn_jobs[i] != 0 && owned_spawn_pids[i] != 0 &&
-        owned_spawn_job_empty(owned_spawn_jobs[i])) {
-      CloseHandle(owned_spawn_jobs[i]);
-      CloseHandle(owned_spawn_leaders[i]);
-      owned_spawn_leaders[i] = 0;
-      owned_spawn_jobs[i] = 0;
-      owned_spawn_pids[i] = 0;
-    }
+    reclaim_group_slot(i);
     if (owned_spawn_jobs[i] == 0) {
       owned_spawn_jobs[i] = created;
       owned_spawn_pids[i] = 0;
@@ -866,6 +884,117 @@ static void finish_owned_spawn_job(int slot, long error, DWORD pid) {
     owned_spawn_pids[slot] = pid;
   }
   crt_spin_unlock(&owned_spawn_lock);
+}
+
+/* A job for the child fork() is about to make, or -1: that child then makes no group. */
+static int reserve_fork_group(void) {
+  HANDLE created = CreateJobObjectA(0, 0);
+  int i;
+
+  if (created == 0) return -1;
+  crt_spin_lock(&owned_spawn_lock);
+  for (i = CRT_FD_TABLE_SIZE; i < CRT_GROUP_SLOTS; ++i) {
+    reclaim_group_slot(i);
+    if (owned_spawn_jobs[i] == 0) {
+      owned_spawn_jobs[i] = created;
+      owned_spawn_pids[i] = 0;
+      crt_spin_unlock(&owned_spawn_lock);
+      forking_group_job = created;
+      return i;
+    }
+  }
+  crt_spin_unlock(&owned_spawn_lock);
+  CloseHandle(created);
+  return -1;
+}
+
+/* In the parent after fork(): `child` is 0 when none was made. */
+static void finish_fork_group(int slot, HANDLE child, DWORD pid) {
+  HANDLE leader = 0;
+
+  forking_group_job = 0;
+  if (slot < 0) return;
+  if (child != 0 && !DuplicateHandle(GetCurrentProcess(), child, GetCurrentProcess(), &leader,
+                                     0, 0, DUPLICATE_SAME_ACCESS)) {
+    leader = 0;
+  }
+  crt_spin_lock(&owned_spawn_lock);
+  if (leader == 0) {
+    release_group_slot(slot);
+  } else {
+    owned_spawn_leaders[slot] = leader;
+    owned_spawn_pids[slot] = pid;
+  }
+  crt_spin_unlock(&owned_spawn_lock);
+}
+
+/* Called with the suspended fork() child, after memory was copied into it: gives it the right to
+ * join its job, and nothing else. Same image, same address. Written even when empty. */
+void __crt_windows_group_fork_hook(void* process) {
+  HANDLE given = 0;
+  size_t written = 0;
+
+  if (forking_group_job != 0 &&
+      !DuplicateHandle(GetCurrentProcess(), forking_group_job, (HANDLE)process, &given,
+                       0x0001UL /* JOB_OBJECT_ASSIGN_PROCESS */, 0, 0)) {
+    given = 0;
+  }
+  (void)WriteProcessMemory((HANDLE)process, &own_group_job, &given, sizeof(own_group_job), &written);
+}
+
+/* setpgid(0, 0) and setsid(): a fork() child enters its own job, and with it every process it
+ * starts from now on. Other processes keep only the CRT's group number. */
+long __crt_windows_join_own_group(void) {
+  HANDLE job = __atomic_exchange_n(&own_group_job, 0, __ATOMIC_ACQ_REL);
+
+  if (job == 0) return 0;
+  if (!AssignProcessToJobObject(job, GetCurrentProcess())) {
+    __atomic_store_n(&own_group_job, job, __ATOMIC_RELEASE);
+    return -EPERM;
+  }
+  CloseHandle(job);
+  return 0;
+}
+
+/* kill(-group, sig) on a group this process holds the job of. */
+static long kill_owned_group(DWORD group, int sig) {
+  HANDLE leader = 0;
+  long result = -ESRCH;
+  int i;
+
+  crt_spin_lock(&owned_spawn_lock);
+  for (i = 0; i < CRT_GROUP_SLOTS; ++i) {
+    BOOL member = 0;
+
+    if (owned_spawn_jobs[i] == 0 || owned_spawn_pids[i] != group) continue;
+    if (owned_spawn_job_empty(owned_spawn_jobs[i])) {
+      reclaim_group_slot(i);
+    } else if (sig == 0) {
+      result = 0;
+    } else if (sig == 9 /* SIGKILL */) {
+      result = TerminateJobObject(owned_spawn_jobs[i], CRT_EXIT_SIGNAL_TAG | (unsigned int)sig)
+          ? 0 : -map_windows_error(GetLastError());
+    } else {
+      result = -ENOSYS; /* a live group, a signal Windows cannot deliver */
+      if (sig == 15 /* SIGTERM */ && IsProcessInJob(owned_spawn_leaders[i], owned_spawn_jobs[i], &member) &&
+          member && WaitForSingleObject(owned_spawn_leaders[i], 0) != CRT_WAIT_OBJECT_0 &&
+          !DuplicateHandle(GetCurrentProcess(), owned_spawn_leaders[i], GetCurrentProcess(), &leader,
+                           0, 0, DUPLICATE_SAME_ACCESS)) {
+        leader = 0;
+      }
+    }
+    break;
+  }
+  crt_spin_unlock(&owned_spawn_lock);
+  if (leader != 0) {
+    /* The one member there is a channel to. Not under the lock: an unclaimed child makes this wait.
+     * Success says that member accepted, not that the group ended. */
+    if (__crt_windows_channel_send((unsigned long)group, sig, leader) == 0) {
+      result = 0;
+    }
+    CloseHandle(leader);
+  }
+  return result;
 }
 
 /* The job that ends an execve() successor with its waiter, SIGKILL of the old pid included: this
@@ -2671,7 +2800,8 @@ void __crt_fd_after_fork_child(void) {
   }
   private_wait_process = 0;
   private_wait_pid = 0;
-  for (i = 0; i < CRT_FD_TABLE_SIZE; ++i) {
+  forking_group_job = 0;
+  for (i = 0; i < CRT_GROUP_SLOTS; ++i) {
     if (windows_unregistered_clone) {
       if (owned_spawn_jobs[i] != 0) CloseHandle(owned_spawn_jobs[i]);
       if (owned_spawn_leaders[i] != 0) CloseHandle(owned_spawn_leaders[i]);
@@ -8183,6 +8313,7 @@ long __crt_sys_fork(void) {
   void* child_process = 0;
   struct crt_signal_channel channel;
   long result;
+  int group_slot;
 
   crt_debug_handle_count("fork_entry_handles");
   memset(old_inherit_flags, 0, sizeof(old_inherit_flags));
@@ -8193,6 +8324,7 @@ long __crt_sys_fork(void) {
     memset(&channel, 0, sizeof(channel)); /* that child cannot be signalled */
   }
   __crt_windows_channel_fork_set(&channel);
+  group_slot = reserve_fork_group();
   result = __crt_windows_memcopy_fork(&child_pid, &child_process);
   if (result == 0) {
     __atomic_add_fetch(&windows_fork_epoch, 1, __ATOMIC_RELAXED);
@@ -8209,10 +8341,12 @@ long __crt_sys_fork(void) {
   if (result <= 0) {
     if (result < 0) {
       __crt_windows_channel_discard(&channel);
+      finish_fork_group(group_slot, 0, 0);
     }
     return result; /* the child: crt_runtime_after_fork_child() takes its own channel */
   }
   __crt_windows_channel_fork_set(0);
+  finish_fork_group(group_slot, (HANDLE)child_process, (DWORD)child_pid);
   crt_debug_spawn_trace("remember_from_memcopy_fork", 1);
   result = remember_child_process((DWORD)child_pid, (HANDLE)child_process);
   if (result > 0) {
@@ -8362,8 +8496,8 @@ long __crt_sys_fchown(int fd, unsigned int owner, unsigned int group) {
 /* kill(pid, sig) for a process other than the caller; the rules are in docs/design/signal_delivery.md,
  * "kill() and the pid domain". Windows has no signals; what is honest to offer is the existence
  * probe (sig 0) and SIGKILL, which cannot be caught on any system and so is exactly
- * TerminateProcess(). Negative group ids address only this process's owned spawn jobs;
- * TerminateJobObject also cancels their descendants/nested jobs.
+ * TerminateProcess(). Negative group ids address only the jobs this process made for its spawned
+ * and fork()ed children (kill_owned_group above).
  *
  * The target comes first, as in the kernel's lookup: one that does not exist is ESRCH whatever the
  * signal, one that exists but cannot be opened is EPERM, and ENOSYS is left for a live target and a
@@ -8375,30 +8509,7 @@ long __crt_sys_kill(long pid, int sig) {
   DWORD error;
 
   if (pid < -1) {
-    DWORD group = (DWORD)(0UL - (unsigned long)pid);
-    int i;
-    long result = -ESRCH;
-    crt_spin_lock(&owned_spawn_lock);
-    for (i = 0; i < CRT_FD_TABLE_SIZE; ++i) {
-      if (owned_spawn_jobs[i] == 0 || owned_spawn_pids[i] != group) continue;
-      if (owned_spawn_job_empty(owned_spawn_jobs[i])) {
-        CloseHandle(owned_spawn_jobs[i]);
-        CloseHandle(owned_spawn_leaders[i]);
-        owned_spawn_leaders[i] = 0;
-        owned_spawn_jobs[i] = 0;
-        owned_spawn_pids[i] = 0;
-      } else if (sig == 0) {
-        result = 0;
-      } else if (sig == 9 /* SIGKILL */) {
-        result = TerminateJobObject(owned_spawn_jobs[i], CRT_EXIT_SIGNAL_TAG | (unsigned int)sig)
-            ? 0 : -map_windows_error(GetLastError());
-      } else {
-        result = -ENOSYS; /* a live group, a signal Windows cannot deliver */
-      }
-      break;
-    }
-    crt_spin_unlock(&owned_spawn_lock);
-    return result;
+    return kill_owned_group((DWORD)(0UL - (unsigned long)pid), sig);
   }
   if (sig == 0 && pid == (long)GetCurrentProcessId()) {
     return 0;

@@ -111,11 +111,10 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   - [ ] Create the `execve()` successor inside its job (a `SIGKILL` between creation and assignment leaves it).
   - [ ] `execvp()` gave up with `PATH` taken from Git Bash although `posix_spawnp()` found the program
     (seen once in a test, not analyzed).
-- [ ] **SIG-04** (remaining scope) Decide general process-group and post-fork
-  membership separately from the existing owned spawn-group contract, which is
-  replayed on [Windows/arm64](docs/acceptance/sdk_split_acceptance.md#windowsarm64-owned-spawn-cancellation-replay-2026-12-03).
-  Keep the narrow `SIGKILL` scope and use documented OS APIs. First show the group path of a `fork()`/`execve()`
-  child: `setpgid(0, 0)` creates no owned job.
+- [x] **SIG-04** Groups of `fork()` children
+  ([design](docs/design/windows_process_signals.md#process-groups-sig-04),
+  [evidence](HISTORY.md#process-groups-of-fork-children-on-windows-sig-04)); Windows/arm64 not yet run.
+  - [ ] `SIGTERM` reaches only the group leader; reaching descendants needs another mechanism.
 - [ ] **SIG-05** After SIG-03 including `execve()` forwarding and the SIG-04 owned-group checks pass, qualify
   packaged `timeout`: deadline/status 124, preserve-status exit 7, and
   TERM-to-KILL escalation; retain positive-pid/group and SIGCHLD

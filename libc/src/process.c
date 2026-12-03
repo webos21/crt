@@ -118,6 +118,13 @@ long __crt_sys_setpgid(long pid, long pgid) {
   if (pgid == 0) {
     pgid = pid != 0 ? pid : self;
   }
+  if (pgid == self) {
+    long joined = __crt_windows_join_own_group();
+
+    if (joined != 0) {
+      return joined;
+    }
+  }
   windows_process_group = pgid;
   return 0;
 }
@@ -141,6 +148,7 @@ long __crt_sys_setsid(void) {
    * (-Werror,-Wunused-but-set-global), a new diagnostic class this
    * project's own genuinely dead state had been quietly triggering
    * unnoticed until then. */
+  (void)__crt_windows_join_own_group();
   windows_process_group = self;
   return self;
 }

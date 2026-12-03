@@ -263,8 +263,8 @@ static int check_process_group(const char* self) {
   CHECK(kill(-leader, 0) == 0, "the probe of a live process group");
 #if defined(CRT_TARGET_OS_WINDOWS) || defined(_WIN32)
   errno = 0;
-  CHECK(kill(-leader, SIGTERM) == -1 && errno == ENOSYS,
-        "Windows cannot deliver SIGTERM to a live group");
+  CHECK(kill(-leader, SIGHUP) == -1 && errno == ENOSYS,
+        "Windows cannot deliver SIGHUP to a live group");
 #endif
   errno = 0;
   CHECK(kill(-leader, SIGKILL) == 0, "SIGKILL for the process group");
