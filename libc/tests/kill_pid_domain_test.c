@@ -9,7 +9,10 @@
  *
  * Windows only: a catchable signal for another process is ENOSYS (Windows has no way to deliver
  * it) but only while the target exists, and a child that has exited and is not yet reaped no
- * longer answers the probe (a Linux zombie still does; macOS was not checked). */
+ * longer answers the probe (a Linux zombie still does; macOS was not checked), whatever its exit
+ * code: 259 is Windows' STILL_ACTIVE and must not read as "alive".
+ *
+ * waitpid() also reports how an execve() successor ended: by a signal, or with its exit status. */
 
 #include <errno.h>
 #include <poll.h>
@@ -200,6 +203,49 @@ static int check_exited_but_unreaped_child(const char* self) {
   return 0;
 }
 
+#if defined(CRT_TARGET_OS_WINDOWS) || defined(_WIN32)
+static int check_exit_code_259(const char* self) {
+  int out[2];
+  pid_t pid;
+  int status = 0;
+  int tries;
+
+  CHECK(pipe(out) == 0, "pipe");
+  pid = spawn_child(self, "exit259", out[1], 0);
+  close(out[1]);
+  CHECK(pid > 0, "spawn a child that exits with 259");
+  CHECK(wait_for_data_or_eof(out[0], 0) == 0, "the child ended");
+  close(out[0]);
+  for (tries = 0; tries < 500 && !probe_is(pid, ESRCH); ++tries) {
+    sleep_ms(10);
+  }
+  CHECK(probe_is(pid, ESRCH), "the probe of a child that exited with 259 is ESRCH");
+  errno = 0;
+  CHECK(kill(pid, SIGTERM) == -1 && errno == ESRCH,
+        "a catchable signal for a child that exited with 259 is ESRCH");
+  CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == (259 & 0xff),
+        "waitpid() reports the low bits of 259");
+  return 0;
+}
+#endif
+
+/* `mode` execve()s this program again; what waitpid() says about `pid` is the successor's end. */
+static int check_execve_status(const char* self) {
+  pid_t pid;
+  int status = 0;
+
+  pid = spawn_child(self, "exec-raise", -1, 0);
+  CHECK(pid > 0, "spawn a child that execs a program which raises SIGTERM");
+  CHECK(waitpid(pid, &status, 0) == pid, "waitpid() reaps it");
+  CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM,
+        "the execve() successor's death by SIGTERM is reported as such");
+  pid = spawn_child(self, "exec-exit7", -1, 0);
+  CHECK(pid > 0, "spawn a child that execs a program which exits 7");
+  CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 7,
+        "the execve() successor's exit status is reported");
+  return 0;
+}
+
 static int check_process_group(const char* self) {
   int out[2];
   pid_t leader;
@@ -243,6 +289,25 @@ int main(int argc, char** argv) {
     if (strcmp(argv[1], "exit0") == 0) {
       return 0;
     }
+    if (strcmp(argv[1], "exit259") == 0) {
+      return 259;
+    }
+    if (strcmp(argv[1], "exit7") == 0) {
+      return 7;
+    }
+    if (strcmp(argv[1], "raise-term") == 0) {
+      raise(SIGTERM);
+      return 5;
+    }
+    if (strcmp(argv[1], "exec-raise") == 0 || strcmp(argv[1], "exec-exit7") == 0) {
+      char* args[3];
+
+      args[0] = argv[0];
+      args[1] = strcmp(argv[1], "exec-raise") == 0 ? "raise-term" : "exit7";
+      args[2] = 0;
+      execv(argv[0], args);
+      return 11;
+    }
     if (strcmp(argv[1], "group-leader") == 0) {
       /* Same group as this leader; stdout (the test's pipe) is inherited. */
       pid_t leaf = spawn_child(argv[0], "sleep", -1, 0);
@@ -256,9 +321,15 @@ int main(int argc, char** argv) {
     return 98;
   }
   if (check_signal_numbers_and_unknown_pid() != 0 || check_live_and_dead_child(argv[0]) != 0 ||
-      check_exited_but_unreaped_child(argv[0]) != 0 || check_process_group(argv[0]) != 0) {
+      check_exited_but_unreaped_child(argv[0]) != 0 || check_execve_status(argv[0]) != 0 ||
+      check_process_group(argv[0]) != 0) {
     return 1;
   }
+#if defined(CRT_TARGET_OS_WINDOWS) || defined(_WIN32)
+  if (check_exit_code_259(argv[0]) != 0) {
+    return 1;
+  }
+#endif
   printf("kill_pid_domain_test: ok\n");
   return 0;
 }
