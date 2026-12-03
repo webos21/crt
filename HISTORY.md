@@ -13,6 +13,16 @@ substantive update.
 
 ## 2026-12-03
 
+### Replay `crt-cli` cancellation with signal delivery (unofficial)
+
+The [earlier replay](#unofficial-crt-cli-cancellation-replay-windows-11x64) was repeated after SIG-03 to SIG-05,
+with `crt-cli` `1c6b90b` and the same overlaid, unverified SDK, on Windows 11/x64. The timeout and completion
+cases again left nothing behind. New cases send `SIGTERM` to a driver inside `execute()`: a command with the
+default action and nested shells ended in about 2 seconds, a shell that traps `SIGTERM` ran its handler, and a
+tree ignoring it was killed after the grace period; the driver exited 143 and no process remained in any.
+With the old SDK's shells every cancellation took the grace period. `SIGINT` cannot be sent to another process
+on Windows and was not exercised. This is not an acceptance of any CLI or SDK.
+
 ### Enable Toybox `timeout` (SIG-05)
 
 Registering the applet and running it against Linux behavior found three defects, fixed before enabling:
