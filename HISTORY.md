@@ -13,6 +13,20 @@ substantive update.
 
 ## 2026-12-03
 
+### Windows signal requests across `execve()` (SIG-03)
+
+The `execve()` caller now hands its own channel to the successor and, until the successor claims it, receives
+for it with what an `execve()` leaves: blocked stays pending, ignored is dropped, anything else ends successor
+and waiter ([design](docs/design/windows_process_signals.md#execve-forwarding)). The successor is in a
+kill-on-close job, so `SIGKILL` of the old PID ends it.
+
+A first version left orphans: a default `SIGTERM` applied while `execve()` was creating the successor ended the
+caller before the successor was tied to it. Nothing is delivered during that interval now.
+`kill_child_sigterm_test` signals spawned and `fork()`ed processes before and after `execve()` (one and two
+steps), with the signal ignored, blocked and pending, with a failing `execve()` and with a native successor,
+and checks that no successor survives. With the other signal and process tests it passed 6 repetitions, and
+the core CTest set 184 tests with 0 failures, on Windows 11/x64. Not yet run on arm64.
+
 ### Windows waits interrupted by a handler (SIG-03)
 
 On Windows `poll()` ended only for a caught `SIGCHLD`, blocking `waitpid()` never ended for a signal, and an

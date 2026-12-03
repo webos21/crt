@@ -150,12 +150,11 @@ long __crt_sys_execve(const char* path, char* const argv[], char* const envp[]) 
   int status = 0;
   long result;
 
+  __crt_windows_channel_execing(CRT_CHANNEL_EXEC_STARTING);
   result = __crt_sys_posix_spawn(path, argv, envp != 0 ? envp : environ, &pid, 0, 0, 0);
-  if (result > 0) {
-    return -result;
-  }
-  if (result < 0) {
-    return result;
+  if (result != 0) {
+    __crt_windows_channel_execing(CRT_CHANNEL_EXEC_NONE); /* still this image, still the receiver */
+    return result > 0 ? -result : result;
   }
   result = __crt_sys_waitpid(pid, &status, 0);
   if (result < 0) {

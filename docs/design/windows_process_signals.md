@@ -1,8 +1,8 @@
 # Windows Process-Directed Signals (SIG-03)
 
 Status: **accepted** (2026-12-03). The four prerequisites and delivery to default, ignored and
-caught dispositions are implemented; and the wait table are implemented;
-`execve()` forwarding is not. Linux and macOS use the kernel and are the behavior reference.
+caught dispositions are implemented; the wait table and `execve()` forwarding
+are implemented. Process groups (SIG-04) are not. Linux and macOS use the kernel and are the behavior reference.
 This builds on [signal delivery](signal_delivery.md#kill-and-the-pid-domain-2026-12-02) and its
 thread-directed Windows backend. Interactive [job control](job_control.md) and console Ctrl-C are not part of it.
 
@@ -146,6 +146,7 @@ as for any program start (caught become default).
 | Moment | Behavior |
 | --- | --- |
 | a request sent while the successor starts | accepted as usual; the word always has a receiver |
+| the caller is creating the successor | it delivers nothing until the successor is tied to it, so it cannot end and leave one behind |
 | creating the successor fails | the caller never stopped being the receiver; `execve()` returns its error |
 | successor created, not yet claimed | the caller, now the waiter, stays the receiver for the successor |
 | successor claims | it replaces the receiver PID; from then on only it removes bits |
@@ -161,6 +162,8 @@ would also have found the default disposition.
 - The successor is created in the same kind of [kill-on-close job](windows_fork_emulation.md#the-waiter-and-the-program-end-together-2026-12-03)
   as a relaunched program, so `SIGKILL` of the old PID ends it, and not the processes it starts.
 - Its exit cause reaches the original parent unchanged (prerequisite 2).
+- The successor is put in that job right after `CreateProcess` returns, not at creation: a `SIGKILL` of the
+  caller from outside, landing between the two, still leaves a suspended successor behind.
 - A successor that is itself a relaunch pair passes the channel on; only the process running user code claims.
 
 Toybox `timeout` runs its command through `fork()` and `execve()` and stays disabled until this and SIG-04 pass.

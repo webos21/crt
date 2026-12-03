@@ -45,6 +45,13 @@ void __crt_windows_channel_claim(void);
 /* Delivers what is deliverable now; for a call that unblocked something. */
 void __crt_windows_channel_deliver(void);
 
+/* execve() with this process's channel. STARTING (before the successor is created): nothing is
+ * delivered, so the process cannot end between creating the successor and tying it. WAITING (the
+ * successor is tied, not yet resumed): until it claims, this waiter receives for it, applying what
+ * an execve() leaves of the dispositions and the calling thread's mask. NONE: the successor could
+ * not be started after all. */
+enum { CRT_CHANNEL_EXEC_NONE, CRT_CHANNEL_EXEC_STARTING, CRT_CHANNEL_EXEC_WAITING };
+void __crt_windows_channel_execing(int execing);
 /* For the signal backend. */
 void __crt_windows_channel_return(unsigned long bits);
 void __crt_windows_channel_kick(void);

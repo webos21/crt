@@ -106,7 +106,11 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   - [x] `EINTR`/resume behavior of each wait per the design table
     ([evidence](HISTORY.md#windows-waits-interrupted-by-a-handler-sig-03)).
   - [ ] `nanosleep()` does not fill `rem` after `EINTR` on Windows.
-  - [ ] `execve()` forwarding; required before `timeout`'s command can be signalled.
+  - [x] `execve()` forwarding
+    ([evidence](HISTORY.md#windows-signal-requests-across-execve-sig-03)).
+  - [ ] Create the `execve()` successor inside its job (a `SIGKILL` between creation and assignment leaves it).
+  - [ ] `execvp()` gave up with `PATH` taken from Git Bash although `posix_spawnp()` found the program
+    (seen once in a test, not analyzed).
 - [ ] **SIG-04** (remaining scope) Decide general process-group and post-fork
   membership separately from the existing owned spawn-group contract, which is
   replayed on [Windows/arm64](docs/acceptance/sdk_split_acceptance.md#windowsarm64-owned-spawn-cancellation-replay-2026-12-03).

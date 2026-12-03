@@ -156,6 +156,79 @@ static int handler_child(const char* mode) {
   return runs == 1 && SENT_BY(getppid_of_test) ? 0 : 35;
 }
 
+static const char* self_path;
+
+/* Replaces this image with the test program in `mode`. */
+static int exec_into(const char* mode) {
+  char parent[16];
+  char* args[] = {(char*)self_path, (char*)mode, parent, 0};
+
+  snprintf(parent, sizeof parent, "%d", (int)getppid_of_test);
+  execv(self_path, args);
+  return 40;
+}
+
+/* What a request meets across execve(). */
+static int exec_child(const char* mode) {
+  sigset_t term;
+  char byte;
+
+  sigemptyset(&term);
+  sigaddset(&term, SIGTERM);
+  if (strcmp(mode, "exec-plain") == 0) {
+    /* The handler of the old image does not survive. */
+    return catch_term() != 0 ? 41 : exec_into("sleep");
+  }
+  if (strcmp(mode, "exec-twice") == 0) {
+    return exec_into("exec-plain");
+  }
+  if (strcmp(mode, "exec-direct") == 0) {
+    return exec_into("sleep");
+  }
+  if (strcmp(mode, "exec-direct-twice") == 0) {
+    return exec_into("exec-direct");
+  }
+  if (strcmp(mode, "exec-ignored") == 0) {
+    signal(SIGTERM, SIG_IGN);
+    return exec_into("sleep");
+  }
+  if (strcmp(mode, "exec-pending") == 0) {
+    /* Accepted while blocked, before execve(): the successor gets it. */
+    sigprocmask(SIG_BLOCK, &term, 0);
+    say('r');
+    return read(0, &byte, 1) != 1 ? 42 : exec_into("exec-unblock");
+  }
+  if (strcmp(mode, "exec-unblock") == 0) {
+    if (catch_term() != 0 || runs != 0) {
+      return 43;
+    }
+    sigprocmask(SIG_UNBLOCK, &term, 0);
+    return runs == 1 && SENT_BY(getppid_of_test) ? 0 : 44;
+  }
+  if (strcmp(mode, "exec-fails") == 0) {
+    /* This image stays the receiver, handler and all. */
+    if (catch_term() != 0 || execv("/no/such/program", (char* const[]){"x", 0}) != -1) {
+      return 45;
+    }
+    say('r');
+    until_run();
+    return runs == 1 ? 0 : 46;
+  }
+#if defined(_WIN32) || defined(CRT_TARGET_OS_WINDOWS)
+  if (strcmp(mode, "exec-native") == 0) {
+    char ping[512];
+    char* args[] = {"ping.exe", "-n", "30", "127.0.0.1", 0};
+    const char* root = getenv("SystemRoot");
+
+    snprintf(ping, sizeof ping, "%s/System32/ping.exe", root != 0 ? root : "C:/Windows");
+    say('r');
+    execv(ping, args);
+    return 47;
+  }
+#endif
+  return 98;
+}
+
 /* The programs the test signals. Each writes 'r' once it is set up. */
 static int child_main(const char* mode) {
   sigset_t term;
@@ -163,6 +236,9 @@ static int child_main(const char* mode) {
 
   sigemptyset(&term);
   sigaddset(&term, SIGTERM);
+  if (strncmp(mode, "exec-", 5) == 0) {
+    return exec_child(mode);
+  }
   if (strncmp(mode, "catch-", 6) == 0) {
     return handler_child(mode);
   }
@@ -254,6 +330,16 @@ static int next_byte(int fd) {
   return read(fd, &byte, 1) == 1 ? byte : 0;
 }
 
+/* Whether every process writing to `fd` has ended. */
+static int gone(int fd) {
+  int byte;
+
+  do {
+    byte = next_byte(fd);
+  } while (byte > 0);
+  return byte == 0;
+}
+
 /* The wait status, within `ms`, or -1. */
 static int status_within(pid_t pid, int ms) {
   long long end = now_ms() + ms;
@@ -308,6 +394,7 @@ int main(int argc, char** argv) {
   int status;
   int i;
 
+  self_path = argv[0];
   if (argc == 3) {
     getppid_of_test = (pid_t)atoi(argv[2]);
     return child_main(argv[1]);
@@ -400,6 +487,88 @@ int main(int argc, char** argv) {
   status = status_within(child.pid, 15000);
   CHECK(status >= 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0, "one delivery for them all");
   finish(&child);
+
+  {
+    static const char* const modes[] = {"exec-plain", "exec-twice"};
+
+    for (i = 0; i < 2; ++i) {
+      int round;
+
+      /* The successor announces itself; and a request made while it starts is not lost. */
+      CHECK(start(argv[0], modes[i], &child) == 0, "start");
+      CHECK(next_byte(child.out) == 'r', modes[i]);
+      CHECK(kill(child.pid, SIGTERM) == 0, "SIGTERM to the old pid");
+      CHECK(terminated(status_within(child.pid, 10000)), "ends the successor");
+      CHECK(next_byte(child.out) == 0, "which is gone");
+      finish(&child);
+      for (round = 0; round < 10; ++round) {
+      /* With no handler ever installed: one made before the execve() would rightly take it. */
+      CHECK(start(argv[0], i == 0 ? "exec-direct" : "exec-direct-twice", &child) == 0, "start");
+      CHECK(kill(child.pid, SIGTERM) == 0, "SIGTERM before it has execed");
+      CHECK(terminated(status_within(child.pid, 10000)), "is not lost");
+      CHECK(gone(child.out), "and nothing is left running");
+      finish(&child);
+      }
+    }
+  }
+
+  CHECK(start(argv[0], "exec-ignored", &child) == 0, "start");
+  CHECK(next_byte(child.out) == 'r', "ready");
+  CHECK(kill(child.pid, SIGTERM) == 0, "SIGTERM to a successor that ignores it");
+  CHECK(status_within(child.pid, 1500) == -1, "which keeps running");
+  CHECK(kill(child.pid, SIGKILL) == 0, "SIGKILL of the old pid");
+  CHECK(status_within(child.pid, 10000) >= 0, "reaped");
+  CHECK(next_byte(child.out) == 0, "ends the successor too");
+  finish(&child);
+
+  CHECK(start(argv[0], "exec-pending", &child) == 0, "start");
+  CHECK(next_byte(child.out) == 'r', "ready");
+  CHECK(kill(child.pid, SIGTERM) == 0, "SIGTERM while blocked");
+  CHECK(write(child.in, "g", 1) == 1, "let it execve()");
+  status = status_within(child.pid, 15000);
+  CHECK(status >= 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0, "the successor had it pending");
+  finish(&child);
+
+  CHECK(start(argv[0], "exec-fails", &child) == 0, "start");
+  CHECK(next_byte(child.out) == 'r', "ready");
+  CHECK(kill(child.pid, SIGTERM) == 0, "SIGTERM after a failed execve()");
+  status = status_within(child.pid, 15000);
+  CHECK(status >= 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0, "the handler still runs");
+  finish(&child);
+
+#if defined(_WIN32) || defined(CRT_TARGET_OS_WINDOWS)
+  CHECK(start(argv[0], "exec-native", &child) == 0, "start");
+  CHECK(next_byte(child.out) == 'r', "ready");
+  pause_ms(500);
+  CHECK(kill(child.pid, SIGTERM) == 0, "SIGTERM to the pid that execed a native program");
+  CHECK(terminated(status_within(child.pid, 10000)), "the waiter takes the default action");
+  finish(&child);
+#endif
+
+  /* fork() then execve(), as a shell or timeout starts a command. */
+  for (i = 0; i < 10; ++i) {
+    int out[2];
+    char byte;
+
+    CHECK(pipe(out) == 0, "pipe");
+    child.pid = fork();
+    if (child.pid == 0) {
+      char* args[] = {argv[0], "sleep", "0", 0};
+
+      dup2(out[1], 1);
+      execv(argv[0], args);
+      _exit(48);
+    }
+    close(out[1]);
+    CHECK(child.pid > 0, "fork");
+    if (i % 2 == 0) {
+      CHECK(read(out[0], &byte, 1) == 1, "the command is running");
+    }
+    CHECK(kill(child.pid, SIGTERM) == 0, "SIGTERM to the fork()ed pid");
+    CHECK(terminated(status_within(child.pid, 10000)), "ends the command");
+    CHECK(gone(out[0]), "and nothing is left");
+    close(out[0]);
+  }
 
   /* A fork() child that catches. */
   getppid_of_test = getpid();

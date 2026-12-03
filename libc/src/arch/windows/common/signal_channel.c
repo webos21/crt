@@ -77,11 +77,16 @@ static unsigned long own_parent;        /* who sends on it */
  * thread, and pthread_exit() of the last one has to end it. */
 enum { RECEIVER_NONE, RECEIVER_RUNNING, RECEIVER_STOPPING };
 static volatile long receiver_state;
+static volatile long exec_state;    /* CRT_CHANNEL_EXEC_* */
+static volatile long ending_lock;   /* between execve() changing state and a default action */
+static unsigned long exec_mask;     /* the mask that crossed the execve() */
 static struct crt_signal_channel forking;
 static uint64_t fork_inbox[CRT_SIGNAL_CHANNEL_VALUES];          /* written into a fork() child by its parent */
 
 int __crt_windows_signal_blocked_everywhere(int sig);
 int __crt_windows_signal_external(int sig, int on_receiver, unsigned long sender);
+unsigned long __crt_windows_signal_current_mask(void);
+void __crt_windows_signal_give_back(void);
 
 static void lock_senders(void) {
   while (__atomic_exchange_n(&senders_lock, 1, __ATOMIC_ACQUIRE) != 0) {
@@ -256,6 +261,30 @@ void __crt_windows_channel_kick(void) {
   }
 }
 
+static void lock_ending(void) {
+  while (__atomic_exchange_n(&ending_lock, 1, __ATOMIC_ACQUIRE) != 0) {
+    SwitchToThread();
+  }
+}
+
+static void unlock_ending(void) {
+  __atomic_store_n(&ending_lock, 0, __ATOMIC_RELEASE);
+}
+
+void __crt_windows_channel_execing(int execing) {
+  if (execing == CRT_CHANNEL_EXEC_STARTING) {
+    /* What a thread was chosen for and has not run crosses the execve() as pending. */
+    __crt_windows_signal_give_back();
+    exec_mask = __crt_windows_signal_current_mask();
+  }
+  lock_ending(); /* a default action already under way ends the process first */
+  __atomic_store_n(&exec_state, execing, __ATOMIC_SEQ_CST);
+  unlock_ending();
+  if (execing != CRT_CHANNEL_EXEC_STARTING && __atomic_load_n(&own_claimed, __ATOMIC_ACQUIRE) != 0) {
+    SetEvent(own.event);
+  }
+}
+
 static void deliver(int on_receiver) {
   struct channel_shared* shared;
   uint64_t self = (uint64_t)GetCurrentProcessId();
@@ -269,11 +298,34 @@ static void deliver(int on_receiver) {
     uint64_t bit = (uint64_t)1 << (unsigned int)(sig - 1);
     uint64_t word = __atomic_load_n(&shared->word, __ATOMIC_SEQ_CST);
     enum crt_signal_disposition disposition;
+    long state;
 
-    if ((word & bit) == 0 || __crt_windows_signal_blocked_everywhere(sig)) {
+    if ((word & bit) == 0) {
       continue;
     }
     disposition = __crt_signal_disposition(sig);
+    state = __atomic_load_n(&exec_state, __ATOMIC_SEQ_CST);
+    if (state == CRT_CHANNEL_EXEC_STARTING) {
+      continue;
+    }
+    if (state == CRT_CHANNEL_EXEC_WAITING) {
+      if ((exec_mask & (unsigned long)bit) != 0) {
+        continue;
+      }
+      if (disposition == CRT_SIGNAL_CAUGHT) {
+        disposition = CRT_SIGNAL_DEFAULT; /* the old image's handler never runs */
+      }
+    } else if (__crt_windows_signal_blocked_everywhere(sig)) {
+      continue;
+    }
+    if (disposition == CRT_SIGNAL_DEFAULT) {
+      /* Taken under the lock execve() takes: no successor is half made when the process ends. */
+      lock_ending();
+      if (__atomic_load_n(&exec_state, __ATOMIC_SEQ_CST) == CRT_CHANNEL_EXEC_STARTING) {
+        unlock_ending();
+        continue;
+      }
+    }
     for (;;) {
       if ((word & bit) == 0 || (word >> 32) != self) {
         break; /* another thread delivered it, or this process is no longer the receiver */
@@ -287,6 +339,9 @@ static void deliver(int on_receiver) {
         }
         break;
       }
+    }
+    if (disposition == CRT_SIGNAL_DEFAULT) {
+      unlock_ending(); /* another thread took it first */
     }
   }
 }
@@ -405,6 +460,8 @@ void __crt_windows_channel_after_fork_child(void) {
   memset(&own, 0, sizeof(own));
   own_claimed = 0;
   receiver_state = RECEIVER_NONE;
+  exec_state = CRT_CHANNEL_EXEC_NONE;
+  ending_lock = 0;
   memcpy(values, fork_inbox, sizeof(values));
   memset(fork_inbox, 0, sizeof(fork_inbox));
   __crt_windows_channel_inherit(values);

@@ -1406,6 +1406,14 @@ int __crt_signal_backend_sigsuspend(const sigset_t* mask) {
   return -1;
 }
 
+/* Returns to the channel the parent's requests the calling thread has not run. */
+void __crt_windows_signal_give_back(void) {
+  crt_signal_state* state = current_state();
+
+  __crt_windows_channel_return(__atomic_fetch_and(&state->pending, ~state->external, __ATOMIC_SEQ_CST) &
+                               state->external);
+}
+
 /* Whether every CRT thread blocks `sig`: a process-directed signal then stays pending. */
 int __crt_windows_signal_blocked_everywhere(int sig) {
 #if defined(CRT_SIGNAL_INJECT)

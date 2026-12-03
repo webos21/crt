@@ -391,6 +391,7 @@ __declspec(dllimport) BOOL CRT_WINAPI GetExitCodeProcess(HANDLE hProcess, DWORD*
 __declspec(dllimport) DWORD CRT_WINAPI ResumeThread(HANDLE hThread);
 __declspec(dllimport) BOOL CRT_WINAPI TerminateProcess(HANDLE hProcess, unsigned int uExitCode);
 __declspec(dllimport) HANDLE CRT_WINAPI CreateJobObjectA(void* attributes, const char* name);
+__declspec(dllimport) BOOL CRT_WINAPI SetInformationJobObject(HANDLE job, int info_class, void* info, DWORD length);
 __declspec(dllimport) BOOL CRT_WINAPI AssignProcessToJobObject(HANDLE job, HANDLE process);
 __declspec(dllimport) BOOL CRT_WINAPI TerminateJobObject(HANDLE job, unsigned int exit_code);
 __declspec(dllimport) BOOL CRT_WINAPI QueryInformationJobObject(
@@ -865,6 +866,24 @@ static void finish_owned_spawn_job(int slot, long error, DWORD pid) {
     owned_spawn_pids[slot] = pid;
   }
   crt_spin_unlock(&owned_spawn_lock);
+}
+
+/* The job that ends an execve() successor with its waiter, SIGKILL of the old pid included: this
+ * process keeps the only handle until it exits. Silent breakaway leaves the processes the successor
+ * starts out of it. A surrounding job that does not allow nesting leaves the successor untied. */
+static void tie_exec_successor(HANDLE process) {
+  unsigned long long limits[18]; /* JOBOBJECT_EXTENDED_LIMIT_INFORMATION */
+  HANDLE job = CreateJobObjectA(0, 0);
+
+  if (job == 0) {
+    return;
+  }
+  memset(limits, 0, sizeof(limits));
+  ((DWORD*)limits)[4] = 0x2000UL /* KILL_ON_JOB_CLOSE */ | 0x1000UL /* SILENT_BREAKAWAY_OK */;
+  if (!SetInformationJobObject(job, 9 /* JobObjectExtendedLimitInformation */, limits, (DWORD)sizeof(limits)) ||
+      !AssignProcessToJobObject(job, process)) {
+    CloseHandle(job);
+  }
 }
 
 long __crt_sys_geteuid(void);
@@ -8902,6 +8921,9 @@ long __crt_sys_posix_spawn(
       __crt_fd_snapshot_dispose(&fd_snapshot);
       RETURN(-ENOMEM);
     }
+    if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
+      creation_flags |= CRT_CREATE_SUSPENDED;
+    }
     memset(&process, 0, sizeof(process));
     memset(native_stdio_old_flags, 0, sizeof(native_stdio_old_flags));
     set_native_spawn_stdio_inherit(
@@ -8927,10 +8949,24 @@ long __crt_sys_posix_spawn(
       SetLastError(process_error);
       RETURN(fail_last_error());
     }
+    if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
+      tie_exec_successor(process.hProcess);
+    }
     if (owned_group_job != 0) {
       result = attach_owned_spawn_job(owned_group_slot, owned_group_job, process.hProcess);
       if (result == 0 && ResumeThread(process.hThread) == (DWORD)0xffffffffUL) result = fail_last_error();
       if (result != 0) {
+        TerminateProcess(process.hProcess, 127);
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        RETURN(result);
+      }
+    }
+    if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
+      __crt_windows_channel_execing(CRT_CHANNEL_EXEC_WAITING); /* never claimed: this process receives */
+      if (ResumeThread(process.hThread) == (DWORD)0xffffffffUL) {
+        result = fail_last_error();
+        __crt_windows_channel_execing(CRT_CHANNEL_EXEC_NONE);
         TerminateProcess(process.hProcess, 127);
         CloseHandle(process.hThread);
         CloseHandle(process.hProcess);
@@ -9110,6 +9146,9 @@ long __crt_sys_posix_spawn(
     RETURN(fail_last_error());
   }
   free(environment_block);
+  if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
+    tie_exec_successor(process.hProcess);
+  }
   result = owned_group_job != 0
       ? attach_owned_spawn_job(owned_group_slot, owned_group_job, process.hProcess) : 0;
   if (result != 0) {
@@ -9147,12 +9186,15 @@ long __crt_sys_posix_spawn(
     if (result == 0) {
       uint64_t channel_values[CRT_SIGNAL_CHANNEL_VALUES];
 
-      /* execve()'s successor (the private wait) gets none: handing the caller's own on is its
-       * own step. A child that cannot get one just cannot be signalled. */
-      if (pid == 0 || *pid != CRT_SPAWN_PRIVATE_WAIT_PID) {
+      /* execve()'s successor (the private wait) takes over this process's own channel, so the
+       * parent keeps signalling the same word. A child that cannot get one just cannot be
+       * signalled. */
+      if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
+        __crt_windows_channel_pass_on(process.hProcess, channel_values);
+      } else {
         (void)__crt_windows_channel_create(&channel);
+        __crt_windows_channel_give(&channel, process.hProcess, channel_values);
       }
-      __crt_windows_channel_give(&channel, process.hProcess, channel_values);
       if (bootstrap_write_exact(fd_snapshot_pipe_write, channel_values, (DWORD)sizeof(channel_values)) != 0) {
         result = -EIO;
       }
@@ -9170,9 +9212,13 @@ long __crt_sys_posix_spawn(
       RETURN(result);
     }
   }
+  if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
+    __crt_windows_channel_execing(CRT_CHANNEL_EXEC_WAITING);
+  }
   if ((creation_flags & CRT_CREATE_SUSPENDED) != 0) {
     if (ResumeThread(process.hThread) == (DWORD)0xffffffffUL) {
       result = fail_last_error();
+      __crt_windows_channel_execing(CRT_CHANNEL_EXEC_NONE);
       TerminateProcess(process.hProcess, 127);
       CloseHandle(process.hThread);
       CloseHandle(process.hProcess);
