@@ -16,6 +16,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <private/crt_signal_channel.h>
 #include <private/crt_atomic.h>
 #include <private/crt_fd_table.h>
 #include <private/crt_fork_memcopy.h>
@@ -2512,6 +2513,14 @@ int __crt_windows_fd_snapshot_relaunch_finish(unsigned long long child_process_h
       result = -EIO;
     }
   }
+  if (result == 0) {
+    uint64_t channel_values[2];
+
+    __crt_windows_channel_pass_on(child_process, channel_values);
+    if (bootstrap_write_exact(relaunch_fd_snapshot_pipe_write, channel_values, (DWORD)sizeof(channel_values)) != 0) {
+      result = -EIO;
+    }
+  }
   CloseHandle(relaunch_fd_snapshot_pipe_write);
   relaunch_fd_snapshot_pipe_write = 0;
   __crt_fd_snapshot_dispose(&relaunch_fd_snapshot);
@@ -2818,6 +2827,14 @@ static int bootstrap_read_fd_snapshot_from_pipe(char* buffer, DWORD size) {
     return EIO;
   }
   buffer[length] = 0;
+  {
+    /* The channel record; a parent without one just closes the pipe here. */
+    uint64_t channel_values[2];
+
+    if (bootstrap_read_exact(pipe_handle, channel_values, (DWORD)sizeof(channel_values)) == 0) {
+      __crt_windows_channel_inherit(channel_values);
+    }
+  }
   CloseHandle(pipe_handle);
   return 0;
 }
@@ -3247,6 +3264,7 @@ static HANDLE find_child_process(long pid, int* index) {
 
 static void forget_child_process_at(int index) {
   crt_debug_spawn_trace("forget_child_slot", (unsigned long long)index);
+  __crt_windows_channel_forget(child_pid_table[index]);
   child_process_table[index] = 0;
   child_pid_table[index] = 0;
   child_notified_table[index] = 0;
@@ -8124,6 +8142,7 @@ long __crt_sys_fork(void) {
   DWORD old_inherit_flags[CRT_FD_TABLE_SIZE];
   unsigned long child_pid = 0;
   void* child_process = 0;
+  struct crt_signal_channel channel;
   long result;
 
   crt_debug_handle_count("fork_entry_handles");
@@ -8131,6 +8150,10 @@ long __crt_sys_fork(void) {
   init_fd_table();
   crt_spin_lock(&fd_slots_lock);
   fd_set_inherit_for_fork(inherit_touched, old_inherit_flags);
+  if (__crt_windows_channel_create(&channel) != 0) {
+    memset(&channel, 0, sizeof(channel)); /* that child cannot be signalled */
+  }
+  __crt_windows_channel_fork_set(&channel);
   result = __crt_windows_memcopy_fork(&child_pid, &child_process);
   if (result == 0) {
     __atomic_add_fetch(&windows_fork_epoch, 1, __ATOMIC_RELAXED);
@@ -8145,10 +8168,20 @@ long __crt_sys_fork(void) {
   crt_spin_unlock(&fd_slots_lock);
 
   if (result <= 0) {
-    return result;
+    if (result < 0) {
+      __crt_windows_channel_discard(&channel);
+    }
+    return result; /* the child: crt_runtime_after_fork_child() takes its own channel */
   }
+  __crt_windows_channel_fork_set(0);
   crt_debug_spawn_trace("remember_from_memcopy_fork", 1);
-  return remember_child_process((DWORD)child_pid, (HANDLE)child_process);
+  result = remember_child_process((DWORD)child_pid, (HANDLE)child_process);
+  if (result > 0) {
+    __crt_windows_channel_remember(child_pid, &channel);
+  } else {
+    __crt_windows_channel_discard(&channel);
+  }
+  return result;
 }
 #else
 /* Reached only on a Windows architecture other than aarch64/x86_64 (both
@@ -8346,6 +8379,7 @@ long __crt_sys_kill(long pid, int sig) {
     return error == 5 /* ERROR_ACCESS_DENIED */ ? -EPERM : -ESRCH;
   }
   if (sig != 9 /* SIGKILL */) {
+    long sent;
     /* The handle's signaled state says whether the process ended; its exit code cannot (a process
      * may exit with 259, STILL_ACTIVE). A process that refuses SYNCHRONIZE only has the code. */
     DWORD state = WaitForSingleObject(process, 0);
@@ -8354,6 +8388,12 @@ long __crt_sys_kill(long pid, int sig) {
                  (state == CRT_WAIT_FAILED && GetExitCodeProcess(process, &code) &&
                   code != 259 /* STILL_ACTIVE */);
 
+    /* SIGTERM travels over the channel of a child this process started; its handle is what tells
+     * an unclaimed child that exited from one still starting. */
+    sent = -ENOSYS;
+    if (!exited && sig == 15 /* SIGTERM */ && state != CRT_WAIT_FAILED) {
+      sent = __crt_windows_channel_send((unsigned long)pid, sig, process);
+    }
     CloseHandle(process);
     /* A process that has exited but whose object is still referenced is gone for this purpose
      * (a POSIX zombie would answer 0; nothing here depends on that difference). */
@@ -8361,7 +8401,7 @@ long __crt_sys_kill(long pid, int sig) {
       return -ESRCH;
     }
     /* Live: the probe succeeds, any other signal but SIGKILL is one Windows cannot deliver. */
-    return sig == 0 ? 0 : -ENOSYS;
+    return sig == 0 ? 0 : sent;
   }
   if (!TerminateProcess(process, (unsigned int)(CRT_EXIT_SIGNAL_TAG | (unsigned int)sig))) {
     long result = fail_last_error();
@@ -8726,6 +8766,7 @@ long __crt_sys_posix_spawn(
   DWORD process_error;
   long result;
   long remembered;
+  struct crt_signal_channel channel;
   int owned_group_slot = -1;
   HANDLE owned_group_job = 0;
 
@@ -8814,6 +8855,7 @@ long __crt_sys_posix_spawn(
   if (result != 0) {
     RETURN(result);
   }
+  memset(&channel, 0, sizeof(channel));
   if (native_windows_spawn) {
     extras[extra_count].name = "CRT_SPAWN_NATIVE_WINDOWS";
     extras[extra_count].value = 0;
@@ -9082,12 +9124,26 @@ long __crt_sys_posix_spawn(
         result = -EIO;
       }
     }
+    if (result == 0) {
+      uint64_t channel_values[2];
+
+      /* execve()'s successor (the private wait) gets none: handing the caller's own on is its
+       * own step. A child that cannot get one just cannot be signalled. */
+      if (pid == 0 || *pid != CRT_SPAWN_PRIVATE_WAIT_PID) {
+        (void)__crt_windows_channel_create(&channel);
+      }
+      __crt_windows_channel_give(&channel, process.hProcess, channel_values);
+      if (bootstrap_write_exact(fd_snapshot_pipe_write, channel_values, (DWORD)sizeof(channel_values)) != 0) {
+        result = -EIO;
+      }
+    }
     CloseHandle(fd_snapshot_pipe_write);
     fd_snapshot_pipe_write = 0;
     if (result != 0) {
       TerminateProcess(process.hProcess, 127);
       CloseHandle(process.hThread);
       CloseHandle(process.hProcess);
+      __crt_windows_channel_discard(&channel);
       if (fd_snapshot_ready) {
         __crt_fd_snapshot_dispose(&fd_snapshot);
       }
@@ -9100,6 +9156,7 @@ long __crt_sys_posix_spawn(
       TerminateProcess(process.hProcess, 127);
       CloseHandle(process.hThread);
       CloseHandle(process.hProcess);
+      __crt_windows_channel_discard(&channel);
       if (fd_snapshot_ready) {
         __crt_fd_snapshot_dispose(&fd_snapshot);
       }
@@ -9121,8 +9178,10 @@ long __crt_sys_posix_spawn(
   remembered = remember_child_process(process.dwProcessId, process.hProcess);
   if (remembered < 0) {
     CloseHandle(process.hProcess);
+    __crt_windows_channel_discard(&channel);
     RETURN(remembered);
   }
+  __crt_windows_channel_remember(process.dwProcessId, &channel);
   if (pid != 0) {
     *pid = remembered;
   }

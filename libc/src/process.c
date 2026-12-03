@@ -13,6 +13,9 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#if defined(CRT_TARGET_OS_WINDOWS)
+#include <private/crt_signal_channel.h>
+#endif
 #include <private/crt_signal_backend.h>
 #include <private/crt_fd_table.h>
 #include <private/crt_seqpacket.h>
@@ -513,6 +516,9 @@ static void crt_runtime_after_fork_child(crt_thread_context* current_context) {
   __crt_pthread_after_fork_child();
   __crt_malloc_after_fork_child();
   __crt_fd_after_fork_child();
+#if defined(CRT_TARGET_OS_WINDOWS)
+  __crt_windows_channel_after_fork_child(); /* last: it starts a thread */
+#endif
   __crt_stdio_after_fork_child();
 }
 

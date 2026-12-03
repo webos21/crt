@@ -7,7 +7,7 @@
  * child and waitpid() reports it as killed; a process group created by posix_spawn() is ended as a
  * whole, descendants included.
  *
- * Windows only: a catchable signal for another process is ENOSYS (Windows has no way to deliver
+ * Windows only: a catchable signal Windows cannot deliver is ENOSYS (it has no way to deliver
  * it) but only while the target exists, and a child that has exited and is not yet reaped no
  * longer answers the probe (a Linux zombie still does; macOS was not checked), whatever its exit
  * code: 259 is Windows' STILL_ACTIVE and must not read as "alive".
@@ -157,8 +157,9 @@ static int check_live_and_dead_child(const char* self) {
   CHECK(kill(pid, 1000) == -1 && errno == EINVAL, "an invalid signal for a live child is EINVAL");
 #if defined(CRT_TARGET_OS_WINDOWS) || defined(_WIN32)
   errno = 0;
-  CHECK(kill(pid, SIGTERM) == -1 && errno == ENOSYS, "Windows cannot deliver SIGTERM to a live child");
-  CHECK(probe_is(pid, 0), "the child is still alive after the refused SIGTERM");
+  /* SIGTERM to an own child is delivered (kill_child_sigterm_test.c); another signal is not. */
+  CHECK(kill(pid, SIGHUP) == -1 && errno == ENOSYS, "Windows cannot deliver SIGHUP to a live child");
+  CHECK(probe_is(pid, 0), "the child is still alive after the refused signal");
 #endif
   CHECK(kill(pid, SIGKILL) == 0, "SIGKILL for a live child");
   CHECK(waitpid(pid, &status, 0) == pid, "waitpid() reaps the killed child");

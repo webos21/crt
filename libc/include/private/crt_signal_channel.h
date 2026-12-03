@@ -1,0 +1,57 @@
+#ifndef CRT_PRIVATE_CRT_SIGNAL_CHANNEL_H
+#define CRT_PRIVATE_CRT_SIGNAL_CHANNEL_H
+
+/* Windows only: how a CRT parent asks its own CRT child to take a signal.
+ * docs/design/windows_process_signals.md is the contract; the code is
+ * libc/src/arch/windows/common/signal_channel.c. */
+
+#include <stdint.h>
+
+/* One end's handles to a channel: a shared section and the event that hurries its receiver. */
+struct crt_signal_channel {
+  void* section;
+  void* event;
+  void* view;
+};
+
+/* ---- the sender (the parent) ---- */
+
+/* A new channel for a child about to be started; neither handle is inheritable. 0 or -1. */
+int __crt_windows_channel_create(struct crt_signal_channel* channel);
+/* Duplicates the channel into the (suspended) child and stores the child's handle values in
+ * values[0..1]; zeros for no channel or a failure. */
+void __crt_windows_channel_give(const struct crt_signal_channel* channel, void* process, uint64_t values[2]);
+/* Closes this end. */
+void __crt_windows_channel_discard(struct crt_signal_channel* channel);
+/* Takes over `channel` as the one for the child `pid`, started now. */
+void __crt_windows_channel_remember(unsigned long pid, struct crt_signal_channel* channel);
+/* The child was reaped. */
+void __crt_windows_channel_forget(unsigned long pid);
+/* kill(pid, sig): 0 once the channel has accepted the request, -ESRCH if the child exited first,
+ * -ENOSYS without a channel (or with one nobody claimed). `process` is a handle that can be waited on. */
+long __crt_windows_channel_send(unsigned long pid, int sig, void* process);
+
+/* ---- the receiver (the child) ---- */
+
+/* The handles a parent gave this process; not claimed yet. */
+void __crt_windows_channel_inherit(const uint64_t values[2]);
+/* This process's handles, for a relaunch waiter to hand on. */
+void __crt_windows_channel_pass_on(void* process, uint64_t values[2]);
+/* Called by the process that runs user code, before it does: claim and start receiving. */
+void __crt_windows_channel_claim(void);
+/* Delivers what is deliverable now; for a call that unblocked something. */
+void __crt_windows_channel_deliver(void);
+
+/* The signal backend's notice of CRT threads coming and going. */
+void __crt_windows_channel_thread_started(void);
+void __crt_windows_channel_last_thread_ended(void);
+
+/* ---- fork() ---- */
+
+/* The channel __crt_windows_memcopy_fork()'s child will receive on; the hook it calls with the
+ * suspended child, after copying memory into it. */
+void __crt_windows_channel_fork_set(const struct crt_signal_channel* channel);
+void __crt_windows_channel_fork_hook(void* process);
+void __crt_windows_channel_after_fork_child(void);
+
+#endif

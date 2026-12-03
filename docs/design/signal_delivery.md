@@ -102,6 +102,9 @@ signal-number, missing-pid, live-child, `SIGKILL` and process-group rows; the re
 | `pid` 0 or -1 | own group, every process | same | `ENOSYS` |
 | `pid < -1` (group) | any process group | same | only a group made by `posix_spawn()` with `POSIX_SPAWN_SETPGROUP`: a live one answers 0 to the probe, `SIGKILL` ends its Job Object including descendants that outlive the leader, another signal is `ENOSYS`; an empty, forgotten or foreign group is `ESRCH` for every signal |
 
+Since [SIG-03](windows_process_signals.md), `kill(child, SIGTERM)` to this process's own unreaped CRT child is
+accepted instead of `ENOSYS`; the rows above still describe every other target and catchable signal.
+
 `waitpid()` takes a pid > 0 or -1 for the CRT's own children on Windows. 0 and a negative group id
 are `ECHILD`: waiting for a process group needs the general group membership that
 [job control](job_control.md) defers.

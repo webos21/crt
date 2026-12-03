@@ -810,6 +810,12 @@ set_tests_properties(kill_pid_domain_test_runs PROPERTIES
   TIMEOUT 60
 )
 
+add_crt_test(kill_child_sigterm_test kill_child_sigterm_test.c)
+set_tests_properties(kill_child_sigterm_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "kill_child_sigterm_test: ok"
+  TIMEOUT 90
+)
+
 add_crt_test(spawn_sigign_test spawn_sigign_test.c)
 set_tests_properties(spawn_sigign_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "spawn_sigign_test: ok"

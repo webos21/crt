@@ -1,3 +1,4 @@
+#include <private/crt_signal_channel.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -155,6 +156,8 @@ void mainCRTStartup(void) {
     __crt_windows_ensure_fork_capable_relaunch(command_line);
   }
 #endif
+  /* Past the relaunch: this process runs user code, so it receives its parent's signals. */
+  __crt_windows_channel_claim();
   if (command_line != 0) {
     size_t length = strlen(command_line);
 

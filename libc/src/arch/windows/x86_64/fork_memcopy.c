@@ -33,6 +33,7 @@
  * offsets as aarch64 uses) and the PE section-table/heap/stack/TLS copy
  * logic below are architecture-independent and unchanged from the aarch64
  * version. */
+#include <private/crt_signal_channel.h>
 #include <errno.h>
 #include <setjmp.h>
 #include <stddef.h>
@@ -745,6 +746,7 @@ long __crt_windows_memcopy_fork(unsigned long* out_child_pid, void** out_child_p
     return -EAGAIN;
   }
 
+  __crt_windows_channel_fork_hook(pi.hProcess);
   ResumeThread(pi.hThread);
   CloseHandle(pi.hThread);
 

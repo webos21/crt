@@ -267,7 +267,8 @@ elseif(CRT_TARGET_OS STREQUAL "windows")
   else()
     message(FATAL_ERROR "Unsupported Windows architecture: ${CRT_EFFECTIVE_ARCH}")
   endif()
-  set(CRT_SIGNAL_BACKEND_FILE src/arch/windows/common/signal_backend.c)
+  set(CRT_SIGNAL_BACKEND_FILE src/arch/windows/common/signal_backend.c
+                              src/arch/windows/common/signal_channel.c)
   # __crt_run_init_array()/__crt_run_fini_array() Windows/PE equivalent --
   # see libc/src/arch/windows/common/init_fini_array.c's own comment for
   # why this needs two extra, position-sensitive sentinel objects

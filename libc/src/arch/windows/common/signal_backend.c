@@ -8,6 +8,7 @@
 
 #include <private/crt_signal.h>
 #include <private/crt_signal_backend.h>
+#include <private/crt_signal_channel.h>
 #include <private/crt_signal_wait.h>
 #include <private/crt_tls.h>
 
@@ -307,7 +308,7 @@ static restore_context_fn restore_context_function(void) {
 #if defined(CRT_SIGNAL_INJECT)
 static int in_operating_system_code(unsigned long long address);
 static void registry_add(crt_signal_state* state);
-static void registry_remove(crt_signal_state* state);
+static int registry_remove(crt_signal_state* state);
 static void registry_reset(void);
 #endif
 
@@ -330,6 +331,7 @@ void __crt_windows_signal_attach_current(void) {
   __atomic_store_n(&state->alive, 1, __ATOMIC_RELEASE);
 #if defined(CRT_SIGNAL_INJECT)
   registry_add(state);
+  __crt_windows_channel_thread_started();
   /* Everything the sender needs while a target is stopped is resolved now: GetModuleHandleA() and
    * GetProcAddress() take the loader lock, which the stopped thread may be holding. */
   restore_context_function();
@@ -347,7 +349,9 @@ void __crt_windows_signal_detach_current(void) {
   crt_signal_state* state = current_state();
 
 #if defined(CRT_SIGNAL_INJECT)
-  registry_remove(state);
+  if (registry_remove(state)) {
+    __crt_windows_channel_last_thread_ended();
+  }
 #endif
   __atomic_store_n(&state->alive, 0, __ATOMIC_RELEASE);
   /* The handle of the thread and its sigsuspend() event were duplicated/created per thread by attach: a
@@ -914,17 +918,21 @@ static void registry_add(crt_signal_state* state) {
 }
 
 /* Waits for a pump pass that is looking at the state to finish: the caller frees the state next. */
-static void registry_remove(crt_signal_state* state) {
+/* Returns whether no CRT thread is left. */
+static int registry_remove(crt_signal_state* state) {
+  int others = 0;
   int i;
 
   registry_acquire();
   for (i = 0; i < REGISTRY_SLOTS; ++i) {
     if (registry_slots[i] == state) {
       registry_slots[i] = 0;
-      break;
+    } else if (registry_slots[i] != 0) {
+      others = 1;
     }
   }
   registry_release();
+  return !others;
 }
 
 static void registry_reset(void) {
@@ -1240,6 +1248,7 @@ int __crt_signal_backend_sigprocmask(int how, const sigset_t* set, sigset_t* old
      * signal another thread sent while it was blocked, is delivered before this call returns. */
     (void)deliver_child_exits();
     deliver_pending_now();
+    __crt_windows_channel_deliver();
   }
   return 0;
 }
@@ -1277,6 +1286,7 @@ int __crt_signal_backend_sigsuspend(const sigset_t* mask) {
 
   __crt_windows_signal_attach_current();
   state->mask = (unsigned long)*mask & ~(bit_of(SIGKILL) | bit_of(SIGSTOP));
+  __crt_windows_channel_deliver(); /* the temporary mask may let a parent's request through */
   for (;;) {
     /* A handler that an interruption ran on this thread while it waited ends the wait too. */
     if (state->handler_runs != runs) {
@@ -1302,6 +1312,29 @@ int __crt_signal_backend_sigsuspend(const sigset_t* mask) {
   deliver_pending_now();
   errno = EINTR;
   return -1;
+}
+
+/* Whether every CRT thread blocks `sig`: a process-directed signal then stays pending. */
+int __crt_windows_signal_blocked_everywhere(int sig) {
+#if defined(CRT_SIGNAL_INJECT)
+  int seen = 0;
+  int blocked = 1;
+  int i;
+
+  registry_acquire();
+  for (i = 0; i < REGISTRY_SLOTS && blocked; ++i) {
+    crt_signal_state* state = registry_slots[i];
+
+    if (state != 0 && __atomic_load_n(&state->alive, __ATOMIC_ACQUIRE) != 0) {
+      seen = 1;
+      blocked = (state->mask & bit_of(sig)) != 0;
+    }
+  }
+  registry_release();
+  return seen && blocked;
+#else
+  return initial_state != 0 && (initial_state->mask & bit_of(sig)) != 0;
+#endif
 }
 
 /* pthread_kill(): send `sig` to the thread whose state is `target`. Returns 0 or an errno value. */

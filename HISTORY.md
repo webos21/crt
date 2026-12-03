@@ -13,6 +13,27 @@ substantive update.
 
 ## 2026-12-03
 
+### Windows `SIGTERM` to an own child: the channel, default and ignored (SIG-03)
+
+`kill(child, SIGTERM)` returned `ENOSYS`. A parent now creates a section and event per `posix_spawn()` or
+`fork()` child; the process running user code claims it and a receiver thread applies the child's mask and
+disposition ([design](docs/design/windows_process_signals.md#channel)). The handles travel after the fd
+snapshot in the bootstrap pipe, through the relaunch waiter, and into a `fork()` child by a write before it is
+resumed. A request for a caught signal is accepted and stays pending: handler delivery is the next step, as is
+`execve()` forwarding (until then a request to a child that has `execve()`d reaches only the waiter).
+
+`kill_child_sigterm_test` covers a running child, 20 requests made during startup, ignored, blocked then
+unblocked (delivered before `sigprocmask()` returns), one unblocked thread, a `fork()` child with its
+`SIGCHLD` record, a suppressed notification, `TERM` followed by `KILL`, an exited child and native children.
+`kill_pid_domain_test` now uses `SIGHUP` for the unsupported-signal case.
+A first version hung `fork_thread_test`: the receiver thread kept a process alive after its last CRT thread
+ended. The receiver now stops then, and returns if a thread that was still starting arrives. That also needed
+`pthread_exit()` to detach the thread's signal state, which it had never done (two handles and a registry
+entry leaked per such thread). On Windows 11/x64 the core CTest set ran 183 tests with 0 failures (6 skipped
+by design). In one earlier run `crt_mksh_rootfs_toybox_applet_sweep` timed out; it did not recur in the later
+runs or 15 repetitions, and its cause is not known. Not yet run on arm64.
+[Cost](docs/design/windows_process_signals.md#measured-cost-of-the-channel).
+
 ### Windows relaunch pairs end together and children keep ignored signals (SIG-03 prerequisites)
 
 A fork-capable program is a waiter plus the process that runs `main()`. `SIGKILL` of the PID the parent held

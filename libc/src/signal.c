@@ -300,6 +300,20 @@ sigset64_t __crt_signal_ignored_set(void) {
   return mask;
 }
 
+enum crt_signal_disposition __crt_signal_disposition(int sig) {
+  sighandler_t handler = signal_valid(sig) ? signal_actions[sig].sa_handler : SIG_DFL;
+
+  if (handler == SIG_IGN) {
+    return CRT_SIGNAL_IGNORED;
+  }
+  if (handler != SIG_DFL) {
+    return CRT_SIGNAL_CAUGHT;
+  }
+  /* The signals whose default action is to do nothing (see deliver_signal()). */
+  return sig == SIGCHLD || sig == SIGURG || sig == SIGWINCH || sig == SIGCONT ? CRT_SIGNAL_IGNORED
+                                                                             : CRT_SIGNAL_DEFAULT;
+}
+
 void __crt_signal_ignore(sigset64_t mask) {
   int sig;
 

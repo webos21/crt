@@ -98,8 +98,12 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
     [unofficial driver replay](HISTORY.md#unofficial-crt-cli-cancellation-replay-windows-11x64) on x64.
   - [x] How accepted requests cross `execve()`: the successor takes over the same channel
     ([design](docs/design/windows_process_signals.md#execve-forwarding)).
-  - [ ] Parent-created channel, claim, default and ignored dispositions; measure startup, thread and handle cost.
-  - [ ] Process-pending set and caught handlers.
+  - [x] Parent-created channel, claim, default and ignored dispositions
+    ([evidence](HISTORY.md#windows-sigterm-to-an-own-child-the-channel-default-and-ignored-sig-03)).
+  - [ ] Measure the channel on shell and `configure` workloads (so far a spawn/`fork()` loop only).
+  - [ ] The signal pump thread, once started, has the same effect the receiver had: it keeps a process alive
+    after `pthread_exit()` of the last thread (from code reading, not reproduced).
+  - [ ] Delivery to caught handlers (accepted requests already stay pending).
   - [ ] `EINTR`/resume behavior of each wait per the design table.
   - [ ] `execve()` forwarding; required before `timeout`'s command can be signalled.
 - [ ] **SIG-04** (remaining scope) Decide general process-group and post-fork

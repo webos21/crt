@@ -1,6 +1,7 @@
 # Windows Process-Directed Signals (SIG-03)
 
-Status: **accepted** (2026-12-03). The four prerequisites are implemented; delivery is not. Linux and macOS use the kernel and are the behavior reference.
+Status: **accepted** (2026-12-03). The four prerequisites and delivery with default and ignored
+dispositions are implemented; caught handlers and `execve()` forwarding are not. Linux and macOS use the kernel and are the behavior reference.
 This builds on [signal delivery](signal_delivery.md#kill-and-the-pid-domain-2026-12-02) and its
 thread-directed Windows backend. Interactive [job control](job_control.md) and console Ctrl-C are not part of it.
 
@@ -81,20 +82,21 @@ the process ended, and there is no acknowledgement.
 - **Unclaimed** child: an unknown program that is not hinted as native looks the same whether it is still
   starting or will never claim. `kill()` waits for claim or exit only until a grace period **measured from the
   spawn** has passed, then returns `ENOSYS`; later calls return at once. No call to a claimed or old child
-  waits. `kill()` has no caller deadline to honor, so the grace period is a small fixed bound, chosen from
-  measured CRT startup times.
+  waits. `kill()` has no caller deadline to honor, so the grace period is a small fixed bound: **2 seconds**,
+  far above the measured CRT startup time.
 
 ## Receiving
 
 - A bit is removed from the word only **at the moment of delivery**: by the process's receiver thread, or by a
   `sigprocmask()`/`sigsuspend()` that unblocks it (delivery before the call returns, as POSIX requires). The
   removal is a compare-and-swap that also checks the receiver PID, so one party delivers it.
-- Whether the receiver can reuse the existing lazy signal pump or needs its own thread is decided by
-  measurement.
+- The receiver is its own thread, started at claim: the signal pump polls thread-pending sets and starts
+  lazily, while this thread sleeps on the channel event. [Measured cost](#measured-cost-of-the-channel).
 - Standard signals coalesce: concurrent sends before delivery are one delivery. `SA_SIGINFO` sees
   `si_code = SI_USER`, `si_pid` the parent, `si_uid` 0.
 - A signal blocked by every CRT thread stays in the word until one unblocks it. Otherwise it goes to the
-  initial thread if unblocked there, else to another thread that does not block it. `sigpending()` reports it.
+  initial thread if unblocked there, else to another thread that does not block it. Only CRT threads count.
+  The CRT has no `sigpending()` yet; one added later must report these bits.
 - Disposition is read at delivery. Ignored: discard. Default: the process ends with `CRT_EXIT_SIGNAL_TAG`, so
   `waitpid()` reports "killed by `SIGTERM`"; this does not wait for threads parked in blocking calls. Caught:
   handed to the chosen thread through the existing thread-directed path. A bit taken for delivery counts as
@@ -170,6 +172,14 @@ Each step lands with tests on Windows x64 and arm64.
 
 Step 2 also measures startup time, thread and handle counts on process-heavy shell and `configure` runs,
 comparing pump reuse with a dedicated receiver, and checks that fd snapshots and handle inheritance are unchanged.
+
+## Measured cost of the channel
+
+Windows 11/x64, i7-8700, debug build, 5 rounds of 100, against the same build with channel creation disabled:
+`posix_spawn()` of a relaunching program plus `waitpid()` took 32.7-32.9 ms (32.7-32.8 ms without),
+`fork()` plus `waitpid()` 15.4-15.6 ms (15.3-15.4 ms without). The parent's handle count stayed flat at 67 over
+500 children of each kind. Each claimed child adds one thread; the parent holds two handles and one 4 KiB
+view per unreaped child. Shell and `configure` workloads have not been measured.
 
 ## Later
 

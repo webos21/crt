@@ -2493,6 +2493,7 @@ void pthread_exit(void* retval) {
   }
   pthread_run_key_destructors();
 #if defined(CRT_TARGET_OS_WINDOWS)
+  __crt_windows_signal_detach_current();
   __crt_windows_emutls_thread_cleanup();
 #endif
   if (control != 0) {
