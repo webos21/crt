@@ -24,9 +24,31 @@ dispositions; they now do.
 
 `windows_relaunch_lifetime_test` and `spawn_sigign_test` failed before the change. On Windows 11/x64 they and
 `windows_owned_spawn_group_test`, `kill_pid_domain_test` and `windows_spawn_environment_test` then passed 30
-repetitions, and the core CTest set ran 182 tests with 0 failures, `mksh` and `toybox` rebuilt. Windows/arm64,
-Linux and macOS were not run locally. `crt-cli` cancellation was not replayed: it needs an SDK built with this
-change.
+repetitions, and the core CTest set ran 182 tests with 0 failures, `mksh` and `toybox` rebuilt.
+[CI run 47033193687](https://github.com/webos21/crt/actions/runs/47033193687) then ran both new tests natively:
+`windows_relaunch_lifetime_test` and `windows_owned_spawn_group_test` on Windows x64 and arm64, and
+`spawn_sigign_test` there and on Linux x86_64 and aarch64 and macOS/arm64.
+
+#### Unofficial `crt-cli` cancellation replay (Windows 11/x64)
+
+`crt-cli` `1c6b90b`'s `process.cpp`, `environment.cpp` and `core.cpp`, unmodified, were built with a small driver
+that calls `execute()`, against a copy of an older dev SDK (`b99ac746`) overlaid with this change's libc, startup
+objects, headers, `mksh` and `toybox`. "Before" used the same driver with that SDK's original shell tools, an
+older build than the commit before this change. Three runs gave the same result:
+
+| Case | Processes left, before | Processes left, after |
+| --- | --- | --- |
+| timeout, shell running a command | none | none |
+| timeout, nested shells | none | none |
+| normal exit with a background child | none | none |
+| control: `SIGKILL` of the positive PID only | `sh` and the `sleep` pair | the `sleep` pair |
+
+The CLI's own paths kill its owned group and showed no regression. The control shows the change itself: the
+shell's `main()` now ends with its waiter, while the program the shell started stays, as designed.
+
+This is not an acceptance of a CLI or SDK: the `crt-cli` executable and its `build`, `test` and `port build`
+commands were not run (they verify the SDK's hashes and contract, which an overlaid copy does not satisfy), and
+Windows delivers no cancellation signal to the CLI, so only the timeout and completion paths exist to replay.
 
 ### Windows exit code 259 and the execve() waiter's signal status (SIG-03 prerequisites)
 
