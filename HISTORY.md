@@ -13,13 +13,51 @@ substantive update.
 
 ## 2026-12-03
 
+### Windows relaunch pairs end together and children keep ignored signals (SIG-03 prerequisites)
+
+A fork-capable program is a waiter plus the process that runs `main()`. `SIGKILL` of the PID the parent held
+ended only the waiter. The program is now created inside a kill-on-close job that only the waiter holds, with
+silent breakaway so the processes it starts are not ended with it
+([design](docs/design/windows_fork_emulation.md#the-waiter-and-the-program-end-together-2026-12-03)).
+Separately, `posix_spawn()` and `execve()` passed the signal mask and the default-reset set but not ignored
+dispositions; they now do.
+
+`windows_relaunch_lifetime_test` and `spawn_sigign_test` failed before the change. On Windows 11/x64 they and
+`windows_owned_spawn_group_test`, `kill_pid_domain_test` and `windows_spawn_environment_test` then passed 30
+repetitions, and the core CTest set ran 182 tests with 0 failures, `mksh` and `toybox` rebuilt.
+[CI run 47033193687](https://github.com/webos21/crt/actions/runs/47033193687) then ran both new tests natively:
+`windows_relaunch_lifetime_test` and `windows_owned_spawn_group_test` on Windows x64 and arm64, and
+`spawn_sigign_test` there and on Linux x86_64 and aarch64 and macOS/arm64.
+
+#### Unofficial `crt-cli` cancellation replay (Windows 11/x64)
+
+`crt-cli` `1c6b90b`'s `process.cpp`, `environment.cpp` and `core.cpp`, unmodified, were built with a small driver
+that calls `execute()`, against a copy of an older dev SDK (`b99ac746`) overlaid with this change's libc, startup
+objects, headers, `mksh` and `toybox`. "Before" used the same driver with that SDK's original shell tools, an
+older build than the commit before this change. Three runs gave the same result:
+
+| Case | Processes left, before | Processes left, after |
+| --- | --- | --- |
+| timeout, shell running a command | none | none |
+| timeout, nested shells | none | none |
+| normal exit with a background child | none | none |
+| control: `SIGKILL` of the positive PID only | `sh` and the `sleep` pair | the `sleep` pair |
+
+The CLI's own paths kill its owned group and showed no regression. The control shows the change itself: the
+shell's `main()` now ends with its waiter, while the program the shell started stays, as designed.
+
+This is not an acceptance of a CLI or SDK: the `crt-cli` executable and its `build`, `test` and `port build`
+commands were not run (they verify the SDK's hashes and contract, which an overlaid copy does not satisfy), and
+Windows delivers no cancellation signal to the CLI, so only the timeout and completion paths exist to replay.
+
 ### Windows exit code 259 and the execve() waiter's signal status (SIG-03 prerequisites)
 
 `kill()` judged a process "exited" by `GetExitCodeProcess() != 259`, so a child that exited with 259 still
 answered the probe and got `ENOSYS` for `SIGTERM`. It now asks the handle's signaled state. Separately, the
 process that waits for an `execve()` successor turned a successor's signal death into `_exit(127)`; it now ends
 with the same signal tag. `kill_pid_domain_test` failed on both before the change, then passed 30 repetitions
-on Windows 11/x64. Windows/arm64, Linux and macOS were not run locally.
+on Windows 11/x64. [CI run 47029997353](https://github.com/webos21/crt/actions/runs/47029997353) then passed it
+on Windows x64 and arm64, Linux x86_64 and aarch64 and macOS/arm64.
 
 The [design](docs/design/windows_process_signals.md) now fixes the acceptance point of a signal request: no
 sender retracts an accepted bit. How requests cross `execve()` stays open. Reading the code for it turned up two

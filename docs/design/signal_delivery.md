@@ -43,6 +43,12 @@ Darwin's `SIGBUS`.
 
 `abort()` follows Bionic's sequence. `sigaction()` rejects `SIGKILL`/`SIGSTOP` with `EINVAL`.
 
+Across a program start, Linux and macOS keep ignored dispositions in the kernel. Windows passes them to a CRT
+child of `posix_spawn()` or `execve()`, less those named by `POSIX_SPAWN_SETSIGDEF` (2026-12-03,
+`spawn_sigign_test`); a native child gets none. On Linux and macOS `sigaction()` answers from CRT's own table,
+so a new program is told `SIG_DFL` for a disposition it inherited as ignored, although it behaves as ignored
+(from reading `signal.c`; not covered by the test).
+
 Default actions follow Linux `signal(7)`. On Linux and macOS the kernel applies its own; the table in
 `signal.c` is used only for software delivery.
 

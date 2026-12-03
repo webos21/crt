@@ -152,10 +152,10 @@ process. `crt1.c` calls it through a weak symbol reference
 (`void __crt_windows_ensure_fork_capable_relaunch(const char*)
 __attribute__((weak))`) that stays a null function pointer -- and is
 skipped -- unless a target explicitly links `fork_capable_relaunch.c`.
-Today that is only `crt_mksh` (`shell/CMakeLists.txt`) and the ctest suite
-(`tests/CMakeLists.txt`, `add_crt_test()`). Toybox and any other leaf
-external command do not link it, and get ordinary, non-relaunched
-startup: no extra process-launch latency, and -- as important -- none of
+Today that is `crt_mksh` and `crt_toybox` (for `xargs`; both in
+`shell/CMakeLists.txt`) and the ctest suite (`add_crt_test()` in the
+top-level `CMakeLists.txt`). Other programs do not link it, and get
+ordinary, non-relaunched startup: no extra process-launch latency, and -- as important -- none of
 the stdio-inheritance regression that applying this unconditionally to
 every process caused (see history doc). If a new target needs to call
 `fork()` itself, it needs to opt in the same way mksh does.
@@ -187,6 +187,24 @@ crt_fd_table.h`) to export and hand off a fresh snapshot targeting the
 relaunched child specifically, rather than trusting bare Windows handle
 inheritance (which cannot reach anything past the 3 standard handles, and
 cannot carry sockets across a process boundary at all).
+
+### The waiter and the program end together (2026-12-03)
+
+The PID a parent holds is the waiter's. `SIGKILL` of it used to end only the waiter: `waitpid()` reported the
+death while the program kept running. The waiter now creates the program inside a job object
+(`PROC_THREAD_ATTRIBUTE_JOB_LIST`, so there is no moment at which it is outside) with
+`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`, and holds its only handle.
+
+- However the waiter ends, the handle closes and the program is terminated.
+- Processes the program starts, by spawn or `fork()`, are not put in this job and outlive it. They stay in a
+  surrounding owned spawn group, so group `SIGKILL` still ends them.
+- If a surrounding job does not allow nesting, the relaunch proceeds without the tie and the old behavior.
+  No such environment has been exercised.
+- The process that waits for an `execve()` successor is not such a pair: ending it still leaves the successor
+  running ([forwarding](windows_process_signals.md#execve-forwarding)).
+
+`windows_relaunch_lifetime_test` covers the pair, the spawned and forked processes that survive, and the same
+rule one level down.
 
 ## fd Table Snapshot / Bootstrap (Shared By Both fork() Backends And `posix_spawn()`)
 
