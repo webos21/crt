@@ -73,9 +73,9 @@ before SIG-03. Leave the Windows delivery backend unchanged in this step.
 
 - [x] macOS/arm64: native `pselect()` with private ABI translation; audit and
   document the `ppoll()` limitation ([evidence](HISTORY.md#make-macosarm64-pselect-atomic)).
-- [x] Linux/x86_64: native `pselect6`/`ppoll`, deterministic `SIGCHLD`
+- [x] Linux/x86_64 and aarch64: native `pselect6`/`ppoll`, deterministic `SIGCHLD`
   regression coverage and repeated signal/process tests
-  ([evidence](HISTORY.md#make-linux-pselect-and-ppoll-atomic)). Linux/aarch64 is not yet run natively.
+  ([evidence](HISTORY.md#make-linux-pselect-and-ppoll-atomic); repetitions on x86_64 only).
 
 #### Windows process signals and Toybox `timeout`
 
