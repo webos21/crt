@@ -114,12 +114,10 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
 - [x] **SIG-04** Groups of `fork()` children
   ([design](docs/design/windows_process_signals.md#process-groups-sig-04),
   [evidence](HISTORY.md#process-groups-of-fork-children-on-windows-sig-04)); Windows/arm64 not yet run.
-  - [ ] `SIGTERM` reaches only the group leader; reaching descendants needs another mechanism.
-- [ ] **SIG-05** After SIG-03 including `execve()` forwarding and the SIG-04 owned-group checks pass, qualify
-  packaged `timeout`: deadline/status 124, preserve-status exit 7, and
-  TERM-to-KILL escalation; retain positive-pid/group and SIGCHLD
-  pid/code/status tests. Re-run pselect, process stress, fd snapshots, fork,
-  waitpid, shell and full Windows CTest before enabling the applet.
+  - [ ] Group `SIGTERM` misses orphaned members, native programs and children started before an `execve()`.
+- [x] **SIG-05** Toybox `timeout` enabled
+  ([limits](docs/design/windows_process_signals.md#toybox-timeout-sig-05),
+  [evidence](HISTORY.md#enable-toybox-timeout-sig-05)); Windows/arm64 not yet run, Linux and macOS in CI.
 
 ### Dev SDK ABI regression checks
 
@@ -360,8 +358,7 @@ and requires a native replay for each added pair.
 
 Acceptance basis:
 [deferred applet status](docs/porting/toybox_applet_status.md#deferred-applets-and-why)
-and [Windows process signals SIG-05](#windows-process-signals-and-toybox-timeout) for
-the separate timeout case.
+and, for the separate `timeout` case, [Windows process signals](#windows-process-signals-and-toybox-timeout).
 
 - [ ] **TOYBOX-01** Select additional applets only when an actual consumer needs them and the
   audited Bionic-compatible CRT/PAL surface and per-applet regressions exist.

@@ -13,6 +13,26 @@ substantive update.
 
 ## 2026-12-03
 
+### Enable Toybox `timeout` (SIG-05)
+
+Registering the applet and running it against Linux behavior found three defects, fixed before enabling:
+
+- `--preserve-status` gave 0: a `waitpid()` that reaped the child first never ran the `SIGCHLD` handler where
+  `timeout` takes the status. A blocking `waitpid()` now runs it.
+- `timeout 1 sh -c "sleep 6"` took 6 seconds: group `SIGTERM` reached only the leader. A receiver now passes a
+  group request on to its children ([how and what it misses](docs/design/windows_process_signals.md#process-groups-sig-04)).
+- `timeout 0.2` took 1.1 seconds, a defect of the `execve()` forwarding above: the waiter kept waiting on the
+  channel event after the successor claimed it and took its wake-ups, so a request waited for the one-second
+  recheck. The waiter now stops listening. The new latency check fails without the fix.
+
+240 runs with deadlines of 0.2, 0.05 and 0.01 seconds ended in time with status 124. Signal, process, fd
+snapshot and `timeout` tests passed 6 repetitions, and the core CTest set 186 tests with 0 failures, on Windows
+11/x64. A first measurement through Git Bash had run MSYS's own `timeout` and was discarded.
+
+The same work explains the unexplained `crt_mksh_rootfs_toybox_applet_sweep` timeouts: the sweep ran
+`toybox cat` on CTest's stdin and blocked when that never reached end-of-file (reproduced with an open pipe).
+Its applets now read `/dev/null`.
+
 ### Process groups of `fork()` children on Windows (SIG-04)
 
 A probe of Toybox `timeout`'s sequence (`fork()`, `setpgid(0, 0)`, `execv()`) first showed `kill(-pid)`

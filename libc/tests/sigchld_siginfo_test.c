@@ -397,6 +397,28 @@ static int run_self_delivery(void) {
   return 0;
 }
 
+/* A blocking waitpid() that reaps the child: the handler has run for it by the time the call returns,
+ * whether or not any other wait looked first. */
+static int run_waitpid_reaps(const char* self) {
+  int round;
+
+  for (round = 0; round < 2; ++round) {
+    int status = 0;
+    pid_t pid;
+
+    seen_count = 0;
+    pid = spawn_child(self, "exit7", -1);
+    CHECK(pid > 0, "spawn");
+    if (round == 1) {
+      sleep_ms(500); /* exited before the call */
+    }
+    CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 7, "reap");
+    CHECK(seen_count == 1 && seen[0].pid == (int)pid && seen[0].code == CLD_EXITED && seen[0].status == 7,
+          "one SIGCHLD, delivered when waitpid() returned");
+  }
+  return 0;
+}
+
 int main(int argc, char** argv) {
   struct sigaction action;
   int scenario;
@@ -435,6 +457,9 @@ int main(int argc, char** argv) {
     return 1;
   }
   if (run_timeout_style(argv[0], "exit7", 7) != 0 || run_timeout_style(argv[0], "term", 128 + SIGTERM) != 0) {
+    return 1;
+  }
+  if (run_waitpid_reaps(argv[0]) != 0) {
     return 1;
   }
   if (run_default_action_does_not_interrupt(argv[0]) != 0 || run_self_delivery() != 0) {

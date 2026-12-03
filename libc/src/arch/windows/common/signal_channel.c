@@ -52,6 +52,9 @@ __declspec(dllimport) HANDLE CRT_WINAPI CreateThread(void* attributes, size_t st
 #define CLAIM_GRACE_MILLISECONDS 2000ULL
 #define SENDER_SLOTS 1024
 #define CHANNEL_SIGNAL_MAX 32
+/* With a pending bit: the request was sent to a group, and this receiver has yet to pass it on. */
+#define GROUP_REQUEST ((uint64_t)1 << 31)
+#define SIGNAL_TERM 15
 
 struct channel_shared {
   uint32_t version;
@@ -188,8 +191,8 @@ void __crt_windows_channel_forget(unsigned long pid) {
   __crt_windows_channel_discard(&gone);
 }
 
-long __crt_windows_channel_send(unsigned long pid, int sig, void* process) {
-  uint64_t bit = (uint64_t)1 << (unsigned int)(sig - 1);
+long __crt_windows_channel_send(unsigned long pid, int sig, void* process, int group) {
+  uint64_t bit = ((uint64_t)1 << (unsigned int)(sig - 1)) | (group ? GROUP_REQUEST : 0);
 
   for (;;) {
     int claimed = 0;
@@ -285,6 +288,29 @@ void __crt_windows_channel_execing(int execing) {
   }
 }
 
+/* A group request reaches the members through their parents: this one passes it to its children
+ * before anything else, whatever it does with the signal itself. Under the lock a default action
+ * takes, so that another thread cannot end the process halfway. A waiter standing in for an
+ * execve() successor leaves it for the successor. */
+static void forward_group_request(struct channel_shared* shared, uint64_t self) {
+  uint64_t word;
+
+  if ((__atomic_load_n(&shared->word, __ATOMIC_SEQ_CST) & GROUP_REQUEST) == 0) {
+    return;
+  }
+  lock_ending();
+  word = __atomic_load_n(&shared->word, __ATOMIC_SEQ_CST);
+  while (__atomic_load_n(&exec_state, __ATOMIC_SEQ_CST) == CRT_CHANNEL_EXEC_NONE &&
+         (word & GROUP_REQUEST) != 0 && (word >> 32) == self) {
+    if (__atomic_compare_exchange_n(&shared->word, &word, word & ~GROUP_REQUEST, 0, __ATOMIC_SEQ_CST,
+                                    __ATOMIC_SEQ_CST)) {
+      __crt_windows_forward_group_signal(SIGNAL_TERM); /* the one signal a group request carries */
+      break;
+    }
+  }
+  unlock_ending();
+}
+
 static void deliver(int on_receiver) {
   struct channel_shared* shared;
   uint64_t self = (uint64_t)GetCurrentProcessId();
@@ -294,6 +320,7 @@ static void deliver(int on_receiver) {
     return;
   }
   shared = (struct channel_shared*)own.view;
+  forward_group_request(shared, self);
   for (sig = 1; sig < CHANNEL_SIGNAL_MAX; ++sig) {
     uint64_t bit = (uint64_t)1 << (unsigned int)(sig - 1);
     uint64_t word = __atomic_load_n(&shared->word, __ATOMIC_SEQ_CST);
@@ -302,6 +329,9 @@ static void deliver(int on_receiver) {
 
     if ((word & bit) == 0) {
       continue;
+    }
+    if (sig == SIGNAL_TERM) {
+      forward_group_request(shared, self); /* arrived since the look above */
     }
     disposition = __crt_signal_disposition(sig);
     state = __atomic_load_n(&exec_state, __ATOMIC_SEQ_CST);
@@ -360,6 +390,15 @@ static DWORD CRT_WINAPI receiver_main(void* argument) {
       return 0;
     }
     deliver(1);
+    /* An execve() successor that has claimed the channel receives on it from now on. This thread
+     * must leave the event to it: the event wakes one waiter. */
+    if (__atomic_load_n(&exec_state, __ATOMIC_SEQ_CST) == CRT_CHANNEL_EXEC_WAITING &&
+        (__atomic_load_n(&((struct channel_shared*)own.view)->word, __ATOMIC_SEQ_CST) >> 32) !=
+            (uint64_t)GetCurrentProcessId()) {
+      __atomic_store_n(&receiver_state, RECEIVER_NONE, __ATOMIC_SEQ_CST);
+      SetEvent(own.event);
+      return 0;
+    }
     (void)WaitForSingleObject(own.event, RECHECK_MILLISECONDS);
   }
 }

@@ -38,6 +38,13 @@ static void linger(void) {
   nanosleep(&time, 0);
 }
 
+static long now_ms(void) {
+  struct timespec time;
+
+  CHECK(clock_gettime(CLOCK_MONOTONIC, &time) == 0, "clock_gettime");
+  return (long)(time.tv_sec * 1000 + time.tv_nsec / 1000000);
+}
+
 /* The next byte, or 0 once every writer is gone. */
 static int next_byte(int fd) {
   char byte;
@@ -62,7 +69,10 @@ enum shape {
   PLAIN,          /* fork, setpgid, stay */
   EXEC,           /* fork, setpgid, execv */
   EXEC_TREE,      /* ... and the new program fork()s a descendant */
-  EXEC_ORPHAN     /* ... and exits, leaving the descendant */
+  EXEC_ORPHAN,    /* ... and exits, leaving the descendant */
+  EXEC_IGNORING,  /* ... ignores SIGTERM; the descendant does not */
+  EXEC_BLOCKING,  /* ... blocks it likewise */
+  EXEC_REGROUPED  /* ... the descendant makes its own group */
 };
 
 /* The child joins its group only when told to, so that the parent can look before. */
@@ -92,7 +102,8 @@ static struct child start(enum shape shape) {
       _exit(43);
     }
     {
-      char* args[] = {self_path, shape == EXEC ? "stay" : shape == EXEC_TREE ? "tree" : "orphan", 0};
+      static const char* const names[] = {"", "stay", "tree", "orphan", "ignoring", "blocking", "regrouped"};
+      char* args[] = {self_path, (char*)names[shape], 0};
 
       execv(self_path, args);
     }
@@ -122,28 +133,75 @@ static int signalled(pid_t pid, int sig) {
   return waitpid(pid, &status, 0) == pid && WIFSIGNALED(status) && WTERMSIG(status) == sig;
 }
 
+static void on_term(int sig) {
+  (void)sig;
+  say('t');
+  _exit(0);
+}
+
+/* What the execv()ed program does. */
+static int program(const char* name) {
+  int ignoring = strcmp(name, "ignoring") == 0;
+  int blocking = strcmp(name, "blocking") == 0;
+  int regrouped = strcmp(name, "regrouped") == 0;
+  int ready[2];
+  char byte;
+  pid_t pid;
+  sigset_t term;
+
+  if (strcmp(name, "stay") == 0) {
+    say('s');
+    linger();
+    return 46;
+  }
+  CHECK(pipe(ready) == 0, "pipe");
+  sigemptyset(&term);
+  sigaddset(&term, SIGTERM);
+  pid = fork();
+  if (pid == 0) {
+    if (ignoring || blocking) {
+      signal(SIGTERM, on_term);
+    }
+    if (regrouped) {
+      struct timespec second = {1, 0};
+
+      CHECK(setpgid(0, 0) == 0, "a group of its own");
+      CHECK(write(ready[1], "r", 1) == 1, "ready");
+      nanosleep(&second, 0);
+      say('a');
+      _exit(0);
+    }
+    CHECK(write(ready[1], "r", 1) == 1, "ready");
+    linger();
+    _exit(45);
+  }
+  /* The parent holds SIGTERM off only after the fork(), so that the child does not inherit that. */
+  if (ignoring) {
+    signal(SIGTERM, SIG_IGN);
+  }
+  if (blocking) {
+    sigprocmask(SIG_BLOCK, &term, 0);
+  }
+  CHECK(read(ready[0], &byte, 1) == 1, "the descendant is ready");
+  say('d');
+  if (strcmp(name, "orphan") == 0) {
+    _exit(0);
+  }
+  linger();
+  return 46;
+}
+
 int main(int argc, char** argv) {
   struct child child;
   struct child other;
   int status;
   int i;
+  long began;
+  long term_ms;
 
   self_path = argv[0];
   if (argc == 2) {
-    if (strcmp(argv[1], "stay") != 0) {
-      if (fork() == 0) {
-        say('d');
-        linger();
-        _exit(45);
-      }
-      if (strcmp(argv[1], "orphan") == 0) {
-        _exit(0);
-      }
-    } else {
-      say('s');
-    }
-    linger();
-    return 46;
+    return program(argv[1]);
   }
   alarm(120);
 
@@ -174,17 +232,29 @@ int main(int argc, char** argv) {
   CHECK(group_error(child.pid, 0) == ESRCH, "still no group");
   finish(&child);
 
-  /* The group survives execv(). */
+  /* The group survives execv(), and a request reaches the new program at once, not at its next
+   * periodic look. */
+  term_ms = 0;
   for (i = 0; i < 10; ++i) {
     int sig = i % 2 == 0 ? SIGTERM : SIGKILL;
 
     child = start(EXEC);
     join(&child, 's');
+    {
+      struct timespec settle = {0, 200000000L}; /* until every receiver is waiting */
+
+      nanosleep(&settle, 0);
+    }
+    began = now_ms();
     CHECK(group_error(child.pid, sig) == 0, "signal the group after execv");
     CHECK(signalled(child.pid, sig), "the command ends by it");
     CHECK(next_byte(child.out) == 0, "and nothing is left");
+    if (sig == SIGTERM) {
+      term_ms += now_ms() - began;
+    }
     finish(&child);
   }
+  CHECK(term_ms < 5 * 400, "five SIGTERM deliveries after execv take well under their recheck time");
 
   /* SIGKILL of the group ends descendants too. */
   child = start(EXEC_TREE);
@@ -194,17 +264,49 @@ int main(int argc, char** argv) {
   CHECK(signalled(child.pid, SIGKILL), "and the leader");
   finish(&child);
 
-  /* SIGTERM of the group: Windows reaches only the leader, which this process can signal. */
-  child = start(EXEC_TREE);
-  join(&child, 'd');
-  CHECK(group_error(child.pid, SIGTERM) == 0, "SIGTERM a tree");
-  CHECK(signalled(child.pid, SIGTERM), "the leader ends");
-  if (WINDOWS_GROUPS) {
-    CHECK(group_error(child.pid, 0) == 0, "the descendant keeps the group");
-    CHECK(group_error(child.pid, SIGTERM) == ENOSYS, "which SIGTERM no longer reaches");
-    CHECK(group_error(child.pid, SIGKILL) == 0, "SIGKILL does");
+  /* SIGTERM of the group reaches the descendants: here through their parents. */
+  for (i = 0; i < 10; ++i) {
+    child = start(EXEC_TREE);
+    join(&child, 'd');
+    CHECK(group_error(child.pid, SIGTERM) == 0, "SIGTERM a tree");
+    CHECK(signalled(child.pid, SIGTERM), "the leader ends");
+    CHECK(next_byte(child.out) == 0, "and the descendant");
+    finish(&child);
   }
-  CHECK(next_byte(child.out) == 0, "nothing is left");
+
+  /* Also past a member that keeps the signal to itself, and not into a group a member left for. */
+  {
+    static const enum shape shapes[] = {EXEC_IGNORING, EXEC_BLOCKING};
+
+    for (i = 0; i < 2; ++i) {
+      child = start(shapes[i]);
+      join(&child, 'd');
+      CHECK(group_error(child.pid, SIGTERM) == 0, "SIGTERM a tree whose parent holds it off");
+      CHECK(next_byte(child.out) == 't', "its descendant got it");
+      CHECK(waitpid(child.pid, &status, WNOHANG) == 0, "the parent lives on");
+      CHECK(group_error(child.pid, SIGKILL) == 0 && signalled(child.pid, SIGKILL), "end it");
+      CHECK(next_byte(child.out) == 0, "nothing is left");
+      finish(&child);
+    }
+  }
+
+  /* A descendant in its own group is not a member. */
+  child = start(EXEC_REGROUPED);
+  join(&child, 'd');
+  CHECK(group_error(child.pid, SIGTERM) == 0 && signalled(child.pid, SIGTERM), "end the leader");
+  CHECK(next_byte(child.out) == 'a', "the descendant in another group was left alone");
+  CHECK(next_byte(child.out) == 0, "and ends by itself");
+  finish(&child);
+
+  /* An orphan has no parent to pass a request on: Windows cannot reach it with SIGTERM. */
+  child = start(EXEC_ORPHAN);
+  join(&child, 'd');
+  CHECK(waitpid(child.pid, &status, 0) == child.pid, "reap the leader");
+  if (WINDOWS_GROUPS) {
+    CHECK(group_error(child.pid, SIGTERM) == ENOSYS, "no member to hand SIGTERM to");
+  }
+  CHECK(group_error(child.pid, SIGKILL) == 0, "SIGKILL reaches it");
+  CHECK(next_byte(child.out) == 0, "gone");
   finish(&child);
 
   /* The leader exited and was reaped; its descendant keeps the group addressable. */

@@ -987,9 +987,9 @@ static long kill_owned_group(DWORD group, int sig) {
   }
   crt_spin_unlock(&owned_spawn_lock);
   if (leader != 0) {
-    /* The one member there is a channel to. Not under the lock: an unclaimed child makes this wait.
-     * Success says that member accepted, not that the group ended. */
-    if (__crt_windows_channel_send((unsigned long)group, sig, leader) == 0) {
+    /* The member there is a channel to; it passes the request on. Not under the lock: an unclaimed
+     * child makes this wait. Success says that member accepted, not that the group ended. */
+    if (__crt_windows_channel_send((unsigned long)group, sig, leader, 1) == 0) {
       result = 0;
     }
     CloseHandle(leader);
@@ -3444,6 +3444,19 @@ static int child_wait_status(DWORD exit_code) {
   return killed ? value : value << 8;
 }
 
+static void fill_child_siginfo(siginfo_t* info, DWORD pid, DWORD exit_code) {
+  int killed;
+  int value;
+
+  decode_child_exit(exit_code, &killed, &value);
+  memset(info, 0, sizeof(*info));
+  info->si_signo = SIGCHLD;
+  info->si_code = killed ? CLD_KILLED : CLD_EXITED;
+  info->si_pid = (pid_t)pid;
+  info->si_uid = (uid_t)__crt_sys_geteuid();
+  info->si_status = value;
+}
+
 /* Real SIGCHLD delivery for Windows -- see docs/design/signal_delivery.md, "Windows (SIGCHLD)".
  * Windows has no kernel mechanism that generates an async child-exit signal, so this replaces one:
  * a cheap, synchronous, non-blocking scan of the child registry (child_process_table), called from
@@ -3472,8 +3485,6 @@ int __crt_windows_take_sigchld(siginfo_t* info) {
   }
   for (i = 0; i < CRT_FD_TABLE_SIZE; ++i) {
     DWORD exit_code = 127; /* waitpid()'s own default if the code cannot be read */
-    int killed;
-    int value;
 
     if (child_process_table[i] == 0 || child_notified_table[i] != 0) {
       continue;
@@ -3484,13 +3495,7 @@ int __crt_windows_take_sigchld(siginfo_t* info) {
     child_notified_table[i] = 1;
     if (info != 0) {
       (void)GetExitCodeProcess(child_process_table[i], &exit_code);
-      decode_child_exit(exit_code, &killed, &value);
-      memset(info, 0, sizeof(*info));
-      info->si_signo = SIGCHLD;
-      info->si_code = killed ? CLD_KILLED : CLD_EXITED;
-      info->si_pid = (pid_t)child_pid_table[i];
-      info->si_uid = (uid_t)__crt_sys_geteuid();
-      info->si_status = value;
+      fill_child_siginfo(info, child_pid_table[i], exit_code);
     }
     return 1;
   }
@@ -8542,7 +8547,7 @@ long __crt_sys_kill(long pid, int sig) {
      * an unclaimed child that exited from one still starting. */
     sent = -ENOSYS;
     if (!exited && sig == 15 /* SIGTERM */ && state != CRT_WAIT_FAILED) {
-      sent = __crt_windows_channel_send((unsigned long)pid, sig, process);
+      sent = __crt_windows_channel_send((unsigned long)pid, sig, process, 0);
     }
     CloseHandle(process);
     /* A process that has exited but whose object is still referenced is gone for this purpose
@@ -9413,6 +9418,43 @@ static long wait_for_children(const HANDLE* handles, DWORD count) {
   }
 }
 
+void __crt_windows_signal_reaped_child(siginfo_t* info);
+
+/* Whether a child left this process's group for one of its own. */
+static int child_has_own_group(DWORD pid) {
+  int found = 0;
+  int i;
+
+  crt_spin_lock(&owned_spawn_lock);
+  for (i = 0; i < CRT_GROUP_SLOTS; ++i) {
+    if (owned_spawn_jobs[i] != 0 && owned_spawn_pids[i] == pid) {
+      found = !owned_spawn_job_empty(owned_spawn_jobs[i]);
+      break;
+    }
+  }
+  crt_spin_unlock(&owned_spawn_lock);
+  return found;
+}
+
+/* Runs on the signal receiver thread. A child reaped meanwhile has no channel left, so its request
+ * goes nowhere. Native children and ones started before an execve() are not reached. */
+void __crt_windows_forward_group_signal(int sig) {
+  int i;
+
+  for (i = 0; i < CRT_FD_TABLE_SIZE; ++i) {
+    DWORD pid = child_pid_table[i];
+    HANDLE process = 0;
+
+    if (child_process_table[i] == 0 || child_has_own_group(pid) ||
+        !DuplicateHandle(GetCurrentProcess(), child_process_table[i], GetCurrentProcess(), &process,
+                         0, 0, DUPLICATE_SAME_ACCESS)) {
+      continue;
+    }
+    (void)__crt_windows_channel_send(pid, sig, process, 1);
+    CloseHandle(process);
+  }
+}
+
 long __crt_sys_waitpid(long pid, int* status, int options) {
   HANDLE process;
   HANDLE wait_handles[CRT_FD_TABLE_SIZE];
@@ -9423,6 +9465,7 @@ long __crt_sys_waitpid(long pid, int* status, int options) {
   int index = -1;
   DWORD timeout = CRT_INFINITE;
   DWORD child_pid;
+  int unreported;
 
   if ((options & ~WNOHANG) != 0) {
     return -ENOTSUP;
@@ -9526,11 +9569,20 @@ long __crt_sys_waitpid(long pid, int* status, int options) {
     long result = fail_last_error();
     return result;
   }
+  /* A blocking wait that reaps an exit nothing has reported yet still owes its SIGCHLD: on Linux the
+   * handler has run by the time such a call returns (Toybox timeout takes the status there). */
+  unreported = (options & WNOHANG) == 0 && child_notified_table[index] == 0;
   forget_child_process_at(index);
   CloseHandle(process);
   crt_debug_handle_count("after_waitpid_reap_handles");
   if (status != 0) {
     *status = child_wait_status(exit_code);
+  }
+  if (unreported) {
+    siginfo_t info;
+
+    fill_child_siginfo(&info, child_pid, exit_code);
+    __crt_windows_signal_reaped_child(&info); /* last: the handler may not return */
   }
   return (long)child_pid;
 }

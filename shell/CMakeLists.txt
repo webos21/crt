@@ -667,13 +667,35 @@ if(EXISTS "${CRT_TOYBOX_ROOT}/Android.bp")
       COMMAND "${CMAKE_COMMAND}" -E env
         "CRT_ROOTFS=${CMAKE_BINARY_DIR}/rootfs"
         "PATH=/system/bin:/bin:/usr/bin"
-        "$<TARGET_FILE:crt_mksh>" -c "bad=0; for cmd in $(toybox); do case \"$(toybox \"$cmd\" 2>&1)\" in *'Unknown command'*) bad=1; echo \"broken:$cmd\";; esac; done; if [ \"$bad\" = 0 ]; then echo applet-sweep-ok; fi"
+        "$<TARGET_FILE:crt_mksh>" -c "bad=0; for cmd in $(toybox); do case \"$(toybox \"$cmd\" </dev/null 2>&1)\" in *'Unknown command'*) bad=1; echo \"broken:$cmd\";; esac; done; if [ \"$bad\" = 0 ]; then echo applet-sweep-ok; fi"
     )
     set_tests_properties(crt_mksh_rootfs_toybox_applet_sweep_runs PROPERTIES
       PASS_REGULAR_EXPRESSION "applet-sweep-ok"
       DEPENDS crt_mksh_rootfs_link_runs
     )
     set_property(GLOBAL APPEND PROPERTY CRT_REGISTERED_TESTS crt_mksh_rootfs_toybox_applet_sweep_runs)
+
+    # timeout (SIG-05): deadline status, the command's own status, --preserve-status, the
+    # TERM-to-KILL escalation and a command that starts processes of its own. The last command
+    # would print "late" if the deadline did not reach the shell's child.
+    add_test(NAME crt_mksh_rootfs_timeout_runs
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "CRT_ROOTFS=${CMAKE_BINARY_DIR}/rootfs"
+        "PATH=/system/bin:/bin:/usr/bin"
+        "$<TARGET_FILE:crt_mksh>" -c "timeout 5 sh -c 'exit 7'; echo own=$?; timeout 1 sleep 10; echo deadline=$?; timeout --preserve-status 1 sleep 10; echo preserved=$?; timeout --preserve-status 1 sh -c 'trap \"exit 7\" TERM; while :; do sleep 0.1; done' 2>/dev/null; echo handled=$?; timeout -k 1 1 sh -c 'trap \"\" TERM; sleep 10'; echo killed=$?; typeset -i s=$SECONDS; x=$(timeout 1 sh -c 'sleep 8; echo late' 2>/dev/null); echo tree=$? out=$x; (( SECONDS - s < 6 )) && echo in-time"
+    )
+    set_tests_properties(crt_mksh_rootfs_timeout_runs PROPERTIES
+      PASS_REGULAR_EXPRESSION "own=7
+deadline=124
+preserved=143
+handled=7
+killed=137
+tree=124 out=
+in-time"
+      TIMEOUT 60
+      DEPENDS crt_mksh_rootfs_toybox_applet_sweep_runs
+    )
+    set_property(GLOBAL APPEND PROPERTY CRT_REGISTERED_TESTS crt_mksh_rootfs_timeout_runs)
 
     # Regression for the real, non-transient Windows rename()-over-open-
     # handle limitation dos2unix/unix2dos hit (2026-08-16, see

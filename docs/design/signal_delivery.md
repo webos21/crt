@@ -100,7 +100,7 @@ signal-number, missing-pid, live-child, `SIGKILL` and process-group rows; the re
 | `SIGKILL` | ends the process | same | `TerminateProcess()` with the tagged code; `waitpid()` reports "killed by `SIGKILL`" |
 | other signal, live other process | delivered | delivered | `ENOSYS`: Windows cannot deliver it ([SIG-03](../../TODO.md#windows-process-signals-and-toybox-timeout)) |
 | `pid` 0 or -1 | own group, every process | same | `ENOSYS` |
-| `pid < -1` (group) | any process group | same | only a group of the caller's `posix_spawn()` (`POSIX_SPAWN_SETPGROUP`) or `fork()` + `setpgid(0, 0)` child: a live one answers 0 to the probe, `SIGKILL` ends its Job Object including descendants that outlive the leader, `SIGTERM` reaches [the leader only](windows_process_signals.md#process-groups-sig-04), another signal is `ENOSYS`; an empty, forgotten or foreign group is `ESRCH` for every signal |
+| `pid < -1` (group) | any process group | same | only a group of the caller's `posix_spawn()` (`POSIX_SPAWN_SETPGROUP`) or `fork()` + `setpgid(0, 0)` child: a live one answers 0 to the probe, `SIGKILL` ends its Job Object including descendants that outlive the leader, `SIGTERM` reaches [the leader and, through their parents, its descendants](windows_process_signals.md#process-groups-sig-04), another signal is `ENOSYS`; an empty, forgotten or foreign group is `ESRCH` for every signal |
 
 Since [SIG-03](windows_process_signals.md), `kill(child, SIGTERM)` to this process's own unreaped CRT child is
 accepted instead of `ENOSYS`; the rows above still describe every other target and catchable signal.
@@ -112,12 +112,8 @@ are `ECHILD`: waiting for a process group needs the general group membership tha
 A pid is only safe from reuse while the child is registered: the registry keeps its process handle
 until `waitpid()` reaps it. A pid of any other process can be reused at any time, on every host.
 
-The `timeout` deadline failure recorded in
-[Toybox applet status](../porting/toybox_applet_status.md) is the first case above that stays open:
-`kill(-pid, SIGTERM)` of a live owned group is `ENOSYS`, so `timeout` cannot end a child with its
-default signal, while `-s KILL` and the `-k` escalation reach `TerminateJobObject()`. A group that is
-already gone now reports `ESRCH` instead of `ENOSYS`, which is what a `timeout` that races the child's
-exit should see.
+Toybox `timeout` depends on these rules; what it can and cannot end is listed with
+[its enablement](windows_process_signals.md#toybox-timeout-sig-05).
 
 ## Architecture
 
@@ -404,9 +400,10 @@ status the handler saw.
 
 Where the Windows path stays different from Linux and macOS:
 
-- A child that `waitpid()` reaps before its notification is delivered leaves no
+- A blocking `waitpid()` that reaps a child not yet reported runs a caught handler before it returns, with
+  `SIGCHLD` blocked meanwhile. With `WNOHANG`, or while `SIGCHLD` is blocked, the reaped child leaves no
   pending `SIGCHLD`; a kernel keeps the signal pending.
-- The handler runs with `SIGCHLD` unblocked: the software path does not add the
+- At the other delivery points the handler runs with `SIGCHLD` unblocked: the software path does not add the
   signal or `sa_mask` to the mask while it runs, as an asynchronous delivery does.
 - Delivery happens only at the checkpoints above. A thread blocked in `read()` or
   `waitpid()` is not interrupted.

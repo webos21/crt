@@ -30,9 +30,10 @@ void __crt_windows_channel_discard(struct crt_signal_channel* channel);
 void __crt_windows_channel_remember(unsigned long pid, struct crt_signal_channel* channel);
 /* The child was reaped. */
 void __crt_windows_channel_forget(unsigned long pid);
-/* kill(pid, sig): 0 once the channel has accepted the request, -ESRCH if the child exited first,
+/* kill(pid, sig), or with `group` kill(-group, sig) reaching a member, which passes it on to its own
+ * children: 0 once the channel has accepted the request, -ESRCH if the child exited first,
  * -ENOSYS without a channel (or with one nobody claimed). `process` is a handle that can be waited on. */
-long __crt_windows_channel_send(unsigned long pid, int sig, void* process);
+long __crt_windows_channel_send(unsigned long pid, int sig, void* process, int group);
 
 /* ---- the receiver (the child) ---- */
 
@@ -71,6 +72,8 @@ void __crt_windows_channel_after_fork_child(void);
 
 /* Part of the fork hook: hands the suspended child its group's job. */
 void __crt_windows_group_fork_hook(void* process);
+/* Sends a group request this process received on to its children still in its group. */
+void __crt_windows_forward_group_signal(int sig);
 /* setpgid(0, 0) in a fork() child. 0, also when there is no job to join, or -errno. */
 long __crt_windows_join_own_group(void);
 

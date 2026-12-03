@@ -69,6 +69,7 @@ TOYBOX_APPLETS = [
     "tar",
     "tee",
     "test",
+    "timeout",
     "touch",
     "tr",
     "true",

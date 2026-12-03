@@ -151,7 +151,7 @@ as for any program start (caught become default).
 | the caller is creating the successor | it delivers nothing until the successor is tied to it, so it cannot end and leave one behind |
 | creating the successor fails | the caller never stopped being the receiver; `execve()` returns its error |
 | successor created, not yet claimed | the caller, now the waiter, stays the receiver for the successor |
-| successor claims | it replaces the receiver PID; from then on only it removes bits |
+| successor claims | it replaces the receiver PID; from then on only it removes bits, and the waiter stops listening |
 | successor never claims (native, or not a CRT program) | the waiter goes on receiving for it |
 | a handler already running at `execve()` | its bit was taken at delivery: delivered, never resent |
 
@@ -186,13 +186,20 @@ every group call on such a child answered `ESRCH`.
 | --- | --- |
 | signal 0 | 0 |
 | `SIGKILL` | the job is terminated, all descendants included |
-| `SIGTERM` | sent to the leader over its channel; 0 if it accepted, else `ENOSYS` |
+| `SIGTERM` | sent to the leader over its channel and passed on from there; 0 if it accepted, else `ENOSYS` |
 | any other | `ENOSYS` |
 
-**Difference from Linux:** `SIGTERM` reaches the leader only, because the sender has a channel to no other
-member. Descendants are not signalled and keep running unless the leader passes the request on; success means
-the leader accepted, not that the group ended. This applies to spawned groups too. A native leader, or one
-already gone, gives `ENOSYS`. `SIGKILL` is the way to end a whole group.
+**`SIGTERM` travels from parent to child.** The sender has a channel to the leader only, so the request is
+marked as a group request. A receiver of one first sends it on to each of its own children that has not made a
+group of its own, and then treats the signal by its own mask and disposition; a member that ignores or blocks it
+still passes it on. Success means the leader accepted, not that the group ended.
+
+Where this reaches less than Linux; `SIGKILL` is the way to end a whole group:
+
+- a member whose parent has already exited, and so a group whose leader is gone (`ENOSYS`);
+- native programs, and everything below them;
+- children a member started before it called `execve()`;
+- a child being created while its parent passes the request on.
 
 No group results for: a `posix_spawn()` child without `POSIX_SPAWN_SETPGROUP` that calls `setpgid()` itself, a
 program that calls it only after `execve()`, a parent's `setpgid(child, ...)` (`ENOTSUP`), joining another
@@ -224,6 +231,13 @@ view per unreaped child. Shell and `configure` workloads have not been measured.
 
 ## Later
 
-- **SIG-05:** enable `timeout`.
-- `SIGTERM` to every member of a group, which needs a way to reach processes that are not the sender's children.
+- `SIGTERM` to members a group request cannot reach today, which needs a way to reach processes through
+  something other than their parent.
 - Other catchable signals, arbitrary PIDs.
+
+## Toybox `timeout` (SIG-05)
+
+Enabled. `crt_mksh_rootfs_timeout_runs` checks the command's own status, the deadline (124), `--preserve-status`
+(143, and 7 from a handler), the `-k` escalation (137) and a shell whose child must end with it. Only `SIGTERM`
+and `SIGKILL` can be delivered: with `-s` naming another signal the command runs to its end and `timeout` still
+reports 124. A native command likewise ignores the default `SIGTERM`; use `-k` or `-s KILL`.
