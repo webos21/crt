@@ -86,14 +86,21 @@ only where owned-child cancellation needs a new PAL capability. This is
 separate from [interactive job control](docs/design/job_control.md) and
 from [general applet enablement](docs/porting/toybox_applet_status.md).
 
-- [ ] **SIG-03** Design CRT-owned cooperative delivery for catchable signals, with PID-reuse,
-  permissions, pending/coalescing and checkpoint rules. Do not equate SIGTERM
-  with unconditional TerminateProcess; unsupported delivery must fail honestly.
+- [ ] **SIG-03** `kill(child, SIGTERM)` from a parent to its own unreaped CRT child, applying the target's mask
+  and disposition ([design](docs/design/windows_process_signals.md): scope, channel, waits). Never an unconditional
+  TerminateProcess; unsupported targets fail with an error. Steps land in order, each tested on Windows x64 and arm64:
+  - [ ] Prerequisite: decide process exit from the handle's signaled state, so exit code 259 is not "alive".
+  - [ ] Prerequisite: `execve()` waiter keeps the successor's signal status instead of exit 127.
+  - [ ] Parent-created channel, claim, default and ignored dispositions; measure startup, thread and handle cost.
+  - [ ] Process-pending set and caught handlers.
+  - [ ] `EINTR`/resume behavior of each wait per the design table.
+  - [ ] `execve()` forwarding; required before `timeout`'s command can be signalled.
 - [ ] **SIG-04** (remaining scope) Decide general process-group and post-fork
   membership separately from the existing owned spawn-group contract, which is
   replayed on [Windows/arm64](docs/acceptance/sdk_split_acceptance.md#windowsarm64-owned-spawn-cancellation-replay-2026-12-03).
-  Keep the narrow `SIGKILL` scope and use documented OS APIs.
-- [ ] **SIG-05** After the required signal and owned-group checks pass, qualify
+  Keep the narrow `SIGKILL` scope and use documented OS APIs. First show the group path of a `fork()`/`execve()`
+  child: `setpgid(0, 0)` creates no owned job.
+- [ ] **SIG-05** After SIG-03 including `execve()` forwarding and the SIG-04 owned-group checks pass, qualify
   packaged `timeout`: deadline/status 124, preserve-status exit 7, and
   TERM-to-KILL escalation; retain positive-pid/group and SIGCHLD
   pid/code/status tests. Re-run pselect, process stress, fd snapshots, fork,
