@@ -13,6 +13,19 @@ substantive update.
 
 ## 2026-12-03
 
+### A second signal state per thread on Windows
+
+`kill_child_sigterm_test` `catch-thread` failed twice on Windows/x64 CI (`734a4bbf`, `15057a3a`). 192 loaded runs on
+all CPUs did not reproduce it; confined to two CPUs (affinity `0x3`) 5 of 20 runs failed. A new thread waited for
+`pthread_create()` to publish it before it had set its own context. If it got there first, the wait made a temporary
+context with an empty mask and registered it as a signal state that nothing removed: two states for one thread, and
+two kernel handles leaked per thread. A process signal could then be aimed at the stale state, which is never in a
+CRT wait, and retried injection while the thread slept on the other state's event. `pthread_windows_start()` now
+sets the context first. `windows_thread_start_state_test` failed before the change (handles 101 to 901 over 400
+threads) and passes with it; with the change 40 of 40 two-CPU runs passed.
+
+Native threads that were not made by `pthread_create()` still get a context on first use and never detach it.
+
 ### `siglongjmp()` restores the signal mask
 
 `sigsetjmp(env, 1)` recorded the request and `siglongjmp()` ignored it, so a handler left that way kept its signal

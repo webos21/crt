@@ -672,6 +672,13 @@ if(CRT_TARGET_OS STREQUAL "windows")
   set_tests_properties(cxa_thread_atexit_test_runs PROPERTIES
     PASS_REGULAR_EXPRESSION "cxa_thread_atexit_test: ok")
 endif()
+# Windows: a new thread has one signal state (it once left a temporary one registered).
+if(CRT_TARGET_OS STREQUAL "windows")
+  add_crt_test(windows_thread_start_state_test windows_thread_start_state_test.c)
+  set_tests_properties(windows_thread_start_state_test_runs PROPERTIES
+    PASS_REGULAR_EXPRESSION "windows_thread_start_state_test: ok"
+    TIMEOUT 120)
+endif()
 # A spawned child with an argument vector far beyond Windows' 32,767-character command line.
 add_crt_test(spawn_long_argv_test spawn_long_argv_test.c)
 set_tests_properties(spawn_long_argv_test_runs PROPERTIES

@@ -693,6 +693,11 @@ static DWORD CRT_WINAPI pthread_windows_start(void* arg) {
   void* base = 0;
   size_t size = 0;
 
+  /* First of all: anything that waits, as below and in pthread_start(), uses the current context. Without
+   * this one it makes a temporary context with an empty signal mask and registers that as a second
+   * signal state for this thread, which nothing removes. */
+  __crt_thread_set_current(&control->context);
+
   /* Record the real stack (the caller gave at most a size) for pthread_getattr_np(). */
   if ((control->attr.flags & CRT_PTHREAD_ATTR_FLAG_STACK_USER) == 0 &&
       __crt_sys_current_stack_bounds(&base, &size) == 0) {

@@ -115,8 +115,11 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   ([design](docs/design/windows_process_signals.md#process-groups-sig-04),
   [evidence](HISTORY.md#process-groups-of-fork-children-on-windows-sig-04)); Windows/arm64 not yet run.
   - [ ] Group `SIGTERM` misses orphaned members, native programs and children started before an `execve()`.
-- [ ] `kill_child_sigterm_test` `catch-thread` once got no handler within 15 s on Windows/x64 CI (`734a4bbf`);
-  192 loaded local runs did not reproduce it, cause unknown.
+- [x] `kill_child_sigterm_test` `catch-thread` got no handler on Windows/x64 CI: new threads registered a second,
+  stale signal state ([evidence](HISTORY.md#a-second-signal-state-per-thread-on-windows)); CI not yet rerun.
+- [ ] Windows `kill_child_sigterm_test` under load on two CPUs: `catch-blocked` once in a while returns from
+  `sigprocmask()` before the handler ran (likely the receiver takes the request first), and `exec-pending` failed
+  once (cause unknown).
 - [ ] `setjmp()`/`longjmp()` save no signal mask; Bionic's do (only `sigsetjmp()` does here).
 - [x] **SIG-05** Toybox `timeout` enabled
   ([limits](docs/design/windows_process_signals.md#toybox-timeout-sig-05),
