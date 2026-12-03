@@ -13,6 +13,30 @@ substantive update.
 
 ## 2026-12-03
 
+### Make macOS/arm64 pselect atomic
+
+`sigchld_siginfo_test` had timed out on repetition 12: a child could exit after
+the generation check but before the polling syscall. A scratch A/B probe
+sent `SIGCHLD` at that boundary: the old path ran the handler and returned 0
+at timeout; the new path kept the signal masked until the native wait and
+returned `-1/EINTR`. The production path has no probe hook. The
+[Darwin ABI and `ppoll()` limits](docs/design/signal_delivery.md#native-macosarm64-pselect)
+are documented separately.
+
+On macOS 27.2.1/arm64, `macos_pselect_test`, `pselect_sigchld_test`,
+`sigchld_siginfo_test`, and `kill_pid_domain_test` each passed 30 repetitions.
+The new test covers pending `SIGCHLD`, mask restoration, the original timeout,
+a descriptor above 64 in multiple sets, and `EBADF`/`EINVAL`. It also passed
+linked against `libc.dylib`; `dyld_info -imports` confirmed `_pselect` bound to
+CRT libc, and neither new private helper was exported. A fresh
+`cmake --build out/macos-atomic-signal-wait-20261203 --target crt-c-test c_shared`
+run had 154 passes and 3 skips, with no failures. The sandboxed run had
+localhost/socket permission failures; they cleared in the normal host run.
+
+Linux's atomic waits remain open. Windows was not changed or replayed. Intel
+macOS retains its existing fallback; this host has no x86_64 runtime and the
+full x86_64 cross-build stopped at an existing `mman.c` unused-parameter error.
+
 ### Windows SIGCHLD reports the child, and kill() errors follow the target (SIG-01, SIG-02, SIG-04)
 
 On Windows an `SA_SIGINFO` handler for `SIGCHLD` got a synthesized record (`si_code` 0, `si_status` 0, the

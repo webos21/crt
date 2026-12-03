@@ -68,12 +68,13 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 #### Atomic signal waits on Linux and macOS
 
-- [ ] Close the lost-wakeup window left by the [existing signal-generation check](docs/design/signal_delivery.md#pselect-atomicity)
-  before SIG-03. Use Linux `pselect6`/`ppoll` and Darwin `pselect` with private
-  ABI translation. Audit the same split mask/wait in macOS `ppoll()` and
-  document any limits. Add a deterministic `SIGCHLD` regression and repeat the
-  signal/process tests on Linux and macOS. Leave the Windows delivery backend
-  unchanged in this step.
+Close the [lost-wakeup window](docs/design/signal_delivery.md#pselect-atomicity)
+before SIG-03. Leave the Windows delivery backend unchanged in this step.
+
+- [x] macOS/arm64: native `pselect()` with private ABI translation; audit and
+  document the `ppoll()` limitation ([evidence](HISTORY.md#make-macosarm64-pselect-atomic)).
+- [ ] Linux: use native `pselect6`/`ppoll`, add deterministic `SIGCHLD`
+  regression coverage, and repeat the signal/process tests.
 
 #### Windows process signals and Toybox `timeout`
 

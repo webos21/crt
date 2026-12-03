@@ -438,24 +438,43 @@ that already happened. This is the textbook `pselect()` lost-wakeup problem,
 and it is precisely what GNU make's `jobserver_acquire()` comment documents
 relying on `pselect()` never doing.
 
-The fix adds `unsigned long __crt_signal_delivery_generation(void)`
+The first fix added `unsigned long __crt_signal_delivery_generation(void)`
 (`libc/include/private/crt_signal.h`), a monotonically increasing counter
 bumped in `signal.c`'s `deliver_signal()` every time a real handler actually
 runs (not for `SIG_IGN` or default disposition, matching real `EINTR`
-semantics: only a *caught* signal counts). `pselect()` reads it immediately
+semantics: only a *caught* signal counts). The fallback `pselect()` reads it immediately
 before and after its internal unblocking `sigprocmask()` call; if it changed,
 a signal was delivered as part of that exact call, and `pselect()` restores
 the mask and returns `-1`/`EINTR` immediately, exactly as a real atomic
 `pselect()` would.
 
-This does not add a raw atomic syscall (macOS/Linux still decompose the same
-way), so a genuinely concurrent delivery landing in the few instructions
-between the generation check and `select()` actually blocking remains a
-theoretical residual race. It closes the case that matters in practice and
-was actually observed: a signal (or several) already pending before the wait
-begins.
+That check handles delivery during the unmask call, not delivery after the
+check and before the wait. The residual race was reproduced with `SIGCHLD`
+on macOS and in a Linux/aarch64 replay. See the
+[macOS verification and remaining scope](../../HISTORY.md#make-macosarm64-pselect-atomic).
+
+### Native macOS/arm64 `pselect()`
+
+The arm64 PAL uses Darwin's [`pselect_nocancel` syscall](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/kern/syscalls.master),
+so the kernel owns both the temporary thread mask and the wait. This follows
+the same principle as [Bionic's `pselect6` wrapper](https://android.googlesource.com/platform/bionic/+/main/libc/bionic/poll.cpp)
+without using Linux's syscall ABI on Darwin. The PAL converts CRT fd sets to
+32-bit Darwin words and maps the Bionic signal numbers to Darwin mask bits.
+It passes a private copy of the timeout and returns Bionic errno values.
+Public types and library exports do not change. Linux, Windows, and the
+unqualified macOS/x86_64 path keep their existing implementations in this pass.
+
+Darwin does not offer a native `ppoll` syscall. macOS `ppoll()` still uses
+`poll()` so duplicate entries, descriptors above `FD_SETSIZE`, and per-entry
+`POLLHUP`/`POLLERR`/`POLLNVAL` retain their poll semantics. With a non-null
+mask, the generation check does **not** make the temporary mask atomic with
+the wait. Callers that need an atomic masked wait on select-compatible
+descriptors can use `pselect()` on macOS/arm64. With a null mask, `ppoll()`
+does not change the mask and does not have this split-mask race.
 
 ## Verification
+
+The following records are from the earlier generation-check work.
 
 - Full local macOS test suite: 71/71 passing after the backend, shared
   Mach-O helper, and `pselect()` changes.
