@@ -57,35 +57,12 @@ under an active tranche only to make its execution order legible.
 
 [Completed Dev SDK 0.5.0 release](HISTORY.md#close-the-dev-sdk-050-release-queue).
 
+[Completed Windows child signal reporting (SIG-01, SIG-02) and the SIG-04 Windows/arm64 replay](HISTORY.md#windows-sigchld-reports-the-child-and-kill-errors-follow-the-target-sig-01-sig-02-sig-04).
+
 Task IDs are scoped to their topic heading. Refer to the repository and topic
 when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
-
-### Windows child lifecycle and signal reporting
-
-Preserve positive-pid existence/access probes, `SIGKILL`, self-delivery and
-the [existing default actions](docs/design/signal_delivery.md#sending-a-signal-and-default-actions-2026-11-27),
-and the signal-killed wait status. Start with child-exit reporting and
-bounded cancellation tests, not general process groups or interactive job
-control. See [signal dispatch](docs/design/signal_delivery.md) and the
-[Windows signal verification plan](docs/design/signal_delivery.md#windows-verification).
-
-- [ ] **SIG-01** Define the Bionic-compatible PID-domain, errno, default-action
-  and `SIGCHLD` rules. Add bounded live/dead-pid and child/group tests, using
-  Linux and macOS as reference hosts. Recheck the `timeout` deadline failure
-  without changing the existing probe or `SIGKILL` behavior.
-- [ ] **SIG-02** Carry the actual child PID, exit reason and status from the
-  Windows child registry to the handler without changing the public
-  `siginfo_t` ABI. Test exit 7 (`CLD_EXITED`) and signal-caused exit, and preserve
-  `raise()` self-delivery, notifications pending while blocked, one
-  notification per observed state change, `pselect()` wakeups and single
-  reaping by `waitpid()` on Windows/x64 and Windows/arm64.
-- [ ] **SIG-04** (Windows/arm64 replay) Replay the existing owned spawn-group
-  cancellation on native Windows/arm64, including descendants that outlive
-  the leader. Retain the [Windows/x64 result](docs/acceptance/sdk_split_acceptance.md#windowsx64-owned-spawn-cancellation-2026-11-01).
-  Preserve the narrow `SIGKILL` scope and use documented OS APIs. General and
-  post-fork membership remain in Planned.
 
 ### Dev SDK ABI regression checks
 
@@ -108,7 +85,8 @@ completed release scope.
 
 #### Windows process signals and Toybox `timeout`
 
-Start cooperative delivery after SIG-01/02. Coordinate with
+Build cooperative delivery on the [SIG-01/02 rules](docs/design/signal_delivery.md#kill-and-the-pid-domain-2026-12-02).
+Coordinate with
 [crt-cli D6-01](https://github.com/webos21/crt-cli/blob/main/TODO.md#d6---packaging-and-automation)
 only where owned-child cancellation needs a new PAL capability. This is
 separate from [interactive job control](docs/design/job_control.md) and
@@ -118,7 +96,8 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   permissions, pending/coalescing and checkpoint rules. Do not equate SIGTERM
   with unconditional TerminateProcess; unsupported delivery must fail honestly.
 - [ ] **SIG-04** (remaining scope) Decide general process-group and post-fork
-  membership separately from the existing owned spawn-group contract.
+  membership separately from the existing owned spawn-group contract, which is
+  replayed on [Windows/arm64](docs/acceptance/sdk_split_acceptance.md#windowsarm64-owned-spawn-cancellation-replay-2026-12-03).
   Keep the narrow `SIGKILL` scope and use documented OS APIs.
 - [ ] **SIG-05** After the required signal and owned-group checks pass, qualify
   packaged `timeout`: deadline/status 124, preserve-status exit 7, and

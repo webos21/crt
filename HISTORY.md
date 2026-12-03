@@ -11,6 +11,68 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-03
+
+### Windows SIGCHLD reports the child, and kill() errors follow the target (SIG-01, SIG-02, SIG-04)
+
+On Windows an `SA_SIGINFO` handler for `SIGCHLD` got a synthesized record (`si_code` 0, `si_status` 0, the
+caller's own `si_pid`), so it could not learn which child ended or how. toybox `timeout` computes its exit
+status from `si_status` and `si_code != CLD_EXITED`, and would always have reported 128. Separately, `kill()` of
+a pid that does not exist returned `ENOSYS` for every catchable signal, and a `SIGCHLD` with the default action
+(ignore) still made `poll()` fail with `EINTR`, which a kernel does not do.
+
+The rules are written in
+[kill() and the pid domain](docs/design/signal_delivery.md#kill-and-the-pid-domain-2026-12-02) and
+[what a SIGCHLD handler receives](docs/design/signal_delivery.md#what-a-sigchld-handler-receives-2026-12-02),
+with Linux and macOS as the reference:
+
+- The child registry now describes each exit: `si_pid`, `si_code` (`CLD_EXITED` or `CLD_KILLED`) and `si_status`
+  (exit status or signal), through one decoding helper that `waitpid()` uses too, so the handler and the later
+  `waitpid()` cannot disagree. The public `siginfo_t` layout is unchanged. Each exit is reported once, stays
+  pending while `SIGCHLD` is blocked and is delivered at the same checkpoints as before, now also in
+  `sigsuspend()`.
+- Only a caught signal ends `poll()`, `pselect()` or `sigsuspend()`. The default action and `SIG_IGN` no longer do.
+- `kill()` looks at the target first: a pid or group that does not exist is `ESRCH` for every signal, `ENOSYS`
+  is left for a live target and a signal Windows cannot deliver, and a signal number outside `0..NSIG-1` is
+  `EINVAL`, as for `raise()`. The existence probe, `SIGKILL`, the owned spawn groups and `kill(0/-1)` behave as before.
+
+Two new ctests pin this on every host. `sigchld_siginfo_test` has three exit scenarios (exit 7, `SIGTERM`,
+`SIGKILL`) through `pselect()`, through unblocking and through `sigsuspend()`; two children; a copy of `timeout`'s
+handler left with `siglongjmp()`; the default action not interrupting `poll()`; and `raise(SIGCHLD)`.
+`kill_pid_domain_test` covers invalid signals, live, reaped and exited-but-unreaped children, a missing pid, and a
+process group with a descendant, with each Windows difference behind `#if`.
+
+Evidence, Windows 11 x64 (`windows-host-ninja-debug`):
+
+| | Before | After |
+| --- | --- | --- |
+| `kill_pid_domain_test` | failed: a catchable signal for a missing pid was `ENOSYS` | 30 of 30 runs passed |
+| `sigchld_siginfo_test` | failed: `si_pid` was not the child | 30 of 30 runs passed |
+| core CTest | | 179 tests, none failed, 6 skipped (the Linux and macOS fixtures and `fork_heap_snapshot`) |
+
+`pselect_sigchld_test` passed 20 of 20 and `windows_owned_spawn_group_test` passed in the core run. Removing the
+"a handler ran" condition from the `poll()` loop made `sigchld_siginfo_test` fail at the default-action case, so
+that case does check it. A fresh configure in a scratch directory registers both tests and downloads nothing.
+On Linux x86_64 (Ubuntu 26.04 in WSL2, clang 21.1.8) both tests passed 30 of 30 runs, and 10 of 10 pinned to one
+CPU; the same files, with no change to Linux code, are what the Windows expectations were taken from.
+
+`timeout` was not re-run: it is still disabled. Its deadline failure was rechecked by repeating its calls: with a
+live owned group `kill(-pid, SIGTERM)` is still `ENOSYS`, so the deadline is not enforced with the default signal,
+while `SIGKILL` and the `-k` escalation end the group ([status](docs/porting/toybox_applet_status.md)).
+
+The [PR 50 CI run](https://github.com/webos21/crt/actions/runs/46996871677) at `d1c9da3d` then passed on all five hosts, one run each.
+Both new tests and `pselect_sigchld_test` ran and passed on native Windows/x64, Windows/arm64, Linux/x86_64,
+Linux/aarch64 and macOS/arm64; core CTest had no failure (181 tests on each Windows host, 157 on each Linux
+host, 156 on macOS). Before that run Windows/arm64 had only compiled the five changed files with the project's
+flags retargeted at `aarch64-w64-windows-gnu`.
+
+SIG-04's replay is the same run's
+[Windows/arm64 owned-spawn result](docs/acceptance/sdk_split_acceptance.md#windowsarm64-owned-spawn-cancellation-replay-2026-12-03).
+
+Limits. The tests do not check what macOS answers to the probe of an exited, unreaped child, and that cell of the
+rules stays "not checked". Differences that remain are listed in the design document: a child reaped before its notification is delivered leaves no
+pending signal, the handler runs with `SIGCHLD` unblocked, and `waitpid()` does not take group ids.
+
 ## 2026-12-02
 
 ### Close the Dev SDK 0.5.0 release queue

@@ -74,6 +74,42 @@ in the core CTest on a Windows 11 x64 machine; macOS/x86_64 was not run and Linu
 before CI. The branch's `fork_thread_test` then exposed two older Windows `fork()` defects, fixed in
 [Windows fork emulation](windows_fork_emulation.md#fork-from-a-created-thread-2026-11-27).
 
+## kill() and the pid domain (2026-12-02)
+
+Linux and macOS are the reference: `kill()` goes to the kernel, which decides every case below.
+Windows has no signals to send to another process, so its rules say what is honest to offer.
+`kill_pid_domain_test` pins the part all hosts share and each Windows difference. The Linux and
+Windows columns were run. On macOS/arm64 the test passed in [CI](https://github.com/webos21/crt/actions/runs/46996871677), which covers the
+signal-number, missing-pid, live-child, `SIGKILL` and process-group rows; the refused-access and
+`pid` 0 / -1 rows follow the CRT's mapping in `process.c` and Darwin's `kill(2)`.
+
+| Case | Linux (kernel) | macOS | Windows |
+| --- | --- | --- | --- |
+| signal number | 0..64 are valid; checked after the pid lookup, so a missing pid is `ESRCH` even for a bad signal | `EINVAL` first for `sig < 0` or no Darwin equivalent | `EINVAL` first for `sig < 0` or `sig >= NSIG` (32), as `raise()`; there are no real-time signals |
+| live process, signal 0 | 0 | 0 | 0 |
+| live process, bad signal | `EINVAL` | `EINVAL` | `EINVAL` |
+| pid does not exist or is gone | `ESRCH` for every signal | `ESRCH` | `ESRCH` for every signal (a catchable signal used to give `ENOSYS`) |
+| exited child, not yet reaped (a zombie) | 0 | not checked | `ESRCH`: the exit is final for the probe, though the registry still holds the handle |
+| exists, access refused | `EPERM` | `EPERM` | `EPERM` (`OpenProcess` denied) |
+| `SIGKILL` | ends the process | same | `TerminateProcess()` with the tagged code; `waitpid()` reports "killed by `SIGKILL`" |
+| other signal, live other process | delivered | delivered | `ENOSYS`: Windows cannot deliver it ([SIG-03](../../TODO.md#windows-process-signals-and-toybox-timeout)) |
+| `pid` 0 or -1 | own group, every process | same | `ENOSYS` |
+| `pid < -1` (group) | any process group | same | only a group made by `posix_spawn()` with `POSIX_SPAWN_SETPGROUP`: a live one answers 0 to the probe, `SIGKILL` ends its Job Object including descendants that outlive the leader, another signal is `ENOSYS`; an empty, forgotten or foreign group is `ESRCH` for every signal |
+
+`waitpid()` takes a pid > 0 or -1 for the CRT's own children on Windows. 0 and a negative group id
+are `ECHILD`: waiting for a process group needs the general group membership that
+[job control](job_control.md) defers.
+
+A pid is only safe from reuse while the child is registered: the registry keeps its process handle
+until `waitpid()` reaps it. A pid of any other process can be reused at any time, on every host.
+
+The `timeout` deadline failure recorded in
+[Toybox applet status](../porting/toybox_applet_status.md) is the first case above that stays open:
+`kill(-pid, SIGTERM)` of a live owned group is `ENOSYS`, so `timeout` cannot end a child with its
+default signal, while `-s KILL` and the `-k` escalation reach `TerminateJobObject()`. A group that is
+already gone now reports `ESRCH` instead of `ENOSYS`, which is what a `timeout` that races the child's
+exit should see.
+
 ## Architecture
 
 A new private interface, `libc/include/private/crt_signal_backend.h`, sits
@@ -272,9 +308,11 @@ process `HANDLE` per not-yet-reaped child, and a process `HANDLE` becomes
 kernel-signaled the moment that process exits (that is what `WaitForSingle
 Object()` already polls for `waitpid()` itself).
 
-`__crt_windows_check_sigchld_pending()` (`syscall.c`) is the core of it: a
+`__crt_windows_take_sigchld()` (`syscall.c`) is the core of it: a
 cheap, non-blocking scan of that registry (`WaitForSingleObject(handle, 0)`
-per live child) that returns 1 the first time it finds a live child whose
+per live child) that returns 1 and describes the exit (see
+[what the handler receives](#what-a-sigchld-handler-receives-2026-12-02))
+the first time it finds a live child whose
 handle has become signaled *and* `SIGCHLD` is currently unblocked (checked
 via the existing `__crt_signal_get_mask()`), marking that child's slot in a
 new parallel `child_notified_table` so the same exit is not reported again --
@@ -285,13 +323,13 @@ later call -- once unblocked -- still finds the exit: this is what gives
 Windows the same "pending while blocked, delivered on unblock" behavior the
 real kernel provides for free on Linux/macOS.
 
-Two call sites use it, matching the two points a real kernel would actually
+Three call sites use it, matching the points a real kernel would actually
 need to deliver:
 
-- `__crt_signal_backend_set_mask()` (`signal_backend.c`): called every time
-  `sigprocmask()` changes the software mask. If a call unblocks `SIGCHLD`
-  and a child had already exited while it was blocked, this calls
-  `__crt_signal_dispatch(SIGCHLD)` synchronously, right there -- mirroring
+- `__crt_signal_backend_sigprocmask()` (`signal_backend.c`): called every time
+  `sigprocmask()` changes the mask. If a call unblocks `SIGCHLD`
+  and a child had already exited while it was blocked, this dispatches
+  each such exit synchronously, right there -- mirroring
   real kernel signal delivery happening on the way back to userspace from
   the *same* `sigprocmask()` syscall that does the unblocking on Linux/
   macOS. This is what `pselect()`'s existing atomicity check (see above)
@@ -302,9 +340,16 @@ need to deliver:
   is a hand-rolled busy-wait, not a single blocking syscall), covering a
   child that exits *while* a `pselect()`/`select()`/`poll()` call is
   genuinely blocked rather than having already exited beforehand.
+- `__crt_signal_backend_sigsuspend()`: the wait loop looks for a new exit on
+  each pass, so `sigsuspend()` returns `EINTR` after the handler ran.
 
-Because `__crt_signal_dispatch()` is called synchronously from whichever
-thread is already running `sigprocmask()` or `__crt_sys_poll()` -- never
+Only a caught signal ends a wait (2026-12-02). With the default action or
+`SIG_IGN` the exit is observed and counted as reported, and `poll()`,
+`pselect()` and `sigsuspend()` keep waiting, as on Linux and macOS; the call
+used to return `EINTR` for every child exit.
+
+Because `__crt_signal_dispatch_info()` is called synchronously from whichever
+thread is already running `sigprocmask()`, `sigsuspend()` or `__crt_sys_poll()` -- never
 from a separate background thread -- the handler still runs on the same
 thread that would have been "interrupted", matching real single-threaded
 POSIX signal delivery; no new locking or threading was introduced anywhere
@@ -317,6 +362,51 @@ cover interrupting a plain blocking `read()`/`write()`/etc with `EINTR`:
 those are single Win32 syscalls with no polling loop to hook a check into
 here, and making them interruptible would need a much larger overlapped-I/O
 rework -- out of scope for this fix.
+
+#### What a SIGCHLD handler receives (2026-12-02)
+
+The Windows path used to hand an `SA_SIGINFO` handler a synthesized record
+(`si_code` 0, `si_status` 0, `si_pid` of the caller), so a handler could not
+learn which child ended or how. toybox `timeout` computes its exit status from
+exactly those fields, `si_status + ((si_code != CLD_EXITED) << 7)`, in a handler
+it leaves with `siglongjmp()`, and so always reported 128.
+
+The record now describes the child, with the same decoding `waitpid()` uses for
+that child (one helper in `syscall.c`):
+
+| Field | Value |
+| --- | --- |
+| `si_signo` | `SIGCHLD` |
+| `si_pid` | the child that ended |
+| `si_uid` | `geteuid()` (0 on Windows) |
+| `si_code` | `CLD_EXITED`, or `CLD_KILLED` when the exit code carries `CRT_EXIT_SIGNAL_TAG` |
+| `si_status` | the exit status (low eight bits), or the terminating signal |
+| `si_utime`, `si_stime` | 0 |
+
+`CLD_DUMPED`, `CLD_STOPPED`, `CLD_TRAPPED` and `CLD_CONTINUED` are never reported:
+Windows children neither dump core in this sense nor stop (see
+[job control](job_control.md)). The public `siginfo_t` layout is unchanged.
+
+One exit is reported once; with several children ended while `SIGCHLD` was blocked,
+each gets its own handler call, in registry order. A Linux kernel may coalesce
+them into one call, so a handler has to loop on `waitpid(-1, WNOHANG)` anyway; both
+behaviours satisfy that. `waitpid()` still reaps each child once and returns the
+status the handler saw.
+
+Where the Windows path stays different from Linux and macOS:
+
+- A child that `waitpid()` reaps before its notification is delivered leaves no
+  pending `SIGCHLD`; a kernel keeps the signal pending.
+- The handler runs with `SIGCHLD` unblocked: the software path does not add the
+  signal or `sa_mask` to the mask while it runs, as an asynchronous delivery does.
+- Delivery happens only at the checkpoints above. A thread blocked in `read()` or
+  `waitpid()` is not interrupted.
+
+`sigchld_siginfo_test` covers all of this on every host: exit 7, a signal-caused
+exit (`SIGTERM`, `SIGKILL`), delivery through `pselect()`, through unblocking and
+through `sigsuspend()`, no second delivery of the same exit, two children, the
+`timeout`-style handler with `siglongjmp()`, the default action not interrupting
+`poll()`, and `raise(SIGCHLD)` self-delivery including a blocked one.
 
 Apart from `SIGCHLD` and the thread-directed delivery above, signals are
 software `signal_actions[]` bookkeeping delivered within this process.

@@ -3245,32 +3245,50 @@ static void forget_child_process_at(int index) {
   child_notified_table[index] = 0;
 }
 
-/* Real SIGCHLD delivery for Windows -- see docs/design/signal_delivery.md,
- * "Windows". Windows has no kernel mechanism that generates an async
- * child-exit signal, so this replaces one: it is a cheap, synchronous,
- * non-blocking scan of the existing child registry (child_process_table),
- * called from the two places a real SIGCHLD would actually need to be
- * observed --  __crt_signal_backend_set_mask() below (the "child already
- * exited while SIGCHLD was blocked, now being unblocked" case, matching
- * real kernel signal delivery happening synchronously inside the unblocking
- * sigprocmask() syscall) and __crt_sys_poll()'s own blocking loop (the
- * "child exits while genuinely blocked in select()/poll()/pselect()" case).
+long __crt_sys_geteuid(void);
+
+/* The one reading of a Windows exit code that waitpid() and SIGCHLD share (see CRT_EXIT_SIGNAL_TAG):
+ * a code tagged for a signal means "killed by that signal", anything else is an exit status.
+ * `killed` is 1 or 0; `value` is the signal number or the low eight bits of the exit code. */
+static void decode_child_exit(DWORD exit_code, int* killed, int* value) {
+  if ((exit_code & 0xFFFF0000UL) == CRT_EXIT_SIGNAL_TAG) {
+    *killed = 1;
+    *value = (int)(exit_code & 0x7f);
+  } else {
+    *killed = 0;
+    *value = (int)exit_code & 0xff;
+  }
+}
+
+/* The wait status waitpid() stores for that exit code. */
+static int child_wait_status(DWORD exit_code) {
+  int killed;
+  int value;
+
+  decode_child_exit(exit_code, &killed, &value);
+  return killed ? value : value << 8;
+}
+
+/* Real SIGCHLD delivery for Windows -- see docs/design/signal_delivery.md, "Windows (SIGCHLD)".
+ * Windows has no kernel mechanism that generates an async child-exit signal, so this replaces one:
+ * a cheap, synchronous, non-blocking scan of the child registry (child_process_table), called from
+ * the places a real SIGCHLD would need to be observed -- __crt_signal_backend_sigprocmask() (a child
+ * exited while SIGCHLD was blocked, now unblocked, as the kernel delivers inside the unblocking
+ * sigprocmask()), __crt_signal_backend_sigsuspend() and __crt_sys_poll()'s blocking loop (a child
+ * exits while the call waits).
  *
- * Returns 1 (and marks the exited child's slot in child_notified_table so
- * it is not reported again) if SIGCHLD is currently unblocked *and* at
- * least one live, not-yet-reaped child has exited since it was last
- * observed; 0 otherwise (including "SIGCHLD is currently blocked", in
- * which case the exit -- if any -- is deliberately left unmarked so a
- * later check, once unblocked, still finds it: this is what gives Windows
- * the same "pending while blocked, delivered on unblock" behavior the real
- * kernel provides for free on Linux/macOS). Caller is responsible for
- * actually calling __crt_signal_dispatch(SIGCHLD) when this returns 1 --
- * kept separate so callers that also need to return -EINTR (the poll loop)
- * or just fall through (set_mask) can do so without this function making
- * that decision for them. */
-int __crt_windows_check_sigchld_pending(void) {
+ * Takes one previously-unobserved exit out of the registry and describes it the way a kernel's
+ * SIGCHLD does: si_pid is the child, si_code is CLD_EXITED (si_status is the exit status) or
+ * CLD_KILLED (si_status is the signal), decoded exactly as waitpid() will report the same child.
+ * si_utime and si_stime stay 0. The exit's slot in child_notified_table is marked, so it is not
+ * reported again: SIGCHLD is edge-triggered. If SIGCHLD is blocked nothing is marked, so a later
+ * call, once unblocked, still finds the exit: "pending while blocked, delivered on unblock".
+ * Several exits seen at once are returned one per call, in registry order; the registry is not
+ * changed otherwise, waitpid() reaps. Returns 1 and fills `info` (which may be null), or 0 when
+ * SIGCHLD is blocked or nothing new has exited. The caller dispatches the signal: it alone knows
+ * whether the call must also return -EINTR (the poll loop) or just go on. */
+int __crt_windows_take_sigchld(siginfo_t* info) {
   sigset64_t mask;
-  int found = 0;
   int i;
 
   __crt_signal_get_mask(&mask);
@@ -3278,15 +3296,30 @@ int __crt_windows_check_sigchld_pending(void) {
     return 0;
   }
   for (i = 0; i < CRT_FD_TABLE_SIZE; ++i) {
+    DWORD exit_code = 127; /* waitpid()'s own default if the code cannot be read */
+    int killed;
+    int value;
+
     if (child_process_table[i] == 0 || child_notified_table[i] != 0) {
       continue;
     }
-    if (WaitForSingleObject(child_process_table[i], 0) == CRT_WAIT_OBJECT_0) {
-      child_notified_table[i] = 1;
-      found = 1;
+    if (WaitForSingleObject(child_process_table[i], 0) != CRT_WAIT_OBJECT_0) {
+      continue;
     }
+    child_notified_table[i] = 1;
+    if (info != 0) {
+      (void)GetExitCodeProcess(child_process_table[i], &exit_code);
+      decode_child_exit(exit_code, &killed, &value);
+      memset(info, 0, sizeof(*info));
+      info->si_signo = SIGCHLD;
+      info->si_code = killed ? CLD_KILLED : CLD_EXITED;
+      info->si_pid = (pid_t)child_pid_table[i];
+      info->si_uid = (uid_t)__crt_sys_geteuid();
+      info->si_status = value;
+    }
+    return 1;
   }
-  return found;
+  return 0;
 }
 
 static time_t filetime_to_time(const struct crt_filetime* ft) {
@@ -5186,9 +5219,19 @@ long __crt_sys_poll(struct pollfd* fds, unsigned long nfds, int timeout) {
      * ever called (that earlier case is covered by
      * __crt_signal_backend_set_mask()'s own check, see
      * libc/src/arch/windows/common/signal_backend.c). */
-    if (__crt_windows_check_sigchld_pending()) {
-      __crt_signal_dispatch(SIGCHLD);
-      return -EINTR;
+    {
+      siginfo_t child_info;
+
+      while (__crt_windows_take_sigchld(&child_info)) {
+        unsigned long generation = __crt_signal_delivery_generation();
+
+        __crt_signal_dispatch_info(SIGCHLD, &child_info, 0);
+        /* Only a caught signal interrupts the call, as in the kernel: with the default action or
+         * SIG_IGN the exit is observed (and counted as reported) and poll() goes on waiting. */
+        if (__crt_signal_delivery_generation() != generation) {
+          return -EINTR;
+        }
+      }
     }
     if (timeout < 0) {
       Sleep(1);
@@ -8237,16 +8280,22 @@ long __crt_sys_fchown(int fd, unsigned int owner, unsigned int group) {
   return 0;
 }
 
-/* kill(pid, sig) for a process other than the caller. Windows has no signals; what is honest to
- * offer is the existence probe (sig 0) and SIGKILL, which cannot be caught on any system and so is
- * exactly TerminateProcess(). Negative group ids address only this process's owned spawn jobs;
- * TerminateJobObject also cancels their descendants/nested jobs. Catchable signals, kill(0/-1)
- * and arbitrary external groups remain unsupported; no process-name or PID-tree enumeration. */
+/* kill(pid, sig) for a process other than the caller; the rules are in docs/design/signal_delivery.md,
+ * "kill() and the pid domain". Windows has no signals; what is honest to offer is the existence
+ * probe (sig 0) and SIGKILL, which cannot be caught on any system and so is exactly
+ * TerminateProcess(). Negative group ids address only this process's owned spawn jobs;
+ * TerminateJobObject also cancels their descendants/nested jobs.
+ *
+ * The target comes first, as in the kernel's lookup: one that does not exist is ESRCH whatever the
+ * signal, one that exists but cannot be opened is EPERM, and ENOSYS is left for a live target and a
+ * signal Windows cannot deliver. A group that is not one of this process's owned jobs does not
+ * exist for this purpose. kill(0/-1) is not supported (ENOSYS); no process-name or PID-tree
+ * enumeration. The public kill() has already rejected a signal number outside 0..NSIG-1. */
 long __crt_sys_kill(long pid, int sig) {
   HANDLE process;
   DWORD error;
 
-  if (pid < -1 && (sig == 0 || sig == 9 /* SIGKILL */)) {
+  if (pid < -1) {
     DWORD group = (DWORD)(0UL - (unsigned long)pid);
     int i;
     long result = -ESRCH;
@@ -8261,9 +8310,11 @@ long __crt_sys_kill(long pid, int sig) {
         owned_spawn_pids[i] = 0;
       } else if (sig == 0) {
         result = 0;
-      } else {
+      } else if (sig == 9 /* SIGKILL */) {
         result = TerminateJobObject(owned_spawn_jobs[i], CRT_EXIT_SIGNAL_TAG | (unsigned int)sig)
             ? 0 : -map_windows_error(GetLastError());
+      } else {
+        result = -ENOSYS; /* a live group, a signal Windows cannot deliver */
       }
       break;
     }
@@ -8273,24 +8324,29 @@ long __crt_sys_kill(long pid, int sig) {
   if (sig == 0 && pid == (long)GetCurrentProcessId()) {
     return 0;
   }
-  if (pid <= 0 || (sig != 0 && sig != 9 /* SIGKILL */)) {
+  if (pid <= 0) {
     return -ENOSYS;
   }
-  process = OpenProcess(sig == 0 ? 0x1000UL /* PROCESS_QUERY_LIMITED_INFORMATION */
-                                 : (0x0001UL /* PROCESS_TERMINATE */ | 0x1000UL),
+  process = OpenProcess(sig == 9 /* SIGKILL */
+                            ? (0x0001UL /* PROCESS_TERMINATE */ | 0x1000UL)
+                            : 0x1000UL /* PROCESS_QUERY_LIMITED_INFORMATION */,
                         0, (DWORD)pid);
   if (process == 0) {
     error = GetLastError();
     return error == 5 /* ERROR_ACCESS_DENIED */ ? -EPERM : -ESRCH;
   }
-  if (sig == 0) {
+  if (sig != 9 /* SIGKILL */) {
     DWORD code = 0;
     BOOL known = GetExitCodeProcess(process, &code);
 
     CloseHandle(process);
     /* A process that has exited but whose object is still referenced is gone for this purpose
      * (a POSIX zombie would answer 0; nothing here depends on that difference). */
-    return known && code != 259 /* STILL_ACTIVE */ ? -ESRCH : 0;
+    if (known && code != 259 /* STILL_ACTIVE */) {
+      return -ESRCH;
+    }
+    /* Live: the probe succeeds, any other signal but SIGKILL is one Windows cannot deliver. */
+    return sig == 0 ? 0 : -ENOSYS;
   }
   if (!TerminateProcess(process, (unsigned int)(CRT_EXIT_SIGNAL_TAG | (unsigned int)sig))) {
     long result = fail_last_error();
@@ -9099,8 +9155,7 @@ long __crt_sys_waitpid(long pid, int* status, int options) {
     private_wait_process = 0;
     private_wait_pid = 0;
     if (status != 0) {
-      *status = (exit_code & 0xFFFF0000UL) == CRT_EXIT_SIGNAL_TAG ? (int)(exit_code & 0x7f)
-                                                                  : ((int)exit_code & 0xff) << 8;
+      *status = child_wait_status(exit_code);
     }
     return (long)child_pid;
   }
@@ -9162,8 +9217,7 @@ long __crt_sys_waitpid(long pid, int* status, int options) {
   CloseHandle(process);
   crt_debug_handle_count("after_waitpid_reap_handles");
   if (status != 0) {
-    *status = (exit_code & 0xFFFF0000UL) == CRT_EXIT_SIGNAL_TAG ? (int)(exit_code & 0x7f)
-                                                                : ((int)exit_code & 0xff) << 8;
+    *status = child_wait_status(exit_code);
   }
   return (long)child_pid;
 }
