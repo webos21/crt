@@ -13,7 +13,7 @@ substantive update.
 
 ## 2026-12-03
 
-### Windows SIGCHLD reports the child, and kill() errors follow the target (SIG-01, SIG-02)
+### Windows SIGCHLD reports the child, and kill() errors follow the target (SIG-01, SIG-02, SIG-04)
 
 On Windows an `SA_SIGINFO` handler for `SIGCHLD` got a synthesized record (`si_code` 0, `si_status` 0, the
 caller's own `si_pid`), so it could not learn which child ended or how. toybox `timeout` computes its exit
@@ -60,10 +60,17 @@ CPU; the same files, with no change to Linux code, are what the Windows expectat
 live owned group `kill(-pid, SIGTERM)` is still `ENOSYS`, so the deadline is not enforced with the default signal,
 while `SIGKILL` and the `-k` escalation end the group ([status](docs/porting/toybox_applet_status.md)).
 
-Not done here. Windows/arm64 only compiled the five changed files with the project's flags retargeted at
-`aarch64-w64-windows-gnu`; its native result comes from the CI run of the pull request. macOS did not run the
-new tests locally, and the macOS column of the rules follows the CRT's code and Darwin's documentation. Differences
-that remain are listed in the design document: a child reaped before its notification is delivered leaves no
+The [PR 50 CI run](https://github.com/webos21/crt/actions/runs/46996871677) at `d1c9da3d` then passed on all five hosts, one run each.
+Both new tests and `pselect_sigchld_test` ran and passed on native Windows/x64, Windows/arm64, Linux/x86_64,
+Linux/aarch64 and macOS/arm64; core CTest had no failure (181 tests on each Windows host, 157 on each Linux
+host, 156 on macOS). Before that run Windows/arm64 had only compiled the five changed files with the project's
+flags retargeted at `aarch64-w64-windows-gnu`.
+
+SIG-04's replay is the same run's
+[Windows/arm64 owned-spawn result](docs/acceptance/sdk_split_acceptance.md#windowsarm64-owned-spawn-cancellation-replay-2026-12-03).
+
+Limits. The tests do not check what macOS answers to the probe of an exited, unreaped child, and that cell of the
+rules stays "not checked". Differences that remain are listed in the design document: a child reaped before its notification is delivered leaves no
 pending signal, the handler runs with `SIGCHLD` unblocked, and `waitpid()` does not take group ids.
 
 ## 2026-12-02

@@ -1051,6 +1051,22 @@ signals and Toybox timeout acceptance remain open. No applet was enabled,
 upstream source patched, production lock adopted, release published or STATUS
 updated. Previous failed identities and binaries are preserved.
 
+## Windows/arm64 Owned Spawn Cancellation Replay (2026-12-03)
+
+**Pass, in-tree core CTest on a native hosted runner.** In the
+[CI run of PR 50](https://github.com/webos21/crt/actions/runs/46996871677) at `d1c9da3d`, the `windows-arm64`
+job (`windows-11-arm`) ran
+[`windows_owned_spawn_group_test`](../../libc/tests/windows_owned_spawn_group_test.c) on that commit's
+build and passed in 12.57 seconds; the `windows-x64` job passed it in 10.95 seconds. The test covers
+ordinary and native spawn, a live and a reaped leader, termination of a descendant that outlives the
+leader, sibling survival, 80 failed and successful spawn cycles and the unsupported group attributes.
+Core CTest on that job had no failure in 181 tests.
+
+This replays the PAL behaviour of the Windows/x64 result above, not its procedure: no clean producer
+clone, SDK package or consumer replay was made, and the CLI's owned-tree timeout was not re-run on
+Windows/arm64. The scope is still `SIGKILL` of owned spawn groups; general and post-fork membership
+remain open.
+
 ## macOS/arm64 Latest-source CLI Replay (2026-11-01)
 
 **Pass, local/unpromoted producer gates and bounded native consumer.** Clean

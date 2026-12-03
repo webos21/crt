@@ -79,8 +79,9 @@ before CI. The branch's `fork_thread_test` then exposed two older Windows `fork(
 Linux and macOS are the reference: `kill()` goes to the kernel, which decides every case below.
 Windows has no signals to send to another process, so its rules say what is honest to offer.
 `kill_pid_domain_test` pins the part all hosts share and each Windows difference. The Linux and
-Windows columns were run; the macOS column follows the CRT's own mapping in `process.c` and Darwin's
-`kill(2)`, and the new tests ran there only in CI.
+Windows columns were run. On macOS/arm64 the test passed in [CI](https://github.com/webos21/crt/actions/runs/46996871677), which covers the
+signal-number, missing-pid, live-child, `SIGKILL` and process-group rows; the refused-access and
+`pid` 0 / -1 rows follow the CRT's mapping in `process.c` and Darwin's `kill(2)`.
 
 | Case | Linux (kernel) | macOS | Windows |
 | --- | --- | --- | --- |
