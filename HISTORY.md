@@ -13,6 +13,18 @@ substantive update.
 
 ## 2026-12-03
 
+### Unofficial `crt-cli` replay on merged `main` (Windows 11/x64)
+
+After PR #55 (`513d00ae`) the [replay with signal delivery](#replay-crt-cli-cancellation-with-signal-delivery-unofficial)
+was run again: libc, startup objects, headers, `mksh` and `toybox` rebuilt from `main`, overlaid on the same older
+dev SDK, and the driver rebuilt from `crt-cli` `1c6b90b`. Three runs, and one with `run.py` and its children confined
+to two CPUs (affinity `0x3`), matched the earlier results in all 16 rows (times ignored): timeouts, completion and
+the `SIGTERM` cancellations left no processes; the positive-PID `SIGKILL` control left the `sleep` pair, as designed.
+
+This checks that cancellation still behaves, not the thread-start fix itself (`windows_thread_start_state_test` and
+CI cover that). It is not an acceptance of a CLI or SDK: neither the `crt-cli` executable nor a packaged SDK was
+used. Inputs and result files are kept locally in `out/crt-cli-cancel-replay-20261203/` (untracked).
+
 ### A second signal state per thread on Windows
 
 `kill_child_sigterm_test` `catch-thread` failed twice on Windows/x64 CI (`734a4bbf`, `15057a3a`). 192 loaded runs on
@@ -22,7 +34,8 @@ context with an empty mask and registered it as a signal state that nothing remo
 two kernel handles leaked per thread. A process signal could then be aimed at the stale state, which is never in a
 CRT wait, and retried injection while the thread slept on the other state's event. `pthread_windows_start()` now
 sets the context first. `windows_thread_start_state_test` failed before the change (handles 101 to 901 over 400
-threads) and passes with it; with the change 40 of 40 two-CPU runs passed.
+threads) and passes with it; with the change 40 of 40 two-CPU runs passed. All PR #55 CI jobs passed at `da19bf09`,
+including Windows x64 and arm64.
 
 Native threads that were not made by `pthread_create()` still get a context on first use and never detach it.
 

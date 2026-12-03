@@ -95,7 +95,8 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
     spawned and exec'd children keep ignored dispositions
     ([evidence](HISTORY.md#windows-relaunch-pairs-end-together-and-children-keep-ignored-signals-sig-03-prerequisites)).
   - [ ] Replay `crt-cli` cancellation with a packaged SDK that contains the relaunch change; so far only an
-    [unofficial driver replay](HISTORY.md#unofficial-crt-cli-cancellation-replay-windows-11x64) on x64.
+    [unofficial driver replay](HISTORY.md#unofficial-crt-cli-cancellation-replay-windows-11x64) on x64,
+    [repeated with signal delivery on merged `main`](HISTORY.md#unofficial-crt-cli-replay-on-merged-main-windows-11x64).
   - [x] How accepted requests cross `execve()`: the successor takes over the same channel
     ([design](docs/design/windows_process_signals.md#execve-forwarding)).
   - [x] Parent-created channel, claim, default and ignored dispositions
@@ -116,7 +117,7 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   [evidence](HISTORY.md#process-groups-of-fork-children-on-windows-sig-04)); Windows/arm64 not yet run.
   - [ ] Group `SIGTERM` misses orphaned members, native programs and children started before an `execve()`.
 - [x] `kill_child_sigterm_test` `catch-thread` got no handler on Windows/x64 CI: new threads registered a second,
-  stale signal state ([evidence](HISTORY.md#a-second-signal-state-per-thread-on-windows)); CI not yet rerun.
+  stale signal state ([evidence](HISTORY.md#a-second-signal-state-per-thread-on-windows)); PR #55 CI passed.
 - [ ] Windows `kill_child_sigterm_test` under load on two CPUs: `catch-blocked` once in a while returns from
   `sigprocmask()` before the handler ran (likely the receiver takes the request first), and `exec-pending` failed
   once (cause unknown).
