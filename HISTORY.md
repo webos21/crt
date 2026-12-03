@@ -13,6 +13,22 @@ substantive update.
 
 ## 2026-12-03
 
+### Make Linux pselect and ppoll atomic
+
+`pselect()` and `ppoll()` on Linux now issue Bionic's single `pselect6`/`ppoll` system call instead of unblocking
+and then waiting. The new `linux_atomic_wait_test` traces the system calls and queues `SIGCHLD` at the wait's
+entry; with the previous implementation it fails deterministically (two `rt_sigprocmask` calls and a `ppoll`
+without a mask). Writing it also showed the emulated `pselect()` counting descriptors rather than ready bits;
+the native call has the kernel's count. `select()` keeps the per-descriptor count.
+The first build added the new file to `libc.a` only, which would have dropped both symbols from `libc.so` while
+every static test passed; a shared-linked run of the test now covers that.
+
+On Ubuntu 26.04/x86_64 (kernel 7.0.0-44, Clang/LLD 21.1.8) the Release core passes 184/184 (one existing
+architecture skip). 39 signal, process and descriptor tests pass 30 repetitions (run before the shared-library
+source list was fixed; `libc.a` is unchanged by that fix), and the four atomic-wait and `SIGCHLD` tests pass 30
+repetitions after it. The Linux/aarch64 sources compile; nothing was run on aarch64, and the GNU make jobserver
+port build was not repeated ([design](docs/design/signal_delivery.md#native-linux-pselect-and-ppoll)).
+
 ### Make macOS/arm64 pselect atomic
 
 `sigchld_siginfo_test` had timed out on repetition 12: a child could exit after

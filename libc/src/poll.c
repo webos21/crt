@@ -49,6 +49,7 @@ int poll(struct pollfd* fds, nfds_t nfds, int timeout) {
   return (int)normalize_poll_result(result);
 }
 
+#if !defined(CRT_TARGET_OS_LINUX)
 /* Wayland uses ppoll() on every host. This poll()-based implementation
  * preserves per-entry revents, but replacing the mask and entering the wait
  * are not atomic. The generation check only covers delivery during unmask. */
@@ -96,6 +97,7 @@ int ppoll(struct pollfd* fds, nfds_t nfds, const struct timespec* tmo_p, const s
   }
   return result;
 }
+#endif
 
 static int select_has_fd(const fd_set* set, int fd) {
   return set != 0 && FD_ISSET(fd, set);
@@ -188,7 +190,8 @@ int select(
   return ready;
 }
 
-#if !(defined(CRT_TARGET_OS_MACOS) && defined(__aarch64__))
+/* Linux and macOS/arm64 define pselect() with a native atomic mask-and-wait under src/arch/. */
+#if !defined(CRT_TARGET_OS_LINUX) && !(defined(CRT_TARGET_OS_MACOS) && defined(__aarch64__))
 int pselect(
     int nfds,
     fd_set* readfds,

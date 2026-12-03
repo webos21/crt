@@ -461,8 +461,8 @@ the same principle as [Bionic's `pselect6` wrapper](https://android.googlesource
 without using Linux's syscall ABI on Darwin. The PAL converts CRT fd sets to
 32-bit Darwin words and maps the Bionic signal numbers to Darwin mask bits.
 It passes a private copy of the timeout and returns Bionic errno values.
-Public types and library exports do not change. Linux, Windows, and the
-unqualified macOS/x86_64 path keep their existing implementations in this pass.
+Public types and library exports do not change. Windows and the unqualified
+macOS/x86_64 path keep the fallback; Linux is described below.
 
 Darwin does not offer a native `ppoll` syscall. macOS `ppoll()` still uses
 `poll()` so duplicate entries, descriptors above `FD_SETSIZE`, and per-entry
@@ -471,6 +471,22 @@ mask, the generation check does **not** make the temporary mask atomic with
 the wait. Callers that need an atomic masked wait on select-compatible
 descriptors can use `pselect()` on macOS/arm64. With a null mask, `ppoll()`
 does not change the mask and does not have this split-mask race.
+
+### Native Linux `pselect()` and `ppoll()`
+
+`libc/src/arch/linux/common/pselect.c` follows Bionic's wrappers: one `pselect6` or `ppoll` system call
+installs the temporary mask, waits and restores the old mask, with a private copy of the timeout. The
+generation check is no longer used on Linux. Two behaviors change with it: `ppoll()` keeps the nanosecond
+timeout, and `pselect()` has the kernel's semantics, so it returns the number of ready *bits* and, as in
+Bionic, adds no `FD_SETSIZE` check of its own. `select()` is still emulated on `poll()` and counts each
+ready descriptor once.
+
+A pending signal does not distinguish the old sequence from an atomic wait, and the window between the
+generation check and the wait is not something a timing test hits reliably. `linux_atomic_wait_test`
+therefore traces its child with `ptrace`: between two markers there must be exactly one `pselect6`/`ppoll`
+carrying a mask and no `rt_sigprocmask`, and a blocked `SIGCHLD` queued as that call is entered must end it
+with `EINTR`. It skips where `ptrace` or `PTRACE_GET_SYSCALL_INFO` (Linux 5.3) is unavailable. It runs
+against `libc.a` and `libc.so`.
 
 ## Verification
 
