@@ -20,6 +20,8 @@ typedef struct crt_signal_state {
   volatile long long inject_serial; /* number of the last interruption (Windows; see signal_backend.c) */
   volatile long long inject_word;   /* its handshake with the redirected thread (serial * 4 + phase) */
   volatile unsigned long handler_runs; /* handlers run on this thread so far (sigsuspend() waits for a change) */
+  volatile unsigned long interrupts;   /* of those, handlers without SA_RESTART */
+  volatile unsigned long wait_baseline; /* ppoll()/pselect(): handler_runs before the mask, plus 1 */
   volatile long in_wait;      /* 1 while the thread is parked in an interruptible CRT wait */
   void* volatile wait_address; /* the address that wait is parked on (0: a handle wait) */
   void* wake_event;           /* auto-reset event: signalled when a signal becomes pending */

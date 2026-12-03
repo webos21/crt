@@ -1,7 +1,8 @@
 # Windows Process-Directed Signals (SIG-03)
 
 Status: **accepted** (2026-12-03). The four prerequisites and delivery to default, ignored and
-caught dispositions are implemented; the wait table and `execve()` forwarding are not. Linux and macOS use the kernel and are the behavior reference.
+caught dispositions are implemented; and the wait table are implemented;
+`execve()` forwarding is not. Linux and macOS use the kernel and are the behavior reference.
 This builds on [signal delivery](signal_delivery.md#kill-and-the-pid-domain-2026-12-02) and its
 thread-directed Windows backend. Interactive [job control](job_control.md) and console Ctrl-C are not part of it.
 
@@ -127,6 +128,10 @@ The last row delays a caught handler only. It does not affect the default action
 `pselect()`/`ppoll()` must record the thread's handler-run count before installing the temporary mask and test
 it in the wait loop, so delivery between the two is not lost. `waitpid(-1)` with a full child table cannot add a
 wake event and waits in short slices instead.
+
+The rules apply to any caught handler that interrupts the wait, `pthread_kill()` included. `SA_RESTART` is read
+from the action in force when the handler runs. `system()` and `pclose()` retry their `waitpid()`, as Bionic's
+do. `nanosleep()` still does not report the remaining time.
 
 ## `execve()` forwarding
 

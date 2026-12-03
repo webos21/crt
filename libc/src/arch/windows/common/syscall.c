@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include <private/crt_signal_channel.h>
+#include <private/crt_signal_wait.h>
 #include <private/crt_atomic.h>
 #include <private/crt_fd_table.h>
 #include <private/crt_fork_memcopy.h>
@@ -5193,16 +5194,27 @@ static short poll_eventfd(int fd, short events) {
   return revents;
 }
 
+/* One step of a polling wait, during which a signal sent to this thread is run as the step ends. */
+static void signal_poll_pause(void) {
+  if (!__crt_windows_signal_wait_begin(0)) {
+    Sleep(1);
+  }
+  (void)__crt_windows_signal_wait_end();
+}
+
 long __crt_sys_poll(struct pollfd* fds, unsigned long nfds, int timeout) {
   unsigned long i;
   long ready;
   DWORD slept = 0;
   long long qpc_frequency = 0;
   long long qpc_start = 0;
+  unsigned long runs;
 
   if (fds == 0 && nfds != 0) {
     return -EFAULT;
   }
+  runs = __crt_windows_signal_wait_baseline();
+  runs = runs != 0 ? runs - 1 : __crt_windows_signal_handler_runs();
   if (timeout > 0 &&
       (!QueryPerformanceFrequency(&qpc_frequency) || qpc_frequency <= 0 || !QueryPerformanceCounter(&qpc_start))) {
     qpc_frequency = 0;
@@ -5232,8 +5244,16 @@ long __crt_sys_poll(struct pollfd* fds, unsigned long nfds, int timeout) {
         ++ready;
       }
     }
-    if (ready != 0 || timeout == 0) {
+    if (ready != 0) {
       return ready;
+    }
+    /* A caught handler ran since the call began (or since ppoll() changed the mask): EINTR
+     * whatever its SA_RESTART, as in the kernel. */
+    if (__crt_windows_signal_handler_runs() != runs) {
+      return -EINTR;
+    }
+    if (timeout == 0) {
+      return 0;
     }
     /* About to actually block (Sleep(1) below, possibly repeatedly): this is
      * the Windows equivalent of the point a real blocking select()/poll()
@@ -5259,7 +5279,7 @@ long __crt_sys_poll(struct pollfd* fds, unsigned long nfds, int timeout) {
       }
     }
     if (timeout < 0) {
-      Sleep(1);
+      signal_poll_pause();
       continue;
     }
     /* Measure the timeout against real elapsed time, not iterations:
@@ -5278,7 +5298,7 @@ long __crt_sys_poll(struct pollfd* fds, unsigned long nfds, int timeout) {
     if (qpc_frequency <= 0 && slept >= (DWORD)timeout) {
       return 0;
     }
-    Sleep(1);
+    signal_poll_pause();
     ++slept;
   } while (1);
 }
@@ -9196,6 +9216,46 @@ long __crt_sys_posix_spawn(
 #undef application_path
 }
 
+/* Blocks until one of `count` (at most 64) children exits, or until a handler installed without
+ * SA_RESTART runs on this thread: returns the child's index, -EINTR, or another negative errno. */
+static long wait_for_children(const HANDLE* handles, DWORD count) {
+  HANDLE all[CRT_FD_TABLE_SIZE];
+  unsigned long interrupts = __crt_windows_signal_interrupts();
+
+  memcpy(all, handles, count * sizeof(all[0]));
+  for (;;) {
+    HANDLE wake;
+    DWORD waiting = count;
+    DWORD result = CRT_WAIT_TIMEOUT;
+    DWORD milliseconds = CRT_INFINITE;
+    int blocked = __crt_windows_signal_wait_begin(0);
+
+    wake = __crt_windows_signal_wake_event();
+    if (wake != 0 && count < CRT_FD_TABLE_SIZE) {
+      all[waiting++] = wake;
+    } else {
+      milliseconds = 10; /* a full table leaves no room for the event */
+    }
+    if (!blocked) {
+      result = WaitForMultipleObjects(waiting, all, 0, milliseconds);
+    }
+    (void)__crt_windows_signal_wait_end();
+    if (result == CRT_WAIT_FAILED) {
+      return fail_last_error();
+    }
+    if (result >= CRT_WAIT_OBJECT_0 && result < CRT_WAIT_OBJECT_0 + count) {
+      return (long)(result - CRT_WAIT_OBJECT_0);
+    }
+    if (__crt_windows_signal_interrupts() != interrupts) {
+      /* A child that is already waitable wins over the interruption. */
+      result = WaitForMultipleObjects(count, all, 0, 0);
+      return result >= CRT_WAIT_OBJECT_0 && result < CRT_WAIT_OBJECT_0 + count
+                 ? (long)(result - CRT_WAIT_OBJECT_0)
+                 : -EINTR;
+    }
+  }
+}
+
 long __crt_sys_waitpid(long pid, int* status, int options) {
   HANDLE process;
   HANDLE wait_handles[CRT_FD_TABLE_SIZE];
@@ -9257,7 +9317,16 @@ long __crt_sys_waitpid(long pid, int* status, int options) {
     if (wait_count == 0) {
       return -ECHILD;
     }
-    wait_result = WaitForMultipleObjects(wait_count, wait_handles, 0, timeout);
+    if (timeout != 0) {
+      long found = wait_for_children(wait_handles, wait_count);
+
+      if (found < 0) {
+        return found;
+      }
+      wait_result = CRT_WAIT_OBJECT_0 + (DWORD)found;
+    } else {
+      wait_result = WaitForMultipleObjects(wait_count, wait_handles, 0, 0);
+    }
     if (wait_result == CRT_WAIT_TIMEOUT && (options & WNOHANG) != 0) {
       return 0;
     }
@@ -9276,7 +9345,16 @@ long __crt_sys_waitpid(long pid, int* status, int options) {
       return -ECHILD;
     }
     child_pid = child_pid_table[index];
-    wait_result = WaitForSingleObject(process, timeout);
+    if (timeout != 0) {
+      long found = wait_for_children(&process, 1);
+
+      if (found < 0) {
+        return found;
+      }
+      wait_result = CRT_WAIT_OBJECT_0;
+    } else {
+      wait_result = WaitForSingleObject(process, 0);
+    }
     if (wait_result != CRT_WAIT_OBJECT_0 && (options & WNOHANG) != 0) {
       return 0;
     }

@@ -1023,7 +1023,8 @@ FILE* popen(const char* command, const char* type) {
   if (stream == 0) {
     saved_errno = errno;
     close(parent_fd);
-    waitpid(pid, 0, 0);
+    while (waitpid(pid, 0, 0) < 0 && errno == EINTR) {
+    }
     errno = saved_errno;
     return 0;
   }
@@ -1051,8 +1052,10 @@ int pclose(FILE* stream) {
   if (fclose(stream) != 0) {
     return -1;
   }
-  if (waitpid(pid, &status, 0) < 0) {
-    return -1;
+  while (waitpid(pid, &status, 0) < 0) {
+    if (errno != EINTR) {
+      return -1;
+    }
   }
   return status;
 }

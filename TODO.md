@@ -103,7 +103,9 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   - [ ] Measure the channel on shell and `configure` workloads (so far a spawn/`fork()` loop only).
   - [x] Delivery to caught handlers
     ([evidence](HISTORY.md#windows-sigterm-to-an-own-child-caught-handlers-sig-03)).
-  - [ ] `EINTR`/resume behavior of each wait per the design table.
+  - [x] `EINTR`/resume behavior of each wait per the design table
+    ([evidence](HISTORY.md#windows-waits-interrupted-by-a-handler-sig-03)).
+  - [ ] `nanosleep()` does not fill `rem` after `EINTR` on Windows.
   - [ ] `execve()` forwarding; required before `timeout`'s command can be signalled.
 - [ ] **SIG-04** (remaining scope) Decide general process-group and post-fork
   membership separately from the existing owned spawn-group contract, which is

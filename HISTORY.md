@@ -13,6 +13,18 @@ substantive update.
 
 ## 2026-12-03
 
+### Windows waits interrupted by a handler (SIG-03)
+
+On Windows `poll()` ended only for a caught `SIGCHLD`, blocking `waitpid()` never ended for a signal, and an
+ignored thread-directed signal could end `nanosleep()` and `sigsuspend()`. The waits now follow the
+[design table](docs/design/windows_process_signals.md#waits): only caught handlers count; `poll`, `select`,
+`ppoll` and `pselect` end with `EINTR`; `waitpid()` ends or goes on by `SA_RESTART`; the count taken before
+`ppoll`/`pselect` install their mask covers a handler that runs before the wait starts.
+
+`signal_wait_eintr_test` signals a child inside each wait; on Windows it also runs a handler between mask
+installation and wait and interrupts `waitpid(-1)` with all 64 child slots in use. It is built on Linux too,
+as the reference, and not on macOS.
+
 ### Windows `SIGTERM` to an own child: caught handlers (SIG-03)
 
 An accepted request for a caught signal is now taken off the channel for a CRT thread that does not block it

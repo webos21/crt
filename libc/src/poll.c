@@ -6,6 +6,11 @@
 #include <time.h>
 
 #include <private/crt_signal.h>
+#if defined(CRT_TARGET_OS_WINDOWS)
+#include <private/crt_signal_wait.h>
+
+void (*__crt_windows_ppoll_test_hook)(void);
+#endif
 
 #if defined(CRT_TARGET_OS_LINUX)
 long __crt_sys_ppoll(struct pollfd* fds, unsigned long nfds, const struct timespec* timeout);
@@ -59,6 +64,9 @@ int ppoll(struct pollfd* fds, nfds_t nfds, const struct timespec* tmo_p, const s
   int masked = 0;
   int result;
   int saved_errno;
+#if defined(CRT_TARGET_OS_WINDOWS)
+  unsigned long previous_baseline = 0;
+#endif
 
   if (tmo_p != 0) {
     if (tmo_p->tv_sec < 0 || tmo_p->tv_nsec < 0 || tmo_p->tv_nsec >= 1000000000L) {
@@ -74,6 +82,9 @@ int ppoll(struct pollfd* fds, nfds_t nfds, const struct timespec* tmo_p, const s
 
   if (sigmask != 0) {
     unsigned long generation_before_unmask = __crt_signal_delivery_generation();
+#if defined(CRT_TARGET_OS_WINDOWS)
+    unsigned long runs = __crt_windows_signal_handler_runs();
+#endif
 
     if (sigprocmask(SIG_SETMASK, sigmask, &oldmask) != 0) {
       return -1;
@@ -84,10 +95,21 @@ int ppoll(struct pollfd* fds, nfds_t nfds, const struct timespec* tmo_p, const s
       errno = EINTR;
       return -1;
     }
+#if defined(CRT_TARGET_OS_WINDOWS)
+    previous_baseline = __crt_windows_signal_set_wait_baseline(runs + 1);
+    if (__crt_windows_ppoll_test_hook != 0) {
+      __crt_windows_ppoll_test_hook();
+    }
+#endif
   }
 
   result = poll(fds, nfds, timeout_ms);
   saved_errno = errno;
+#if defined(CRT_TARGET_OS_WINDOWS)
+  if (masked) {
+    (void)__crt_windows_signal_set_wait_baseline(previous_baseline);
+  }
+#endif
 
   if (masked) {
     if (sigprocmask(SIG_SETMASK, &oldmask, 0) != 0 && result >= 0) {
@@ -209,6 +231,9 @@ int pselect(
   int masked = 0;
   int result;
   int saved_errno;
+#if defined(CRT_TARGET_OS_WINDOWS)
+  unsigned long previous_baseline = 0;
+#endif
 
   if (timeout != 0) {
     if (timeout->tv_sec < 0 || timeout->tv_nsec < 0 ||
@@ -223,6 +248,9 @@ int pselect(
 
   if (sigmask != 0) {
     unsigned long generation_before_unmask = __crt_signal_delivery_generation();
+#if defined(CRT_TARGET_OS_WINDOWS)
+    unsigned long runs = __crt_windows_signal_handler_runs();
+#endif
 
     if (sigprocmask(SIG_SETMASK, sigmask, &oldmask) != 0) {
       return -1;
@@ -243,10 +271,21 @@ int pselect(
       errno = EINTR;
       return -1;
     }
+#if defined(CRT_TARGET_OS_WINDOWS)
+    previous_baseline = __crt_windows_signal_set_wait_baseline(runs + 1);
+    if (__crt_windows_ppoll_test_hook != 0) {
+      __crt_windows_ppoll_test_hook();
+    }
+#endif
   }
 
   result = select(nfds, readfds, writefds, exceptfds, tvp);
   saved_errno = errno;
+#if defined(CRT_TARGET_OS_WINDOWS)
+  if (masked) {
+    (void)__crt_windows_signal_set_wait_baseline(previous_baseline);
+  }
+#endif
 
   if (masked) {
     if (sigprocmask(SIG_SETMASK, &oldmask, 0) != 0 && result == 0) {

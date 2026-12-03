@@ -10,6 +10,7 @@
 #include <private/crt_signal_backend.h>
 #include <private/crt_signal_channel.h>
 #include <private/crt_signal_wait.h>
+#include <private/crt_signal_wait.h>
 #include <private/crt_tls.h>
 
 /* Windows signal backend.
@@ -331,6 +332,7 @@ void __crt_windows_signal_attach_current(void) {
   }
   state->pending = 0;
   state->external = 0;
+  state->wait_baseline = 0;
   __atomic_store_n(&state->alive, 1, __ATOMIC_RELEASE);
 #if defined(CRT_SIGNAL_INJECT)
   registry_add(state);
@@ -461,6 +463,39 @@ static void delivered(crt_signal_state* state, int sig) {
   }
 }
 
+/* Dispatches and, for a caught signal only, counts it: an ignored one never ends a wait. */
+static void dispatch_counted(crt_signal_state* state, int sig, const siginfo_t* info, void* context) {
+  int caught = __crt_signal_disposition(sig) == CRT_SIGNAL_CAUGHT;
+  int restarts = (action_flags[sig] & SA_RESTART) != 0;
+
+  __crt_signal_dispatch_info(sig, info, context);
+  if (caught) {
+    if (!restarts) {
+      __atomic_fetch_add(&state->interrupts, 1, __ATOMIC_SEQ_CST);
+    }
+    __atomic_fetch_add(&state->handler_runs, 1, __ATOMIC_SEQ_CST);
+  }
+}
+
+unsigned long __crt_windows_signal_handler_runs(void) {
+  return current_state()->handler_runs;
+}
+
+unsigned long __crt_windows_signal_interrupts(void) {
+  return current_state()->interrupts;
+}
+
+unsigned long __crt_windows_signal_set_wait_baseline(unsigned long runs_plus_one) {
+  unsigned long previous = current_state()->wait_baseline;
+
+  current_state()->wait_baseline = runs_plus_one;
+  return previous;
+}
+
+unsigned long __crt_windows_signal_wait_baseline(void) {
+  return current_state()->wait_baseline;
+}
+
 /* Runs the handler for `sig` right here, on this thread's stack: the mask while it runs is the old
  * mask plus the handler's sa_mask (and the signal itself unless SA_NODEFER), restored afterwards. */
 static void run_handler_now(int sig, const siginfo_t* info, void* context) {
@@ -475,8 +510,7 @@ static void run_handler_now(int sig, const siginfo_t* info, void* context) {
     context = &blank;
   }
   state->mask = mask_for_handler(sig, old_mask);
-  __crt_signal_dispatch_info(sig, info, context);
-  __atomic_fetch_add(&state->handler_runs, 1, __ATOMIC_SEQ_CST);
+  dispatch_counted(state, sig, info, context);
   state->mask = old_mask;
   __crt_windows_channel_kick();
 }
@@ -660,8 +694,7 @@ static void run_injected_handler(struct inject_frame* frame) {
   state->mask = mask_for_handler(frame->sig, old_mask);
   delivered(state, frame->sig);
   __atomic_store_n(&state->inject_word, base + INJECT_RUNNING, __ATOMIC_SEQ_CST);
-  __crt_signal_dispatch_info(frame->sig, &frame->info, &frame->uc);
-  __atomic_fetch_add(&state->handler_runs, 1, __ATOMIC_SEQ_CST);
+  dispatch_counted(state, frame->sig, &frame->info, &frame->uc);
   state->mask = old_mask;
   __crt_windows_channel_kick();
   /* A signal that arrived (and was held back by the mask) while the handler ran sees the same
@@ -1212,10 +1245,11 @@ unsigned long __crt_windows_signal_wait_handle(void* handle, unsigned long milli
 int __crt_windows_signal_sleep(unsigned long milliseconds) {
   unsigned long long deadline = clock_microseconds() + milliseconds * 1000ULL;
 
+  unsigned long runs = current_state()->handler_runs;
+
   for (;;) {
     DWORD remaining = milliseconds_until(deadline);
     int blocked;
-    int ran;
 
     if (remaining == 0) {
       return 0;
@@ -1224,8 +1258,8 @@ int __crt_windows_signal_sleep(unsigned long milliseconds) {
     if (!blocked) {
       WaitForSingleObject(__crt_windows_signal_wake_event(), remaining);
     }
-    ran = __crt_windows_signal_wait_end();
-    if (ran) {
+    (void)__crt_windows_signal_wait_end();
+    if (current_state()->handler_runs != runs) {
       return 1;
     }
   }
@@ -1349,7 +1383,10 @@ int __crt_signal_backend_sigsuspend(const sigset_t* mask) {
     }
     if ((state->pending & ~state->mask) != 0) {
       deliver_pending_now();
-      break;
+      if (state->handler_runs != runs) {
+        break;
+      }
+      continue;
     }
     /* A caught SIGCHLD ends the wait; a default or ignored one does not, as in the kernel. */
     if ((state->mask & bit_of(SIGCHLD)) == 0 && deliver_child_exits()) {

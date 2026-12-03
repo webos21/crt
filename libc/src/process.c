@@ -1272,8 +1272,10 @@ int system(const char* command) {
     __set_errno(spawn_result);
     return -1;
   }
-  if (waitpid(child_pid, &status, 0) < 0) {
-    return -1;
+  while (waitpid(child_pid, &status, 0) < 0) {
+    if (errno != EINTR) {
+      return -1;
+    }
   }
   return status;
 }
