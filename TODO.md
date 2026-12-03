@@ -64,24 +64,16 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
 
-### Dev SDK ABI regression checks
+### CRT/PAL signal delivery
 
-- [ ] **P1-02** Extend the [Dev SDK ABI baseline](HISTORY.md#review-abi-changes-in-the-five-dev-sdk-050-production-candidates-p1-02)
-  to a separately runnable all-library export/import and compatibility gate.
-  Use the signed 0.5.0 Dev SDKs as baselines on ELF, Mach-O and PE; report
-  removals and dependency changes without changing the public export policy.
-  Reuse the [distribution verifier](tools/verify_dist.py),
-  [Web export audit](tools/crt_web_exports.py) and
-  [recorded comparisons](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L474-L492).
+#### Atomic signal waits on Linux and macOS
 
-## Planned
-
-These are follow-ups, not prerequisites for the accepted SDK stages. Keep the
-original work IDs and capability prerequisites. The
-[0.5.0 closeout](HISTORY.md#close-the-dev-sdk-050-release-queue) records the
-completed release scope.
-
-### CRT/PAL and Public ABI
+- [ ] Close the lost-wakeup window left by the [existing signal-generation check](docs/design/signal_delivery.md#pselect-atomicity)
+  before SIG-03. Use Linux `pselect6`/`ppoll` and Darwin `pselect` with private
+  ABI translation. Audit the same split mask/wait in macOS `ppoll()` and
+  document any limits. Add a deterministic `SIGCHLD` regression and repeat the
+  signal/process tests on Linux and macOS. Leave the Windows delivery backend
+  unchanged in this step.
 
 #### Windows process signals and Toybox `timeout`
 
@@ -104,6 +96,27 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   TERM-to-KILL escalation; retain positive-pid/group and SIGCHLD
   pid/code/status tests. Re-run pselect, process stress, fd snapshots, fork,
   waitpid, shell and full Windows CTest before enabling the applet.
+
+### Dev SDK ABI regression checks
+
+Resume after the signal work above; the signed SDK baselines remain unchanged.
+
+- [ ] **P1-02** Extend the [Dev SDK ABI baseline](HISTORY.md#review-abi-changes-in-the-five-dev-sdk-050-production-candidates-p1-02)
+  to a separately runnable all-library export/import and compatibility gate.
+  Use the signed 0.5.0 Dev SDKs as baselines on ELF, Mach-O and PE; report
+  removals and dependency changes without changing the public export policy.
+  Reuse the [distribution verifier](tools/verify_dist.py),
+  [Web export audit](tools/crt_web_exports.py) and
+  [recorded comparisons](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L474-L492).
+
+## Planned
+
+These are follow-ups, not prerequisites for the accepted SDK stages. Keep the
+original work IDs and capability prerequisites. The
+[0.5.0 closeout](HISTORY.md#close-the-dev-sdk-050-release-queue) records the
+completed release scope.
+
+### CRT/PAL and Public ABI
 
 #### P1 - Public ABI baseline and runtime architecture hardening
 
