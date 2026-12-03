@@ -219,6 +219,12 @@ set_tests_properties(poll_select_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "poll_select_test: ok"
 )
 
+add_crt_test(select_ready_bits_test select_ready_bits_test.c)
+set_tests_properties(select_ready_bits_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "select_ready_bits_test: ok"
+  TIMEOUT 30
+)
+
 add_crt_test(poll_pipe_write_end_test poll_pipe_write_end_test.c)
 set_tests_properties(poll_pipe_write_end_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "poll_pipe_write_end_test: ok"

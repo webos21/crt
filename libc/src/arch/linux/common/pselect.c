@@ -6,7 +6,7 @@
 #include <time.h>
 #include <unistd.h>
 
-/* pselect() and ppoll() as in Bionic's libc/bionic/poll.cpp: the kernel installs the temporary mask,
+/* select(), pselect() and ppoll() as in Bionic's libc/bionic/poll.cpp: the kernel installs the temporary mask,
  * waits and restores the old one in one system call, so a signal cannot slip in between. The kernel
  * writes the remaining time back; the caller's timeout is const, so it gets a copy. */
 
@@ -26,6 +26,29 @@ int pselect(int nfds, fd_set* readfds, fd_set* writefds, fd_set* exceptfds,
   }
   return (int)syscall(SYS_pselect6, (long)nfds, readfds, writefds, exceptfds,
                       timeout != 0 ? &remaining : 0, &mask_argument);
+}
+
+/* Linux and Bionic write the remaining time back into select()'s timeout. pselect6 also covers
+ * aarch64, which has no select system call. */
+int select(int nfds, fd_set* readfds, fd_set* writefds, fd_set* exceptfds, struct timeval* timeout) {
+  struct timespec remaining;
+  int result;
+
+  if (timeout != 0) {
+    if (timeout->tv_sec < 0 || timeout->tv_usec < 0 || timeout->tv_usec >= 1000000L) {
+      errno = EINVAL;
+      return -1;
+    }
+    remaining.tv_sec = timeout->tv_sec;
+    remaining.tv_nsec = timeout->tv_usec * 1000L;
+  }
+  result = (int)syscall(SYS_pselect6, (long)nfds, readfds, writefds, exceptfds,
+                        timeout != 0 ? &remaining : 0, 0L);
+  if (timeout != 0) {
+    timeout->tv_sec = remaining.tv_sec;
+    timeout->tv_usec = remaining.tv_nsec / 1000;
+  }
+  return result;
 }
 
 int ppoll(struct pollfd* fds, nfds_t nfds, const struct timespec* timeout, const sigset_t* sigmask) {

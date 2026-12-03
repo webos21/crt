@@ -180,6 +180,13 @@ static int check_fd_sets(void) {
   if (ppoll(0, 0, &invalid, 0) != -1 || errno != EINVAL) return fail("ppoll rejects a bad timeout");
   errno = 0;
   if (pselect(-1, 0, 0, 0, &now, 0) != -1 || errno != EINVAL) return fail("reject a negative nfds");
+  {
+    struct timeval zero = {0, 0};
+
+    FD_SET(high, &r);
+    FD_SET(high, &w);
+    if (select(high + 1, &r, &w, 0, &zero) != 2) return fail("select counts ready bits");
+  }
   if (close(high) != 0 || close(pair[1]) != 0) return fail("close sockets");
   errno = 0;
   if (pselect(high + 1, &r, 0, 0, &now, 0) != -1 || errno != EBADF || !FD_ISSET(high, &r)) {

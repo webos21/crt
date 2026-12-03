@@ -99,6 +99,7 @@ int ppoll(struct pollfd* fds, nfds_t nfds, const struct timespec* tmo_p, const s
 }
 #endif
 
+#if !defined(CRT_TARGET_OS_LINUX)
 static int select_has_fd(const fd_set* set, int fd) {
   return set != 0 && FD_ISSET(fd, set);
 }
@@ -152,6 +153,17 @@ int select(
     ++count;
   }
 
+  ready = poll(fds, (nfds_t)count, timeout_ms);
+  if (ready < 0) {
+    return -1; /* the sets stay as the caller passed them */
+  }
+  for (fd = 0; fd < count; ++fd) {
+    if ((fds[fd].revents & POLLNVAL) != 0) {
+      errno = EBADF;
+      return -1;
+    }
+  }
+
   if (readfds != 0) {
     FD_ZERO(readfds);
   }
@@ -162,33 +174,25 @@ int select(
     FD_ZERO(exceptfds);
   }
 
-  ready = poll(fds, (nfds_t)count, timeout_ms);
-  if (ready <= 0) {
-    return ready;
-  }
-
+  /* As on Linux, the result counts ready bits; a bit is only reported in a set that asked for it. */
   ready = 0;
   for (fd = 0; fd < count; ++fd) {
-    int fd_ready = 0;
-
-    if ((fds[fd].revents & (POLLIN | POLLHUP | POLLERR)) != 0 && readfds != 0) {
+    if ((fds[fd].events & POLLIN) != 0 && (fds[fd].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
       FD_SET(fds[fd].fd, readfds);
-      fd_ready = 1;
+      ++ready;
     }
-    if ((fds[fd].revents & (POLLOUT | POLLERR)) != 0 && writefds != 0) {
+    if ((fds[fd].events & POLLOUT) != 0 && (fds[fd].revents & (POLLOUT | POLLERR)) != 0) {
       FD_SET(fds[fd].fd, writefds);
-      fd_ready = 1;
+      ++ready;
     }
-    if ((fds[fd].revents & POLLPRI) != 0 && exceptfds != 0) {
+    if ((fds[fd].events & POLLPRI) != 0 && (fds[fd].revents & POLLPRI) != 0) {
       FD_SET(fds[fd].fd, exceptfds);
-      fd_ready = 1;
-    }
-    if (fd_ready) {
       ++ready;
     }
   }
   return ready;
 }
+#endif
 
 /* Linux and macOS/arm64 define pselect() with a native atomic mask-and-wait under src/arch/. */
 #if !defined(CRT_TARGET_OS_LINUX) && !(defined(CRT_TARGET_OS_MACOS) && defined(__aarch64__))

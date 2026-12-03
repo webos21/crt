@@ -13,6 +13,16 @@ substantive update.
 
 ## 2026-12-03
 
+### Count ready bits in select()
+
+The `poll()`-based `select()` counted each ready descriptor once, cleared the caller's sets even when the wait
+failed and ignored closed descriptors. Linux now calls `pselect6` as Bionic does, including the write-back of the
+remaining time; the emulation used elsewhere counts bits, returns `EBADF` and keeps the sets on error.
+`select_ready_bits_test` failed on the previous code. On Linux/x86_64 the Release core passes 185/185 (one existing
+architecture skip), and 17 select, socket, resolver and shell tests pass 20 repetitions. The emulation also passes
+the host-independent assertions when temporarily built on Linux; it was not run on Windows or macOS
+([design](docs/design/signal_delivery.md#native-linux-pselect-and-ppoll)).
+
 ### Make Linux pselect and ppoll atomic
 
 `pselect()` and `ppoll()` on Linux now issue Bionic's single `pselect6`/`ppoll` system call instead of unblocking

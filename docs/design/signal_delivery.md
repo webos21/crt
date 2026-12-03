@@ -478,8 +478,11 @@ does not change the mask and does not have this split-mask race.
 installs the temporary mask, waits and restores the old mask, with a private copy of the timeout. The
 generation check is no longer used on Linux. Two behaviors change with it: `ppoll()` keeps the nanosecond
 timeout, and `pselect()` has the kernel's semantics, so it returns the number of ready *bits* and, as in
-Bionic, adds no `FD_SETSIZE` check of its own. `select()` is still emulated on `poll()` and counts each
-ready descriptor once.
+Bionic, adds no `FD_SETSIZE` check of its own. `select()` is the same `pselect6` call with no mask and, as
+Linux and Bionic do, writes the remaining time back into the caller's `timeval`.
+
+Other hosts emulate `select()` on `poll()`. It returns the number of ready bits, reports a closed descriptor as
+`EBADF` and leaves the sets unchanged on error, but does not update the timeout.
 
 A pending signal does not distinguish the old sequence from an atomic wait, and the window between the
 generation check and the wait is not something a timing test hits reliably. `linux_atomic_wait_test`
