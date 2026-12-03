@@ -49,29 +49,9 @@ int poll(struct pollfd* fds, nfds_t nfds, int timeout) {
   return (int)normalize_poll_result(result);
 }
 
-/* Real ppoll(2) semantics (POSIX-ish extension, real on Linux/most BSDs,
- * but also relied on unconditionally -- no #ifdef __linux__ guard at the
- * call site -- by Wayland core's own src/wayland-client.c, confirmed for
- * real on both Linux x64/WSL and Windows x64 the first time this project
- * compiled that file for either target): like poll(), but with a struct
- * timespec timeout and an optional sigmask atomically installed for the
- * duration of the wait.
- *
- * Deliberately portable (no CRT_TARGET_OS_LINUX guard, unlike an earlier
- * version of this function that called the Linux-only raw __crt_sys_ppoll
- * syscall trampoline directly): implemented in terms of the already
- * cross-platform poll() instead, exactly mirroring how pselect() above is
- * already implemented in terms of the already cross-platform select() --
- * same millisecond-timeout conversion shape, same sigprocmask()-based
- * "atomic enough" sigmask technique (including __crt_signal_delivery_
- * generation()'s own lost-wakeup check; see pselect()'s own comment for
- * the full reasoning, identical here). The only real behavioral cost
- * versus a true single-syscall ppoll(2) on Linux is millisecond instead
- * of nanosecond timeout precision -- irrelevant to every caller this
- * project has today, all of which just want "wait up to N milliseconds",
- * and avoids needing a second, Windows-side timeout-wait primitive
- * purely to give this one function real sub-millisecond precision on one
- * platform. */
+/* Wayland uses ppoll() on every host. This poll()-based implementation
+ * preserves per-entry revents, but replacing the mask and entering the wait
+ * are not atomic. The generation check only covers delivery during unmask. */
 int ppoll(struct pollfd* fds, nfds_t nfds, const struct timespec* tmo_p, const sigset_t* sigmask) {
   int timeout_ms = -1;
   sigset_t oldmask;
@@ -208,6 +188,7 @@ int select(
   return ready;
 }
 
+#if !(defined(CRT_TARGET_OS_MACOS) && defined(__aarch64__))
 int pselect(
     int nfds,
     fd_set* readfds,
@@ -268,3 +249,4 @@ int pselect(
   }
   return result;
 }
+#endif

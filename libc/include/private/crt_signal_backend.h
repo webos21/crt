@@ -2,6 +2,7 @@
 #define CRT_PRIVATE_CRT_SIGNAL_BACKEND_H
 
 #include <signal.h>
+#include <stdint.h>
 
 /* Real, host OS-level signal disposition to request for a CRT/Bionic-numbered
  * signal (1..NSIG-1). Handlers stay in signal.c's signal_actions[] table;
@@ -81,6 +82,9 @@ int __crt_signal_backend_default_action(int bionic_sig);
 /* Signal number translation, both ways; 0 means there is no equivalent. */
 int __crt_macos_darwin_signal(int bionic_sig);
 int __crt_macos_bionic_signal(int darwin_sig);
+#if defined(__aarch64__)
+__attribute__((visibility("hidden"))) uint32_t __crt_macos_darwin_sigmask(const sigset_t* set);
+#endif
 #endif
 
 /* Implemented once, in libc/src/signal.c. Every backend's own OS-level signal

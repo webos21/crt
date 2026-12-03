@@ -125,7 +125,8 @@ int __crt_macos_bionic_signal(int darwin_sig) {
 #define CRT_DARWIN_SA_NODEFER 0x0010
 #define CRT_DARWIN_SA_NOCLDWAIT 0x0020
 
-static uint32_t darwin_mask_from_bionic(const sigset_t* set) {
+#if defined(__aarch64__)
+uint32_t __crt_macos_darwin_sigmask(const sigset_t* set) {
   uint32_t darwin_mask = 0;
   int sig;
 
@@ -163,6 +164,7 @@ static int darwin_flags_from_bionic(int flags) {
   if ((flags & SA_NOCLDWAIT) != 0) darwin_flags |= CRT_DARWIN_SA_NOCLDWAIT;
   return darwin_flags;
 }
+#endif
 
 typedef int (*crt_darwin_pthread_sigmask_fn)(int, const uint32_t*, uint32_t*);
 typedef int (*crt_darwin_sigsuspend_fn)(const uint32_t*);
@@ -522,7 +524,7 @@ int __crt_signal_backend_set_action_ex(int bionic_sig, enum crt_signal_backend_a
     return 0;
   }
   sa.handler.handler_siginfo = crt_macos_signal_entry;
-  sa.sa_mask = darwin_mask_from_bionic(mask);
+  sa.sa_mask = __crt_macos_darwin_sigmask(mask);
   sa.sa_flags = CRT_DARWIN_SA_SIGINFO | darwin_flags_from_bionic(flags);
   if (real_sigaction(darwin_sig, &sa, 0) != 0) {
     errno = EINVAL;
@@ -568,7 +570,7 @@ int __crt_signal_backend_sigprocmask(int how, const sigset_t* set, sigset_t* old
     errno = EINVAL;
     return -1;
   }
-  darwin_set = darwin_mask_from_bionic(set);
+  darwin_set = __crt_macos_darwin_sigmask(set);
   if (real_pthread_sigmask(darwin_how, &darwin_set, &darwin_old) != 0) {
     errno = EINVAL;
     return -1;
@@ -594,7 +596,7 @@ int __crt_signal_backend_sigsuspend(const sigset_t* mask) {
   if (real_sigsuspend == 0) {
     return 1;
   }
-  darwin_mask = darwin_mask_from_bionic(mask);
+  darwin_mask = __crt_macos_darwin_sigmask(mask);
   real_sigsuspend(&darwin_mask);
   errno = EINTR;
   return -1;

@@ -182,6 +182,7 @@ if(CRT_TARGET_OS STREQUAL "macos")
     set(CRT_SYSCALL_FILE src/arch/macos/aarch64/syscall.S)
     set(CRT_SETJMP_FILE src/arch/macos/aarch64/setjmp.S)
     set(CRT_UCONTEXT_FILE src/arch/macos/aarch64/ucontext.S)
+    set(CRT_MACOS_PSELECT_FILE src/arch/macos/common/pselect.c)
   elseif(CRT_EFFECTIVE_ARCH MATCHES "^(x86_64|AMD64)$")
     set(CRT_START_FILE src/arch/macos/x86_64/crt1.S)
     set(CRT_SYSCALL_FILE src/arch/macos/x86_64/syscall.S)
@@ -203,6 +204,7 @@ if(CRT_TARGET_OS STREQUAL "macos")
   set(CRT_MACOS_PLATFORM_FILES
     src/arch/macos/common/jit_permissions.c
     src/arch/macos/common/auxv.c
+    ${CRT_MACOS_PSELECT_FILE}
   )
 elseif(CRT_TARGET_OS STREQUAL "linux")
   if(CRT_EFFECTIVE_ARCH MATCHES "^(arm64|aarch64)$")

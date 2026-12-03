@@ -753,6 +753,14 @@ set_tests_properties(pselect_sigchld_test_runs PROPERTIES
   TIMEOUT 30
 )
 
+if(CRT_TARGET_OS STREQUAL "macos" AND CRT_EFFECTIVE_ARCH_FOR_FLAGS MATCHES "^(arm64|aarch64)$")
+  add_crt_test(macos_pselect_test macos_pselect_test.c)
+  set_tests_properties(macos_pselect_test_runs PROPERTIES
+    PASS_REGULAR_EXPRESSION "macos_pselect_test: ok"
+    TIMEOUT 15
+  )
+endif()
+
 add_crt_test(sigchld_siginfo_test sigchld_siginfo_test.c)
 set_tests_properties(sigchld_siginfo_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "sigchld_siginfo_test: ok"
