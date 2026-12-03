@@ -260,27 +260,6 @@ static int deliver_child_exits(void) {
   return __crt_signal_delivery_generation() != generation;
 }
 
-static unsigned long bit_of(int sig);
-static crt_signal_state* current_state(void);
-
-/* waitpid() reaped a child whose exit had not been reported: run a caught SIGCHLD handler for it,
- * unless blocked. SIGCHLD stays blocked while it runs, so that a handler that waits is not entered
- * again; sigsetjmp()'s saved mask restores it for one that jumps out. */
-void __crt_windows_signal_reaped_child(siginfo_t* info) {
-  crt_signal_state* state;
-
-  if (__crt_signal_disposition(SIGCHLD) != CRT_SIGNAL_CAUGHT) {
-    return;
-  }
-  state = current_state();
-  if ((state->mask & bit_of(SIGCHLD)) != 0) {
-    return;
-  }
-  state->mask |= bit_of(SIGCHLD);
-  __crt_signal_dispatch_info(SIGCHLD, info, 0);
-  current_state()->mask &= ~bit_of(SIGCHLD);
-}
-
 /* ---- per-signal dispositions (the backend's copy: signal.c keeps the handler itself) ---- */
 
 static volatile int action_installed[SIGNAL_MAX];
@@ -302,6 +281,16 @@ static unsigned long bit_of(int sig) {
 
 static crt_signal_state* current_state(void) {
   return &__crt_thread_get_current()->signal;
+}
+
+/* waitpid() reaped a child whose exit had not been reported: run a caught SIGCHLD handler for it,
+ * unless blocked. As at the other delivery points the signal is not blocked meanwhile: a handler that
+ * leaves with siglongjmp() would stay blocked, which restores no mask here. */
+void __crt_windows_signal_reaped_child(siginfo_t* info) {
+  if (__crt_signal_disposition(SIGCHLD) == CRT_SIGNAL_CAUGHT &&
+      (current_state()->mask & bit_of(SIGCHLD)) == 0) {
+    __crt_signal_dispatch_info(SIGCHLD, info, 0);
+  }
 }
 
 /* The initial thread's own state, for pthread_kill(initial thread). */

@@ -406,6 +406,8 @@ static int run_waitpid_reaps(const char* self) {
     int status = 0;
     pid_t pid;
 
+    /* The earlier handler left with siglongjmp(), which in this CRT restores no mask. */
+    change_mask(SIG_UNBLOCK);
     seen_count = 0;
     pid = spawn_child(self, "exit7", -1);
     CHECK(pid > 0, "spawn");

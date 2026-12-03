@@ -400,10 +400,9 @@ status the handler saw.
 
 Where the Windows path stays different from Linux and macOS:
 
-- A blocking `waitpid()` that reaps a child not yet reported runs a caught handler before it returns, with
-  `SIGCHLD` blocked meanwhile. With `WNOHANG`, or while `SIGCHLD` is blocked, the reaped child leaves no
+- A blocking `waitpid()` that reaps a child not yet reported runs a caught handler before it returns. With `WNOHANG`, or while `SIGCHLD` is blocked, the reaped child leaves no
   pending `SIGCHLD`; a kernel keeps the signal pending.
-- At the other delivery points the handler runs with `SIGCHLD` unblocked: the software path does not add the
+- The handler runs with `SIGCHLD` unblocked: the software path does not add the
   signal or `sa_mask` to the mask while it runs, as an asynchronous delivery does.
 - Delivery happens only at the checkpoints above. A thread blocked in `read()` or
   `waitpid()` is not interrupted.
