@@ -13,6 +13,14 @@ substantive update.
 
 ## 2026-12-03
 
+### `siglongjmp()` restores the signal mask
+
+`sigsetjmp(env, 1)` recorded the request and `siglongjmp()` ignored it, so a handler left that way kept its signal
+blocked on Linux and macOS (found by `sigchld_siginfo_test` on CI). The mask is now saved and restored, as in
+Bionic. Objects built against the old macro keep the old behavior. New `sigsetjmp_mask_test` fails without the
+change. The same CI run showed that macOS may end a blocking `waitpid()` with `EINTR` for that child's
+`SIGCHLD`; the test retries.
+
 ### Replay `crt-cli` cancellation with signal delivery (unofficial)
 
 The [earlier replay](#unofficial-crt-cli-cancellation-replay-windows-11x64) was repeated after SIG-03 to SIG-05,

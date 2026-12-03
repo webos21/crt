@@ -284,8 +284,7 @@ static crt_signal_state* current_state(void) {
 }
 
 /* waitpid() reaped a child whose exit had not been reported: run a caught SIGCHLD handler for it,
- * unless blocked. As at the other delivery points the signal is not blocked meanwhile: a handler that
- * leaves with siglongjmp() would stay blocked, which restores no mask here. */
+ * unless blocked. As at the other delivery points, the signal is not blocked while it runs. */
 void __crt_windows_signal_reaped_child(siginfo_t* info) {
   if (__crt_signal_disposition(SIGCHLD) == CRT_SIGNAL_CAUGHT &&
       (current_state()->mask & bit_of(SIGCHLD)) == 0) {

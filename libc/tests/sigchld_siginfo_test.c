@@ -406,15 +406,21 @@ static int run_waitpid_reaps(const char* self) {
     int status = 0;
     pid_t pid;
 
-    /* The earlier handler left with siglongjmp(), which in this CRT restores no mask. */
-    change_mask(SIG_UNBLOCK);
     seen_count = 0;
     pid = spawn_child(self, "exit7", -1);
     CHECK(pid > 0, "spawn");
     if (round == 1) {
       sleep_ms(500); /* exited before the call */
     }
-    CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 7, "reap");
+    {
+      pid_t reaped;
+
+      /* The macOS kernel may end the wait for the handler first; Linux returns the child. */
+      do {
+        reaped = waitpid(pid, &status, 0);
+      } while (reaped == -1 && errno == EINTR);
+      CHECK(reaped == pid && WIFEXITED(status) && WEXITSTATUS(status) == 7, "reap");
+    }
     CHECK(seen_count == 1 && seen[0].pid == (int)pid && seen[0].code == CLD_EXITED && seen[0].status == 7,
           "one SIGCHLD, delivered when waitpid() returned");
   }

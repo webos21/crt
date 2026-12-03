@@ -117,8 +117,7 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   - [ ] Group `SIGTERM` misses orphaned members, native programs and children started before an `execve()`.
 - [ ] `kill_child_sigterm_test` `catch-thread` once got no handler within 15 s on Windows/x64 CI (`734a4bbf`);
   192 loaded local runs did not reproduce it, cause unknown.
-- [ ] `siglongjmp()` restores no signal mask, although `sigsetjmp(env, 1)` records the request (all hosts).
-  Found on Linux and macOS CI, where a handler left this way stays blocked.
+- [ ] `setjmp()`/`longjmp()` save no signal mask; Bionic's do (only `sigsetjmp()` does here).
 - [x] **SIG-05** Toybox `timeout` enabled
   ([limits](docs/design/windows_process_signals.md#toybox-timeout-sig-05),
   [evidence](HISTORY.md#enable-toybox-timeout-sig-05)); Windows/arm64 not yet run, Linux and macOS in CI.

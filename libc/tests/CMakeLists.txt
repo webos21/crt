@@ -344,6 +344,11 @@ set_tests_properties(stdlib_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "stdlib_test: ok"
 )
 
+add_crt_test(sigsetjmp_mask_test sigsetjmp_mask_test.c)
+set_tests_properties(sigsetjmp_mask_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "sigsetjmp_mask_test: ok"
+  TIMEOUT 30
+)
 add_crt_test(setjmp_test setjmp_test.c)
 set_tests_properties(setjmp_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "setjmp_test: ok"
