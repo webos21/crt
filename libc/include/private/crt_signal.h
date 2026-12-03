@@ -6,6 +6,10 @@
 void __crt_signal_get_mask(sigset64_t* mask);
 void __crt_signal_set_mask(sigset64_t mask);
 void __crt_signal_reset_defaults(sigset64_t mask);
+/* The signals whose disposition is SIG_IGN, and setting that for each signal in `mask`: what a
+ * backend that starts programs itself (Windows) has to carry into the new one. */
+sigset64_t __crt_signal_ignored_set(void);
+void __crt_signal_ignore(sigset64_t mask);
 
 /* Monotonically increasing count of how many times a real signal handler has
  * actually been invoked (SIG_IGN and default-disposition deliveries don't

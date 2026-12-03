@@ -51,6 +51,12 @@ typedef unsigned long long SIZE_T;
 
 #define CRT_EXTENDED_STARTUPINFO_PRESENT 0x00080000UL
 #define CRT_PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY 0x00020007ULL
+#define CRT_PROC_THREAD_ATTRIBUTE_JOB_LIST 0x0002000DULL
+#define CRT_JOB_EXTENDED_LIMIT_INFORMATION 9
+#define CRT_JOB_EXTENDED_LIMIT_INFORMATION_DWORD64S 18 /* sizeof the structure, 144 bytes */
+#define CRT_JOB_LIMIT_FLAGS_DWORD 4 /* BasicLimitInformation.LimitFlags, byte offset 16 */
+#define CRT_JOB_LIMIT_SILENT_BREAKAWAY_OK 0x00001000UL
+#define CRT_JOB_LIMIT_KILL_ON_JOB_CLOSE 0x00002000UL
 #define CRT_MITIGATION_BOTTOM_UP_ASLR_ALWAYS_OFF (0x2ULL << 16)
 #define CRT_MITIGATION_HIGH_ENTROPY_ASLR_ALWAYS_OFF (0x2ULL << 20)
 #define CRT_STARTF_USESTDHANDLES 0x00000100UL
@@ -126,6 +132,9 @@ __declspec(dllimport) BOOL CRT_WINAPI UpdateProcThreadAttribute(
     void* lpPreviousValue,
     SIZE_T* lpReturnSize);
 __declspec(dllimport) void CRT_WINAPI DeleteProcThreadAttributeList(void* lpAttributeList);
+__declspec(dllimport) HANDLE CRT_WINAPI CreateJobObjectA(void* lpJobAttributes, const char* lpName);
+__declspec(dllimport) BOOL CRT_WINAPI SetInformationJobObject(
+    HANDLE hJob, int JobObjectInformationClass, void* lpJobObjectInformation, DWORD cbJobObjectInformationLength);
 __declspec(dllimport) BOOL CRT_WINAPI SetHandleInformation(HANDLE hObject, DWORD dwMask, DWORD dwFlags);
 __declspec(dllimport) DWORD CRT_WINAPI GetLastError(void);
 __declspec(dllimport) BOOL CRT_WINAPI SetEnvironmentVariableA(const char* lpName, const char* lpValue);
@@ -135,14 +144,63 @@ void _exit(int status) __attribute__((noreturn));
 
 static char relaunch_command_line[CRT_COMMAND_LINE_MAX];
 
+/* The job that ties the relaunched child to this waiter. This process holds the only handle, so when
+ * it ends for any reason, SIGKILL included, the child ends with it. Silent breakaway keeps the
+ * processes that program starts out of the job: ending the waiter is not a kill of its process tree.
+ * Returns 0 when the job cannot be set up. */
+static HANDLE create_waiter_job(void) {
+  DWORD64 limits[CRT_JOB_EXTENDED_LIMIT_INFORMATION_DWORD64S];
+  HANDLE job = CreateJobObjectA(0, 0);
+
+  if (job == 0) {
+    return 0;
+  }
+  memset(limits, 0, sizeof(limits));
+  ((DWORD*)limits)[CRT_JOB_LIMIT_FLAGS_DWORD] =
+      CRT_JOB_LIMIT_KILL_ON_JOB_CLOSE | CRT_JOB_LIMIT_SILENT_BREAKAWAY_OK;
+  if (!SetInformationJobObject(job, CRT_JOB_EXTENDED_LIMIT_INFORMATION, limits, (DWORD)sizeof(limits))) {
+    CloseHandle(job);
+    return 0;
+  }
+  return job;
+}
+
+/* The child's creation attributes: the mitigation policy and, when `job` is given, membership of that
+ * job from the moment it exists (no window in which the waiter could die and leave it running).
+ * `policy` and `job` are referenced, not copied, until the list is deleted. */
+static void* create_attribute_list(DWORD64* policy, HANDLE* job) {
+  DWORD count = job != 0 ? 2 : 1;
+  SIZE_T size = 0;
+  void* list;
+
+  InitializeProcThreadAttributeList(0, count, 0, &size);
+  list = malloc((size_t)size);
+  if (list == 0) {
+    return 0;
+  }
+  if (!InitializeProcThreadAttributeList(list, count, 0, &size)) {
+    free(list);
+    return 0;
+  }
+  if (!UpdateProcThreadAttribute(list, 0, CRT_PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
+                                 policy, sizeof(*policy), 0, 0) ||
+      (job != 0 && !UpdateProcThreadAttribute(list, 0, CRT_PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                                              job, sizeof(*job), 0, 0))) {
+    DeleteProcThreadAttributeList(list);
+    free(list);
+    return 0;
+  }
+  return list;
+}
+
 /* Best-effort throughout: any failure here just falls through to normal
  * (non-relaunched, fork()-incapable) startup rather than aborting
  * outright. */
 void __crt_windows_ensure_fork_capable_relaunch(const char* command_line) {
   char self_path[1024];
   DWORD path_len;
-  SIZE_T attr_list_size = 0;
   void* attr_list;
+  HANDLE job;
   DWORD64 policy = CRT_MITIGATION_BOTTOM_UP_ASLR_ALWAYS_OFF | CRT_MITIGATION_HIGH_ENTROPY_ASLR_ALWAYS_OFF;
   struct crt_startupinfoex_relaunch si;
   struct crt_process_information_relaunch pi;
@@ -171,18 +229,13 @@ void __crt_windows_ensure_fork_capable_relaunch(const char* command_line) {
     return;
   }
 
-  InitializeProcThreadAttributeList(0, 1, 0, &attr_list_size);
-  attr_list = malloc((size_t)attr_list_size);
+  job = create_waiter_job();
+  attr_list = create_attribute_list(&policy, job != 0 ? &job : 0);
   if (attr_list == 0) {
-    fprintf(stderr, "fork_capable_relaunch: malloc attr_list failed\n");
-    return;
-  }
-  if (!InitializeProcThreadAttributeList(attr_list, 1, 0, &attr_list_size) ||
-      !UpdateProcThreadAttribute(attr_list, 0, CRT_PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
-                                  &policy, sizeof(policy), 0, 0)) {
     fprintf(stderr, "fork_capable_relaunch: attr list setup failed\n");
-    DeleteProcThreadAttributeList(attr_list);
-    free(attr_list);
+    if (job != 0) {
+      CloseHandle(job);
+    }
     return;
   }
 
@@ -258,10 +311,26 @@ void __crt_windows_ensure_fork_capable_relaunch(const char* command_line) {
       SetEnvironmentVariableA(CRT_CHILD_BOOTSTRAP_ENV, CRT_CHILD_BOOTSTRAP_VERSION);
     }
 
-    if (!CreateProcessA(self_path, relaunch_command_line, 0, 0, 1, creation_flags, 0, 0, &si, &pi)) {
-      fprintf(stderr, "fork_capable_relaunch: CreateProcessA failed err=%lu\n", (unsigned long)GetLastError());
+    BOOL created = CreateProcessA(self_path, relaunch_command_line, 0, 0, 1, creation_flags, 0, 0, &si, &pi);
+
+    if (!created && job != 0) {
+      /* A surrounding job may not allow nesting. Relaunch without the tie rather than lose fork(). */
       DeleteProcThreadAttributeList(attr_list);
       free(attr_list);
+      CloseHandle(job);
+      job = 0;
+      attr_list = create_attribute_list(&policy, 0);
+      if (attr_list != 0) {
+        si.lpAttributeList = attr_list;
+        created = CreateProcessA(self_path, relaunch_command_line, 0, 0, 1, creation_flags, 0, 0, &si, &pi);
+      }
+    }
+    if (!created) {
+      fprintf(stderr, "fork_capable_relaunch: CreateProcessA failed err=%lu\n", (unsigned long)GetLastError());
+      if (attr_list != 0) {
+        DeleteProcThreadAttributeList(attr_list);
+        free(attr_list);
+      }
       if (fd_handoff_active) {
         CloseHandle((HANDLE)(uintptr_t)pipe_read_handle);
         __crt_windows_fd_snapshot_relaunch_abort();

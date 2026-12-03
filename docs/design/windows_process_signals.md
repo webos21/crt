@@ -1,6 +1,6 @@
 # Windows Process-Directed Signals (SIG-03)
 
-Status: **accepted** (2026-12-03). The two prerequisite fixes are implemented; delivery is not. Linux and macOS use the kernel and are the behavior reference.
+Status: **accepted** (2026-12-03). The four prerequisites are implemented; delivery is not. Linux and macOS use the kernel and are the behavior reference.
 This builds on [signal delivery](signal_delivery.md#kill-and-the-pid-domain-2026-12-02) and its
 thread-directed Windows backend. Interactive [job control](job_control.md) and console Ctrl-C are not part of it.
 
@@ -18,10 +18,8 @@ Groups belong to SIG-04 and enabling `timeout` to SIG-05.
 
 - Delivery exists only inside one process (`pthread_kill()`, `raise()`, hardware faults).
 - A program linked with the fork-capable relaunch (mksh, toybox, the tests) runs as two processes: the PID the
-  parent holds only waits, and user code runs in a second one, also for a spawned child. `SIGKILL` of that PID
-  ends the waiter and **leaves the program running** (reproduced 2026-12-03; an owned spawn group ends both).
-- A `posix_spawn()` or `execve()` child does not inherit ignored dispositions: only the mask and the
-  default-reset set are passed on.
+  parent holds only waits, and user code runs in a second one, also for a spawned child. The two end together
+  (prerequisite 3), but a channel has to pass through the waiter.
 - The CRT cannot tell whether an executable speaks the CRT bootstrap protocol
   ([PAL-03](windows_fork_emulation.md#native-child-selection-pal-03)), and this design adds no classifier.
 - `execve()` starts a new process with a new PID and the caller waits for it. A successor that ends by a signal
@@ -37,13 +35,13 @@ Groups belong to SIG-04 and enabling `timeout` to SIG-05.
    is not "alive". Only a process that refuses `SYNCHRONIZE` is still judged by its code.
 2. **`execve()` status** (done). The waiter ends with the successor's signal tag instead of 127, so
    `waitpid()` and `SIGCHLD` report the same cause as for a direct child.
-3. **Relaunch waiter** (open), before the channel passes through it. `SIGKILL` of the waiter ends the program
-   and `waitpid()` reports it. This is limited to the relaunch pair the CRT owns: `SIGKILL` of a positive PID
-   does not become a kill of the process tree the program started. The test holds a handle of the process that
-   runs `main()` and checks that both ended. Then replay `crt-cli` cancellation, which uses an owned group.
-4. **Ignored dispositions** (open), as an independent regression, following Bionic's spawn rules: `SIG_IGN` is
-   kept, caught handlers become default, `POSIX_SPAWN_SETSIGDEF` overrides an inherited ignore, and the state
-   survives the relaunch.
+3. **Relaunch waiter** (done). `SIGKILL` of the waiter ends the program and `waitpid()` reports it: the program
+   is created inside a [kill-on-close job](windows_fork_emulation.md#the-waiter-and-the-program-end-together-2026-12-03)
+   only the waiter holds. The programs it starts stay out of that job. `crt-cli` cancellation, which uses an
+   owned group, has not been replayed against this change.
+4. **Ignored dispositions** (done), following Bionic's spawn rules: `SIG_IGN` is kept, caught handlers become
+   default, `POSIX_SPAWN_SETSIGDEF` overrides an inherited ignore, and the state survives `execve()`, further
+   generations and the relaunch.
 
 ## Channel
 

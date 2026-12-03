@@ -90,10 +90,11 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   and disposition ([design](docs/design/windows_process_signals.md): scope, channel, waits). Never an unconditional
   TerminateProcess; unsupported targets fail with an error. Steps land in order, each tested on Windows x64 and arm64:
   - [x] Prerequisites: exit code 259 is not "alive"; the `execve()` waiter keeps the successor's signal status
-    ([evidence](HISTORY.md#windows-exit-code-259-and-the-execve-waiters-signal-status-sig-03-prerequisites); x64 only, arm64 pending).
-  - [ ] Prerequisite: `SIGKILL` of a fork-capable program's PID ends the program as well as its relaunch waiter,
-    then replay `crt-cli` cancellation ([scope](docs/design/windows_process_signals.md#prerequisites-independent-of-delivery)).
-  - [ ] Prerequisite: spawned and exec'd children keep ignored dispositions (same section).
+    ([evidence](HISTORY.md#windows-exit-code-259-and-the-execve-waiters-signal-status-sig-03-prerequisites)).
+  - [x] Prerequisites: `SIGKILL` of a fork-capable program's PID ends the program with its relaunch waiter;
+    spawned and exec'd children keep ignored dispositions
+    ([evidence](HISTORY.md#windows-relaunch-pairs-end-together-and-children-keep-ignored-signals-sig-03-prerequisites); x64 only, arm64 pending).
+  - [ ] Replay `crt-cli` cancellation with an SDK that contains the relaunch change.
   - [ ] Before the channel: settle how accepted requests cross `execve()`
     ([open points](docs/design/windows_process_signals.md#execve-forwarding)).
   - [ ] Parent-created channel, claim, default and ignored dispositions; measure startup, thread and handle cost.

@@ -288,6 +288,31 @@ void __crt_signal_reset_defaults(sigset64_t mask) {
   }
 }
 
+sigset64_t __crt_signal_ignored_set(void) {
+  sigset64_t mask = 0;
+  int sig;
+
+  for (sig = 1; sig < CRT_SIGNAL_MAX; ++sig) {
+    if (signal_actions[sig].sa_handler == SIG_IGN) {
+      mask |= (sigset64_t)1ULL << (unsigned int)(sig - 1);
+    }
+  }
+  return mask;
+}
+
+void __crt_signal_ignore(sigset64_t mask) {
+  int sig;
+
+  for (sig = 1; sig < CRT_SIGNAL_MAX; ++sig) {
+    if ((mask & ((sigset64_t)1ULL << (unsigned int)(sig - 1))) != 0 && sig != SIGKILL && sig != SIGSTOP) {
+      signal_actions[sig].sa_handler = SIG_IGN;
+      signal_actions[sig].sa_mask = 0;
+      signal_actions[sig].sa_flags = 0;
+      __crt_signal_backend_set_action(sig, CRT_SIGNAL_BACKEND_IGNORE);
+    }
+  }
+}
+
 sighandler_t signal(int sig, sighandler_t handler) {
   struct sigaction action;
   struct sigaction previous;

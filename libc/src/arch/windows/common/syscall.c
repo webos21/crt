@@ -1853,7 +1853,8 @@ static int env_entry_is_bootstrap_extra(
          env_entry_matches_name(entry, CRT_BOOTSTRAP_CWD_ENV) ||
          env_entry_matches_name(entry, CRT_BOOTSTRAP_ROOTFS_ENV) ||
          env_entry_matches_name(entry, CRT_BOOTSTRAP_SIGMASK_ENV) ||
-         env_entry_matches_name(entry, CRT_BOOTSTRAP_SIGDEFAULT_ENV);
+         env_entry_matches_name(entry, CRT_BOOTSTRAP_SIGDEFAULT_ENV) ||
+         env_entry_matches_name(entry, CRT_BOOTSTRAP_SIGIGNORE_ENV);
 }
 
 static size_t environment_block_total(
@@ -2828,10 +2829,12 @@ static void child_bootstrap_apply(void) {
   const char* rootfs = getenv(CRT_BOOTSTRAP_ROOTFS_ENV);
   const char* sigmask = getenv(CRT_BOOTSTRAP_SIGMASK_ENV);
   const char* sigdefault = getenv(CRT_BOOTSTRAP_SIGDEFAULT_ENV);
+  const char* sigignore = getenv(CRT_BOOTSTRAP_SIGIGNORE_ENV);
   struct crt_fd_snapshot snapshot;
   char pipe_snapshot_text[65536];
   unsigned long long mask_value;
   unsigned long long default_value;
+  unsigned long long ignore_value;
 
   if ((marker == 0 || marker[0] == 0) && (encoded == 0 || encoded[0] == 0)) {
     return;
@@ -2844,6 +2847,9 @@ static void child_bootstrap_apply(void) {
   }
   if (sigmask != 0 && parse_hex_u64(sigmask, &mask_value) == 0) {
     __crt_signal_set_mask((sigset64_t)mask_value);
+  }
+  if (sigignore != 0 && parse_hex_u64(sigignore, &ignore_value) == 0) {
+    __crt_signal_ignore((sigset64_t)ignore_value);
   }
   if (sigdefault != 0 && parse_hex_u64(sigdefault, &default_value) == 0) {
     __crt_signal_reset_defaults((sigset64_t)default_value);
@@ -2877,6 +2883,7 @@ void __crt_child_bootstrap(void) {
   (void)unsetenv(CRT_BOOTSTRAP_ROOTFS_ENV);
   (void)unsetenv(CRT_BOOTSTRAP_SIGMASK_ENV);
   (void)unsetenv(CRT_BOOTSTRAP_SIGDEFAULT_ENV);
+  (void)unsetenv(CRT_BOOTSTRAP_SIGIGNORE_ENV);
 }
 
 static long open_spawn_action_handle(
@@ -8700,7 +8707,8 @@ long __crt_sys_posix_spawn(
   char bootstrap_pipe_text[17];
   char sigmask_text[17];
   char sigdefault_text[17];
-  struct crt_env_extra extras[8];
+  char sigignore_text[17];
+  struct crt_env_extra extras[9];
   size_t extra_count = 0;
   sigset64_t sigmask;
   sigset64_t sigdefault;
@@ -8976,6 +8984,8 @@ long __crt_sys_posix_spawn(
   sigdefault = attr != 0 && (attr->flags & POSIX_SPAWN_SETSIGDEF) != 0 ? attr->sigdefault64 : 0;
   format_hex_u64((unsigned long long)sigmask, sigmask_text);
   format_hex_u64((unsigned long long)sigdefault, sigdefault_text);
+  /* Ignored dispositions cross a program start, as with exec; POSIX_SPAWN_SETSIGDEF overrides. */
+  format_hex_u64((unsigned long long)(__crt_signal_ignored_set() & ~sigdefault), sigignore_text);
   add_env_extra(extras, &extra_count, CRT_CHILD_BOOTSTRAP_ENV, CRT_CHILD_BOOTSTRAP_VERSION);
   if (fd_snapshot_pipe_mode) {
     add_env_extra(extras, &extra_count, CRT_FD_SNAPSHOT_PIPE_ENV, bootstrap_pipe_text);
@@ -8987,6 +8997,7 @@ long __crt_sys_posix_spawn(
                 spawn_environment_value(envp, "CRT_ROOTFS"));
   add_env_extra(extras, &extra_count, CRT_BOOTSTRAP_SIGMASK_ENV, sigmask_text);
   add_env_extra(extras, &extra_count, CRT_BOOTSTRAP_SIGDEFAULT_ENV, sigdefault_text);
+  add_env_extra(extras, &extra_count, CRT_BOOTSTRAP_SIGIGNORE_ENV, sigignore_text);
   add_env_extra(extras, &extra_count, CRT_ARGV_FILE_ENV, ctx->argv_spill_path);
   environment_block = build_windows_environment_block(envp, extras, extra_count);
   if (environment_block == 0) {

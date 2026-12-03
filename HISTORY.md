@@ -13,13 +13,29 @@ substantive update.
 
 ## 2026-12-03
 
+### Windows relaunch pairs end together and children keep ignored signals (SIG-03 prerequisites)
+
+A fork-capable program is a waiter plus the process that runs `main()`. `SIGKILL` of the PID the parent held
+ended only the waiter. The program is now created inside a kill-on-close job that only the waiter holds, with
+silent breakaway so the processes it starts are not ended with it
+([design](docs/design/windows_fork_emulation.md#the-waiter-and-the-program-end-together-2026-12-03)).
+Separately, `posix_spawn()` and `execve()` passed the signal mask and the default-reset set but not ignored
+dispositions; they now do.
+
+`windows_relaunch_lifetime_test` and `spawn_sigign_test` failed before the change. On Windows 11/x64 they and
+`windows_owned_spawn_group_test`, `kill_pid_domain_test` and `windows_spawn_environment_test` then passed 30
+repetitions, and the core CTest set ran 182 tests with 0 failures, `mksh` and `toybox` rebuilt. Windows/arm64,
+Linux and macOS were not run locally. `crt-cli` cancellation was not replayed: it needs an SDK built with this
+change.
+
 ### Windows exit code 259 and the execve() waiter's signal status (SIG-03 prerequisites)
 
 `kill()` judged a process "exited" by `GetExitCodeProcess() != 259`, so a child that exited with 259 still
 answered the probe and got `ENOSYS` for `SIGTERM`. It now asks the handle's signaled state. Separately, the
 process that waits for an `execve()` successor turned a successor's signal death into `_exit(127)`; it now ends
 with the same signal tag. `kill_pid_domain_test` failed on both before the change, then passed 30 repetitions
-on Windows 11/x64. Windows/arm64, Linux and macOS were not run locally.
+on Windows 11/x64. [CI run 47029997353](https://github.com/webos21/crt/actions/runs/47029997353) then passed it
+on Windows x64 and arm64, Linux x86_64 and aarch64 and macOS/arm64.
 
 The [design](docs/design/windows_process_signals.md) now fixes the acceptance point of a signal request: no
 sender retracts an accepted bit. How requests cross `execve()` stays open. Reading the code for it turned up two

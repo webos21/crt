@@ -608,6 +608,9 @@ if(CRT_TARGET_OS STREQUAL "windows")
   add_crt_test(windows_owned_spawn_group_test windows_owned_spawn_group_test.c)
   set_tests_properties(windows_owned_spawn_group_test_runs PROPERTIES
     PASS_REGULAR_EXPRESSION "windows_owned_spawn_group_test: ok" TIMEOUT 45)
+  add_crt_test(windows_relaunch_lifetime_test windows_relaunch_lifetime_test.c)
+  set_tests_properties(windows_relaunch_lifetime_test_runs PROPERTIES
+    PASS_REGULAR_EXPRESSION "windows_relaunch_lifetime_test: ok" TIMEOUT 60)
   # Narrow strings are UTF-8 (docs/design/windows_narrow_strings.md): argv, environment and paths round-trip.
   add_crt_test(windows_utf8_narrow_test windows_utf8_narrow_test.c)
   set_tests_properties(windows_utf8_narrow_test_runs PROPERTIES PASS_REGULAR_EXPRESSION "windows_utf8_narrow_test: ok")
@@ -804,6 +807,12 @@ set_tests_properties(sigchld_siginfo_test_runs PROPERTIES
 add_crt_test(kill_pid_domain_test kill_pid_domain_test.c)
 set_tests_properties(kill_pid_domain_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "kill_pid_domain_test: ok"
+  TIMEOUT 60
+)
+
+add_crt_test(spawn_sigign_test spawn_sigign_test.c)
+set_tests_properties(spawn_sigign_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "spawn_sigign_test: ok"
   TIMEOUT 60
 )
 
