@@ -13,6 +13,39 @@ substantive update.
 
 ## 2026-12-03
 
+### Count ready bits in select()
+
+The `poll()`-based `select()` counted each ready descriptor once, cleared the caller's sets even when the wait
+failed and ignored closed descriptors. Linux now calls `pselect6` as Bionic does, including the write-back of the
+remaining time; the emulation used elsewhere counts bits, returns `EBADF` and keeps the sets on error.
+`select_ready_bits_test` failed on the previous code. On Linux/x86_64 the Release core passes 185/185 (one existing
+architecture skip), and 17 select, socket, resolver and shell tests pass 20 repetitions. The emulation also passes
+the host-independent assertions when temporarily built on Linux. [CI run 47008940383](https://github.com/webos21/crt/actions/runs/47008940383) then passes it natively on Windows
+x64 and arm64 (182/182 CTest each), macOS/arm64 (158/158) and Linux x86_64 and aarch64 (160/160 each)
+([design](docs/design/signal_delivery.md#native-linux-pselect-and-ppoll)).
+
+### Make Linux pselect and ppoll atomic
+
+`pselect()` and `ppoll()` on Linux now issue Bionic's single `pselect6`/`ppoll` system call instead of unblocking
+and then waiting. The new `linux_atomic_wait_test` traces the system calls and queues `SIGCHLD` at the wait's
+entry; with the previous implementation it fails deterministically (two `rt_sigprocmask` calls and a `ppoll`
+without a mask). Writing it also showed the emulated `pselect()` counting descriptors rather than ready bits;
+the native call has the kernel's count. `select()` is corrected separately (above).
+The first build added the new file to `libc.a` only, which would have dropped both symbols from `libc.so` while
+every static test passed; a shared-linked run of the test now covers that.
+
+On Ubuntu 26.04/x86_64 (kernel 7.0.0-44, Clang/LLD 21.1.8) the Release core passes 184/184 (one existing
+architecture skip). 39 signal, process and descriptor tests pass 30 repetitions (run before the shared-library
+source list was fixed; `libc.a` is unchanged by that fix), and the four atomic-wait and `SIGCHLD` tests pass 30
+repetitions after it. [CI run 47008940383](https://github.com/webos21/crt/actions/runs/47008940383) then runs both atomic-wait tests natively on Linux/aarch64 and x86_64 (160/160
+CTest each, one run, no repetitions).
+
+The GNU make jobserver path was then repeated on Linux/x86_64 with the `make` port rebuilt against this libc:
+20 one-second targets under `make -j10` completed 200 of 200 times, and `port-rebuild-zlib` with `MAKE` set to that
+binary succeeded in its `make -j 12` step; a trace shows the top-level CRT `make` waiting in `pselect6` with a mask.
+Without `MAKE` the Linux port build runs the host's `/usr/bin/make`, so that target alone does not exercise the CRT
+jobserver ([design](docs/design/signal_delivery.md#native-linux-pselect-and-ppoll)).
+
 ### Make macOS/arm64 pselect atomic
 
 `sigchld_siginfo_test` had timed out on repetition 12: a child could exit after

@@ -219,6 +219,12 @@ set_tests_properties(poll_select_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "poll_select_test: ok"
 )
 
+add_crt_test(select_ready_bits_test select_ready_bits_test.c)
+set_tests_properties(select_ready_bits_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "select_ready_bits_test: ok"
+  TIMEOUT 30
+)
+
 add_crt_test(poll_pipe_write_end_test poll_pipe_write_end_test.c)
 set_tests_properties(poll_pipe_write_end_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "poll_pipe_write_end_test: ok"
@@ -759,6 +765,33 @@ if(CRT_TARGET_OS STREQUAL "macos" AND CRT_EFFECTIVE_ARCH_FOR_FLAGS MATCHES "^(ar
     PASS_REGULAR_EXPRESSION "macos_pselect_test: ok"
     TIMEOUT 15
   )
+endif()
+
+if(CRT_TARGET_OS STREQUAL "linux")
+  add_crt_test(linux_atomic_wait_test linux_atomic_wait_test.c)
+  set_tests_properties(linux_atomic_wait_test_runs PROPERTIES
+    PASS_REGULAR_EXPRESSION "linux_atomic_wait_test: ok"
+    SKIP_REGULAR_EXPRESSION "linux_atomic_wait_test: skipped"
+    TIMEOUT 30
+    LABELS "signal"
+  )
+
+  # The same checks through libc.so: its source list is separate from libc.a's.
+  add_executable(linux_atomic_wait_shared_test ${CRT_STARTUP_OBJECTS} linux_atomic_wait_test.c)
+  target_link_libraries(linux_atomic_wait_shared_test PRIVATE crt_build_flags c_shared crt_compiler_rt_builtins)
+  target_include_directories(linux_atomic_wait_shared_test PRIVATE "${CMAKE_SOURCE_DIR}/libc/include")
+  target_link_options(linux_atomic_wait_shared_test PRIVATE
+    -nostdlib -nostartfiles -nodefaultlibs -fuse-ld=lld -Wl,-e,_start -Wl,--gc-sections)
+  crt_link_startup_end_objects(linux_atomic_wait_shared_test)
+  add_dependencies(linux_atomic_wait_shared_test crt1)
+  add_test(NAME linux_atomic_wait_shared_test_runs COMMAND linux_atomic_wait_shared_test)
+  set_tests_properties(linux_atomic_wait_shared_test_runs PROPERTIES
+    PASS_REGULAR_EXPRESSION "linux_atomic_wait_test: ok"
+    SKIP_REGULAR_EXPRESSION "linux_atomic_wait_test: skipped"
+    TIMEOUT 30
+    LABELS "signal"
+  )
+  set_property(GLOBAL APPEND PROPERTY CRT_REGISTERED_TESTS linux_atomic_wait_shared_test_runs)
 endif()
 
 add_crt_test(sigchld_siginfo_test sigchld_siginfo_test.c)

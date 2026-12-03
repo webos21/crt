@@ -12,7 +12,7 @@ void __crt_signal_reset_defaults(sigset64_t mask);
  * count, matching real EINTR semantics: those never "catch" a signal).
  * The fallback waits in libc/src/poll.c use it to detect delivery during
  * sigprocmask(). It cannot detect delivery after the check and before the
- * wait starts; a native atomic mask-and-wait does not need this counter. */
+ * wait starts; a native atomic mask-and-wait (Linux, macOS/arm64 pselect) does not need it. */
 unsigned long __crt_signal_delivery_generation(void);
 
 #endif

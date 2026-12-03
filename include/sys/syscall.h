@@ -20,6 +20,8 @@
 #define SYS_sched_get_priority_min 126
 #define SYS_setpriority 140
 #define SYS_getpriority 141
+#define SYS_pselect6 72
+#define SYS_ppoll 73
 #elif defined(__x86_64__)
 #define SYS_getpid 39
 #define SYS_renameat2 316
@@ -39,6 +41,8 @@
 #define SYS_sched_get_priority_min 147
 #define SYS_setpriority 141
 #define SYS_getpriority 140
+#define SYS_pselect6 270
+#define SYS_ppoll 271
 #else
 #define SYS_getpid 39
 #define SYS_renameat2 316
@@ -57,6 +61,8 @@
 #define SYS_sched_get_priority_min 147
 #define SYS_setpriority 141
 #define SYS_getpriority 140
+#define SYS_pselect6 270
+#define SYS_ppoll 271
 #endif
 
 /* Bionic's <sys/syscall.h> spells each number both __NR_x (<asm/unistd.h>) and
@@ -64,6 +70,8 @@
 #define __NR_fallocate SYS_fallocate
 #define __NR_futex SYS_futex
 #define __NR_getpid SYS_getpid
+#define __NR_pselect6 SYS_pselect6
+#define __NR_ppoll SYS_ppoll
 #define __NR_getpriority SYS_getpriority
 #define __NR_gettid SYS_gettid
 #define __NR_renameat2 SYS_renameat2

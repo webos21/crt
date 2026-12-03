@@ -25,9 +25,10 @@ struct pollfd {
 #define POLLNVAL 0x0020
 
 int poll(struct pollfd* fds, nfds_t nfds, int timeout);
-/* Available on all CRT hosts. The current poll()-based implementation rounds
- * the timeout to milliseconds and does not replace sigmask atomically with
- * the wait. */
+/* Available on all CRT hosts. Linux uses the kernel's ppoll: nanosecond
+ * timeout and an atomic sigmask. The poll()-based implementation elsewhere
+ * rounds the timeout to milliseconds and does not replace sigmask atomically
+ * with the wait. */
 int ppoll(struct pollfd* fds, nfds_t nfds, const struct timespec* tmo_p, const sigset_t* sigmask);
 
 #ifdef __cplusplus
