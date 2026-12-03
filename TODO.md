@@ -96,8 +96,8 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
     ([evidence](HISTORY.md#windows-relaunch-pairs-end-together-and-children-keep-ignored-signals-sig-03-prerequisites)).
   - [ ] Replay `crt-cli` cancellation with a packaged SDK that contains the relaunch change; so far only an
     [unofficial driver replay](HISTORY.md#unofficial-crt-cli-cancellation-replay-windows-11x64) on x64.
-  - [ ] Before the channel: settle how accepted requests cross `execve()`
-    ([open points](docs/design/windows_process_signals.md#execve-forwarding)).
+  - [x] How accepted requests cross `execve()`: the successor takes over the same channel
+    ([design](docs/design/windows_process_signals.md#execve-forwarding)).
   - [ ] Parent-created channel, claim, default and ignored dispositions; measure startup, thread and handle cost.
   - [ ] Process-pending set and caught handlers.
   - [ ] `EINTR`/resume behavior of each wait per the design table.

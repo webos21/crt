@@ -53,10 +53,12 @@ Identity and permission are separate questions. The first scope needs neither a 
   fixed in step 1.
 - A relaunch waiter never claims. It passes the handles on to the process that runs user code, which does.
 - The child registry owns the parent's handles and releases them with the child.
-- The section holds a protocol version, one state-and-pending word and the receiver's claim. The sender is
-  always the parent, so its PID is known to the receiver and need not be trusted from shared memory.
-- State is **unclaimed**, **ready** or **closed**. A CRT child claims the channel before user code; a `fork()`
-  child before the fork handshake completes. A child launched with `CRT_SPAWN_NATIVE_WINDOWS` gets no channel.
+- The section holds a protocol version and **one atomic word**: the PID of the current receiver (0 while
+  unclaimed) and the pending bits. That word is also the target's process-pending set for these requests: no
+  second copy exists, so nothing has to be moved when the receiver changes.
+- The sender is always the parent, so its PID is known to the receiver and is not read from shared memory.
+- A CRT child claims the channel (writes its PID) before user code; a `fork()` child before the fork handshake
+  completes. A child launched with `CRT_SPAWN_NATIVE_WINDOWS` gets no channel.
 
 Delivery to arbitrary PIDs is a later extension. It needs name-based discovery and therefore, as part of its
 contract: an explicit DACL, refusal when the name already exists, verification of the target process behind the
@@ -65,37 +67,42 @@ rejects reuse; it authenticates nothing.
 
 ## Sending and what success means
 
-`kill()` returns 0 when the target's channel has **accepted** the request. It does not mean a handler ran or the
-process ended, and there is no acknowledgement.
+`kill()` returns 0 when the target's channel has **accepted** the request. It does not mean a handler ran or
+the process ended, and there is no acknowledgement.
 
-- **Acceptance is one atomic step:** the sender's compare-and-swap that sets the pending bit while the state is
-  ready. From then on the result is 0 and no sender removes the bit. A retraction could erase the same bit
-  another sender had already been told was accepted.
+- **Acceptance is one atomic step:** the sender's compare-and-swap that sets the pending bit in a word that
+  has a receiver. From then on the result is 0 and no sender removes the bit. A retraction could erase the
+  same bit another sender had already been told was accepted.
 - The sender then sets the event, which only hurries the receiver. The receiver also rereads the word on a
   bounded timeout (at most one second), so a failed notification delays an accepted request and cannot lose it.
   That bound is the recheck interval, not a delivery guarantee. Tests force the notification to fail, and cover
   a `TERM`-to-`KILL` grace period shorter than the interval.
-- Child exited: `ESRCH`. Closed or no channel: `ENOSYS`.
+- Child exited: `ESRCH`. No channel: `ENOSYS`.
 - **Unclaimed** child: an unknown program that is not hinted as native looks the same whether it is still
-  starting or will never claim. `kill()` waits for claim or exit only until a short grace period **measured from
-  the spawn** has passed, then returns `ENOSYS`; later calls return at once. No call to a ready, closed or old
-  child waits. `kill()` has no caller deadline to honor, so the grace period is a small fixed bound, chosen from
-  measured CRT startup times in step 1.
+  starting or will never claim. `kill()` waits for claim or exit only until a grace period **measured from the
+  spawn** has passed, then returns `ENOSYS`; later calls return at once. No call to a claimed or old child
+  waits. `kill()` has no caller deadline to honor, so the grace period is a small fixed bound, chosen from
+  measured CRT startup times.
 
 ## Receiving
 
-- One receiver per process moves channel bits into a new **process-pending** set. It never runs a user handler.
-  Whether to reuse the existing lazy signal pump or add a thread is decided by measurement in step 1.
+- A bit is removed from the word only **at the moment of delivery**: by the process's receiver thread, or by a
+  `sigprocmask()`/`sigsuspend()` that unblocks it (delivery before the call returns, as POSIX requires). The
+  removal is a compare-and-swap that also checks the receiver PID, so one party delivers it.
+- Whether the receiver can reuse the existing lazy signal pump or needs its own thread is decided by
+  measurement.
 - Standard signals coalesce: concurrent sends before delivery are one delivery. `SA_SIGINFO` sees
   `si_code = SI_USER`, `si_pid` the parent, `si_uid` 0.
-- A signal blocked by every CRT thread stays process-pending until one unblocks it. Otherwise it goes to the
-  initial thread if unblocked there, else to another thread that does not block it.
+- A signal blocked by every CRT thread stays in the word until one unblocks it. Otherwise it goes to the
+  initial thread if unblocked there, else to another thread that does not block it. `sigpending()` reports it.
 - Disposition is read at delivery. Ignored: discard. Default: the process ends with `CRT_EXIT_SIGNAL_TAG`, so
   `waitpid()` reports "killed by `SIGTERM`"; this does not wait for threads parked in blocking calls. Caught:
-  handed to the chosen thread through the existing thread-directed path.
+  handed to the chosen thread through the existing thread-directed path. A bit taken for delivery counts as
+  delivered.
 - A request is never recorded as a child exit: externally sent signals and the registry's polled `SIGCHLD`
   stay separate when the signal set grows.
-- A `fork()` child starts with nothing pending; mask and ignored/default inheritance are unchanged.
+- A `fork()` child gets its own channel with nothing pending; mask and ignored/default inheritance are
+  unchanged.
 
 ## Waits
 
@@ -119,21 +126,35 @@ wake event and waits in short slices instead.
 
 ## `execve()` forwarding
 
-A separate change after the status fix. Success from `kill()` is a promise that survives `execve()`: Linux keeps
-the pending set and the mask across it, so an accepted request, blocked ones included, **must reach the new
-receiver**. It is not dropped because the successor started.
+Success from `kill()` is a promise that survives `execve()`: Linux keeps the pending set and the mask across
+it, so an accepted request, blocked ones included, **must reach the new receiver**.
 
-Not yet designed, and to be settled before the channel is implemented:
+**The channel itself is handed on.** The caller of `execve()` passes its own section and event to the successor,
+as a spawn does. The original parent keeps signalling the same word and never learns that the receiver changed.
+The pending bits are in the word, so there is nothing to copy, and mask and ignored dispositions are inherited
+as for any program start (caught become default).
 
-- whether a new request is accepted while the successor is being started, and by whom;
-- what happens to accepted requests when the successor's bootstrap or resume fails, or when it turns out to be
-  native;
-- what a handler already running at `execve()` counts as;
-- that `SIGKILL` on the old PID does not leave the successor running;
-- that the successor's exit cause reaches the original parent unchanged.
+| Moment | Behavior |
+| --- | --- |
+| a request sent while the successor starts | accepted as usual; the word always has a receiver |
+| creating the successor fails | the caller never stopped being the receiver; `execve()` returns its error |
+| successor created, not yet claimed | the caller, now the waiter, stays the receiver for the successor |
+| successor claims | it replaces the receiver PID; from then on only it removes bits |
+| successor never claims (native, or not a CRT program) | the waiter goes on receiving for it |
+| a handler already running at `execve()` | its bit was taken at delivery: delivered, never resent |
 
-Until forwarding is enabled, delivery is for internal validation only, not a release contract, and Toybox
-`timeout` (which runs its command through `fork()` and `execve()`) stays disabled.
+While the waiter receives for a successor it applies what an `execve()` leaves: blocked stays in the word,
+ignored is discarded, anything else is the default action, which ends the successor and the waiter with
+`CRT_EXIT_SIGNAL_TAG`. A caught handler of the old image never runs. A CRT successor that has not claimed yet
+can therefore be ended by a request it would have caught after installing a handler; on Linux the same signal
+would also have found the default disposition.
+
+- The successor is created in the same kind of [kill-on-close job](windows_fork_emulation.md#the-waiter-and-the-program-end-together-2026-12-03)
+  as a relaunched program, so `SIGKILL` of the old PID ends it, and not the processes it starts.
+- Its exit cause reaches the original parent unchanged (prerequisite 2).
+- A successor that is itself a relaunch pair passes the channel on; only the process running user code claims.
+
+Toybox `timeout` runs its command through `fork()` and `execve()` and stays disabled until this and SIG-04 pass.
 
 ## Implementation order
 
@@ -141,8 +162,8 @@ Each step lands with tests on Windows x64 and arm64.
 
 1. Prerequisites.
 2. Channel, claim and `kill(child, SIGTERM)` with default and ignored dispositions: status seen by `waitpid()`
-   and `SIGCHLD`, native and hinted-native children, exited child, startup grace, closed on `execve()`.
-3. Process-pending set and caught handlers: coalescing, concurrent senders, all-blocked then unblock,
+   and `SIGCHLD`, native and hinted-native children, exited child, startup grace.
+3. Blocked requests and caught handlers: coalescing, concurrent senders, all-blocked then unblock,
    `siginfo`, compute loop, sleeping thread, `fork()` child.
 4. Wait table, including delivery between mask installation and wait, and a full child table.
 5. `execve()` forwarding.
