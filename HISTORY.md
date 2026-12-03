@@ -38,7 +38,13 @@ On Ubuntu 26.04/x86_64 (kernel 7.0.0-44, Clang/LLD 21.1.8) the Release core pass
 architecture skip). 39 signal, process and descriptor tests pass 30 repetitions (run before the shared-library
 source list was fixed; `libc.a` is unchanged by that fix), and the four atomic-wait and `SIGCHLD` tests pass 30
 repetitions after it. [CI run 47008940383](https://github.com/webos21/crt/actions/runs/47008940383) then runs both atomic-wait tests natively on Linux/aarch64 and x86_64 (160/160
-CTest each, one run, no repetitions). The GNU make jobserver port build was not repeated ([design](docs/design/signal_delivery.md#native-linux-pselect-and-ppoll)).
+CTest each, one run, no repetitions).
+
+The GNU make jobserver path was then repeated on Linux/x86_64 with the `make` port rebuilt against this libc:
+20 one-second targets under `make -j10` completed 200 of 200 times, and `port-rebuild-zlib` with `MAKE` set to that
+binary succeeded in its `make -j 12` step; a trace shows the top-level CRT `make` waiting in `pselect6` with a mask.
+Without `MAKE` the Linux port build runs the host's `/usr/bin/make`, so that target alone does not exercise the CRT
+jobserver ([design](docs/design/signal_delivery.md#native-linux-pselect-and-ppoll)).
 
 ### Make macOS/arm64 pselect atomic
 
