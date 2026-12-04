@@ -105,6 +105,14 @@ the process ended, and there is no acknowledgement.
   handed to the chosen thread through the existing thread-directed path (the signal pump). It counts as
   delivered when the handler starts: if the thread blocks the signal or ends first, the request goes back
   to the word.
+- A thread that unblocks a signal gets it before the call returns, even when the receiver took it first: it
+  looks at the channel, waits for the receiver to finish any handover (the request is then pending on a
+  thread), and runs what is pending on itself.
+- The receiver reads the masks before the disposition, so a thread that installs a handler and then unblocks is
+  never seen as unblocked with the old disposition.
+- A thread is stopped for delivery only under a process-wide gate, which `exit()` closes before
+  `ExitProcess()`: a stop requested from a thread already exiting would take effect after its sender is gone.
+  A native `ExitProcess()` call that bypasses `exit()` is not covered.
 - Both the receiver and the pump end with the last CRT thread, so neither keeps a process alive.
 - A request is never recorded as a child exit: externally sent signals and the registry's polled `SIGCHLD`
   stay separate when the signal set grows.

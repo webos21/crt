@@ -45,6 +45,8 @@ void __crt_windows_channel_pass_on(void* process, uint64_t values[CRT_SIGNAL_CHA
 void __crt_windows_channel_claim(void);
 /* Delivers what is deliverable now; for a call that unblocked something. */
 void __crt_windows_channel_deliver(void);
+/* Waits for the receiver to finish handing over what it has taken off the channel. */
+void __crt_windows_channel_settle(void);
 
 /* execve() with this process's channel. STARTING (before the successor is created): nothing is
  * delivered, so the process cannot end between creating the successor and tying it. WAITING (the
