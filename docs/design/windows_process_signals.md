@@ -141,7 +141,7 @@ wake event and waits in short slices instead.
 
 The rules apply to any caught handler that interrupts the wait, `pthread_kill()` included. `SA_RESTART` is read
 from the action in force when the handler runs. `system()` and `pclose()` retry their `waitpid()`, as Bionic's
-do. `nanosleep()` still does not report the remaining time.
+do. An interrupted `nanosleep()` writes `rem` as the request less the time since the call, handler included.
 
 ## `execve()` forwarding
 
@@ -172,8 +172,12 @@ would also have found the default disposition.
 - The successor is created in the same kind of [kill-on-close job](windows_fork_emulation.md#the-waiter-and-the-program-end-together-2026-12-03)
   as a relaunched program, so `SIGKILL` of the old PID ends it, and not the processes it starts.
 - Its exit cause reaches the original parent unchanged (prerequisite 2).
-- The successor is put in that job right after `CreateProcess` returns, not at creation: a `SIGKILL` of the
-  caller from outside, landing between the two, still leaves a suspended successor behind.
+- The successor is created inside that job (`PROC_THREAD_ATTRIBUTE_JOB_LIST`), so a `SIGKILL` of the caller at
+  any point leaves none behind. If a surrounding job does not allow nesting, it is started untied.
+- A `posix_spawn()` child that is created suspended starts in the same kind of job, so killing the spawner
+  before it resumes the child leaves none behind. Once the child runs, the spawner lifts the kill-on-close limit
+  and closes the job: the child outlives it. A kill in the instants between resume and release ends the child.
+- `fork()` children are not covered.
 - A successor that is itself a relaunch pair passes the channel on; only the process running user code claims.
 
 Toybox `timeout` runs its command through `fork()` and `execve()` and is enabled by SIG-05.
