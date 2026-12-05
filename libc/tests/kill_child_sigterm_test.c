@@ -285,6 +285,10 @@ static int exec_child(const char* mode) {
     sigprocmask(SIG_UNBLOCK, &term, 0);
     return runs == 1 ? 0 : 47;
   }
+  if (strcmp(mode, "exec-hold") == 0) {
+    hold(32); /* execve() writes the successor's pid and stops */
+    return exec_into("sleep");
+  }
   if (strcmp(mode, "exec-fails") == 0) {
     /* This image stays the receiver, handler and all. */
     if (catch_term() != 0 || execv("/no/such/program", (char* const[]){"x", 0}) != -1) {
@@ -309,6 +313,31 @@ static int exec_child(const char* mode) {
   return 98;
 }
 
+/* A child that spawns one of its own: held right after the new process is made ("spawn-hold",
+ * "spawn-group-hold"), or reporting its pid once the spawn is done ("spawn-leave"). */
+static int spawner_child(const char* mode) {
+  char* args[] = {(char*)self_path, "quiet-sleep", "0", 0}; /* three: a child mode, not the whole test */
+  posix_spawnattr_t attr;
+  unsigned int reported;
+  pid_t pid;
+
+  if (posix_spawnattr_init(&attr) != 0 ||
+      (strcmp(mode, "spawn-group-hold") == 0 &&
+       (posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP) != 0 || posix_spawnattr_setpgroup(&attr, 0) != 0))) {
+    return 60;
+  }
+  if (strcmp(mode, "spawn-leave") != 0) {
+    hold(32);
+  }
+  if (posix_spawn(&pid, self_path, 0, &attr, args, environ) != 0) {
+    return 61;
+  }
+  reported = (unsigned int)pid;
+  (void)write(1, &reported, sizeof reported);
+  pause_ms(30000);
+  return 62;
+}
+
 /* The programs the test signals. Each writes 'r' once it is set up. */
 static int child_main(const char* mode) {
   sigset_t term;
@@ -324,6 +353,13 @@ static int child_main(const char* mode) {
   }
   if (strncmp(mode, "catch-", 6) == 0) {
     return handler_child(mode);
+  }
+  if (strcmp(mode, "quiet-sleep") == 0) {
+    pause_ms(30000);
+    return 0;
+  }
+  if (strncmp(mode, "spawn-", 6) == 0) {
+    return spawner_child(mode);
   }
   if (strcmp(mode, "sleep") == 0) {
     say('r');
@@ -615,6 +651,40 @@ int main(int argc, char** argv) {
   CHECK(status_within(child.pid, 10000) >= 0, "reaped");
   CHECK(next_byte(child.out) == 0, "ends the successor too");
   finish(&child);
+
+#if defined(_WIN32) || defined(CRT_TARGET_OS_WINDOWS)
+  {
+    /* SIGKILL of a caller while it is creating a process leaves nothing behind; once a spawn is done,
+     * its child outlives it. */
+    static const char* const modes[] = {"exec-hold", "spawn-hold", "spawn-group-hold", "spawn-leave"};
+    int mode;
+
+    for (mode = 0; mode < 4; ++mode) {
+      unsigned int made = 0;
+
+      CHECK(start(argv[0], modes[mode], &child) == 0, "start");
+      CHECK(read(child.out, &made, sizeof made) == (ssize_t)sizeof made, modes[mode]);
+      CHECK(kill(child.pid, SIGKILL) == 0, "SIGKILL the caller");
+      CHECK(status_within(child.pid, 10000) >= 0, "reaped");
+      if (mode == 3) {
+        pause_ms(500);
+        CHECK(kill((pid_t)made, 0) == 0, "a spawned child outlives its spawner");
+        CHECK(kill((pid_t)made, SIGKILL) == 0, "end it");
+      } else {
+        for (i = 0; i < 500 && kill((pid_t)made, 0) == 0; ++i) {
+          pause_ms(10);
+        }
+        if (i == 500) {
+          kill((pid_t)made, SIGKILL); /* do not leave it for the next run */
+          fprintf(stderr, "%s: the new process was left behind\n", modes[mode]);
+          failed = 1;
+        }
+      }
+      finish(&child);
+    }
+    CHECK(!failed, "no process left by a caller killed while creating it");
+  }
+#endif
 
   CHECK(start(argv[0], "exec-pending", &child) == 0, "start");
   CHECK(next_byte(child.out) == 'r', "ready");

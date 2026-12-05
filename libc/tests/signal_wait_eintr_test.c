@@ -108,10 +108,27 @@ static int child_main(const char* mode) {
     return result == -1 && errno == EINTR && runs == 1 ? 0 : 3;
   }
   if (strcmp(mode, "nanosleep") == 0) {
-    struct timespec limit = {20, 0};
+    struct timespec limit = {3, 0};
+    struct timespec rem = {-1, -1};
+    struct timespec start;
+    struct timespec end;
+    long long slept_ms;
 
+    clock_gettime(CLOCK_MONOTONIC, &start);
     say('r');
-    return nanosleep(&limit, 0) == -1 && errno == EINTR && runs == 1 ? 0 : 3;
+    if (nanosleep(&limit, &rem) != -1 || errno != EINTR || runs != 1) {
+      return 3;
+    }
+    /* `rem` is what is left of the request, and sleeping it completes the request. */
+    if (rem.tv_sec < 0 || rem.tv_sec >= 3 || rem.tv_nsec < 0 || rem.tv_nsec >= 1000000000L) {
+      return 4;
+    }
+    if (nanosleep(&rem, &rem) != 0) {
+      return 5;
+    }
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    slept_ms = (long long)(end.tv_sec - start.tv_sec) * 1000 + (end.tv_nsec - start.tv_nsec) / 1000000;
+    return slept_ms >= 2900 && slept_ms < 15000 ? 0 : 6;
   }
   if (strcmp(mode, "ignored") == 0) {
     struct pollfd entry = {fds[0], POLLIN, 0};

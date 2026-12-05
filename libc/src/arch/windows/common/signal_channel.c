@@ -317,7 +317,8 @@ static void forward_group_request(struct channel_shared* shared, uint64_t self) 
 #define TEST_RECEIVER_SLOW 2   /* the receiver is slow to hand over what it took */
 #define TEST_RECEIVER_PAUSE 4  /* the receiver stops once between its looks, and then sets ... */
 #define TEST_RECEIVER_PAUSED 8 /* ... this */
-/* 16: a thread starting as the last other one leaves (signal_backend.c) */
+/* 16: a thread starting as the last other one leaves (signal_backend.c)
+ * 32: a spawn or execve() stops with its child just created (syscall.c) */
 volatile int __crt_windows_channel_test_hold;
 
 static void test_pause_between_looks(int on_receiver) {

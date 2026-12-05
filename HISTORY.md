@@ -11,6 +11,29 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-05
+
+### A killed spawner could leave a process that never ran (Windows)
+
+`posix_spawn()` and `execve()` create their process suspended. Killing the caller before the resume left it that
+way: the `execve()` successor was put in its kill-on-close job only after creation, and a spawned child had none.
+Both are now created inside a job; a spawn lifts the limit once the child runs
+([rules](docs/design/windows_process_signals.md#execve-forwarding)). A test hook stops the caller right after
+creation and `kill_child_sigterm_test` kills it there: `execve()`, `posix_spawn()` and a group spawn each left the
+process before the change and not after; a finished spawn's child still outlives its spawner. In a loop of 100
+spawn-and-wait rounds the time (about 34 ms each) and handle count showed no difference. Whether the never-run
+`sleep` processes seen earlier came from this window was not traced.
+
+### `nanosleep()` reports the time left (Windows)
+
+An interrupted `nanosleep()` returned `EINTR` without writing `rem`, so `sleep()` returned an uninitialized value
+and a caller's retry loop started over. `signal_wait_eintr_test` now sleeps the reported remainder; it failed
+before the change. macOS has the same omission and the test does not run there.
+
+With both changes core CTest passed on Windows/x64 (188), `kill_child_sigterm_test` passed 480 runs on two CPUs
+(affinity `0x3`, three at a time) and 1440 runs 24 at a time with no process left, and it and
+`signal_wait_eintr_test` passed three times on Linux/x86_64 (WSL). Windows/arm64, macOS and CI were not run.
+
 ## 2026-12-03
 
 ### Two races between the Windows receiver and an unblocking thread

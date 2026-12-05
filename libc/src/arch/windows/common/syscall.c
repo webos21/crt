@@ -392,6 +392,12 @@ __declspec(dllimport) DWORD CRT_WINAPI ResumeThread(HANDLE hThread);
 __declspec(dllimport) BOOL CRT_WINAPI TerminateProcess(HANDLE hProcess, unsigned int uExitCode);
 __declspec(dllimport) HANDLE CRT_WINAPI CreateJobObjectA(void* attributes, const char* name);
 __declspec(dllimport) BOOL CRT_WINAPI SetInformationJobObject(HANDLE job, int info_class, void* info, DWORD length);
+__declspec(dllimport) BOOL CRT_WINAPI InitializeProcThreadAttributeList(void* list, DWORD count, DWORD flags,
+                                                                       size_t* size);
+__declspec(dllimport) BOOL CRT_WINAPI UpdateProcThreadAttribute(void* list, DWORD flags, size_t attribute,
+                                                               void* value, size_t size, void* previous,
+                                                               size_t* returned);
+__declspec(dllimport) void CRT_WINAPI DeleteProcThreadAttributeList(void* list);
 __declspec(dllimport) BOOL CRT_WINAPI AssignProcessToJobObject(HANDLE job, HANDLE process);
 __declspec(dllimport) BOOL CRT_WINAPI TerminateJobObject(HANDLE job, unsigned int exit_code);
 __declspec(dllimport) BOOL CRT_WINAPI IsProcessInJob(HANDLE process, HANDLE job, BOOL* result);
@@ -997,20 +1003,34 @@ static long kill_owned_group(DWORD group, int sig) {
   return result;
 }
 
-/* The job that ends an execve() successor with its waiter, SIGKILL of the old pid included: this
- * process keeps the only handle until it exits. Silent breakaway leaves the processes the successor
- * starts out of it. A surrounding job that does not allow nesting leaves the successor untied. */
-static void tie_exec_successor(HANDLE process) {
+/* The job a process that starts suspended is created in, so that this process ending, however it
+ * ends, cannot leave it suspended for ever: this process keeps the only handle. Silent breakaway
+ * leaves the processes the new one starts out of it. execve() keeps the handle, which ends its
+ * successor with the waiter, SIGKILL of the old pid included; a spawn releases it once the child
+ * runs. 0 when the job cannot be set up. */
+#define CRT_CREATION_JOB_KILL_ON_CLOSE 0x2000UL
+#define CRT_CREATION_JOB_SILENT_BREAKAWAY 0x1000UL
+static BOOL set_creation_job_limits(HANDLE job, DWORD flags) {
   unsigned long long limits[18]; /* JOBOBJECT_EXTENDED_LIMIT_INFORMATION */
+
+  memset(limits, 0, sizeof(limits));
+  ((DWORD*)limits)[4] = flags;
+  return SetInformationJobObject(job, 9 /* JobObjectExtendedLimitInformation */, limits, (DWORD)sizeof(limits));
+}
+
+static HANDLE create_creation_job(void) {
   HANDLE job = CreateJobObjectA(0, 0);
 
-  if (job == 0) {
-    return;
+  if (job != 0 && !set_creation_job_limits(job, CRT_CREATION_JOB_KILL_ON_CLOSE | CRT_CREATION_JOB_SILENT_BREAKAWAY)) {
+    CloseHandle(job);
+    return 0;
   }
-  memset(limits, 0, sizeof(limits));
-  ((DWORD*)limits)[4] = 0x2000UL /* KILL_ON_JOB_CLOSE */ | 0x1000UL /* SILENT_BREAKAWAY_OK */;
-  if (!SetInformationJobObject(job, 9 /* JobObjectExtendedLimitInformation */, limits, (DWORD)sizeof(limits)) ||
-      !AssignProcessToJobObject(job, process)) {
+  return job;
+}
+
+/* The child runs: let it outlive this process. If the limit cannot be lifted, keep the handle. */
+static void release_creation_job(HANDLE job) {
+  if (job != 0 && set_creation_job_limits(job, CRT_CREATION_JOB_SILENT_BREAKAWAY)) {
     CloseHandle(job);
   }
 }
@@ -8244,8 +8264,11 @@ long __crt_sys_clock_gettime(clockid_t clock_id, struct timespec* tp) {
 int __crt_windows_signal_sleep(unsigned long milliseconds);
 
 long __crt_sys_nanosleep(const struct timespec* req, struct timespec* rem) {
+  struct timespec start;
+  struct timespec now;
+  long long left_sec;
+  long left_nsec;
   unsigned long long ms;
-  (void)rem;
 
   if (req->tv_sec < 0 || req->tv_nsec < 0 || req->tv_nsec >= 1000000000L) {
     return -EINVAL;
@@ -8254,11 +8277,27 @@ long __crt_sys_nanosleep(const struct timespec* req, struct timespec* rem) {
   if (ms > 0xffffffffULL) {
     ms = 0xffffffffULL;
   }
-  if (__crt_windows_signal_sleep((unsigned long)ms) != 0) {
-    /* A signal handler ran on this thread during the sleep: EINTR, `rem` is not tracked here. */
-    return -EINTR;
+  (void)__crt_sys_clock_gettime(CLOCK_MONOTONIC, &start);
+  if (__crt_windows_signal_sleep((unsigned long)ms) == 0) {
+    return 0;
   }
-  return 0;
+  if (rem != 0) {
+    /* The request less the time since the call, the handler's included. `rem` may be `req`. */
+    (void)__crt_sys_clock_gettime(CLOCK_MONOTONIC, &now);
+    left_sec = (long long)req->tv_sec - (long long)(now.tv_sec - start.tv_sec);
+    left_nsec = req->tv_nsec - (now.tv_nsec - start.tv_nsec);
+    while (left_nsec < 0) {
+      left_nsec += 1000000000L;
+      --left_sec;
+    }
+    while (left_nsec >= 1000000000L) {
+      left_nsec -= 1000000000L;
+      ++left_sec;
+    }
+    rem->tv_sec = left_sec < 0 ? 0 : (time_t)left_sec;
+    rem->tv_nsec = left_sec < 0 ? 0 : left_nsec;
+  }
+  return -EINTR; /* a signal handler ran on this thread during the sleep */
 }
 
 long __crt_sys_sched_yield(void) {
@@ -8662,6 +8701,17 @@ static void crt_log_createprocess_retry(
   write(2, line, len);
 }
 
+/* Test hook (kill_child_sigterm_test): a spawn or execve() reports its new child and stops, so that
+ * the caller can be killed at that point. */
+#define CRT_TEST_HOLD_NEW_CHILD 32
+extern volatile int __crt_windows_channel_test_hold; /* signal_channel.c */
+static void test_hold_new_child(DWORD pid) {
+  if ((__crt_windows_channel_test_hold & CRT_TEST_HOLD_NEW_CHILD) != 0) {
+    (void)write(1, &pid, sizeof(pid));
+    Sleep(60000);
+  }
+}
+
 static BOOL crt_createprocess_with_retry(
     const char* application_path,
     char* command_line,
@@ -8670,15 +8720,40 @@ static BOOL crt_createprocess_with_retry(
     const char* current_directory,
     struct crt_startupinfo* startup,
     struct crt_process_information* process,
+    HANDLE* out_job,
     DWORD* out_error) {
+  struct {
+    struct crt_startupinfo info;
+    void* attributes;
+  } extended; /* STARTUPINFOEXA */
+  unsigned long long attribute_list[32];
+  size_t attribute_size = sizeof(attribute_list);
+  struct crt_startupinfo* used_startup = startup;
+  DWORD used_flags = creation_flags;
+  HANDLE job = (creation_flags & CRT_CREATE_SUSPENDED) != 0 ? create_creation_job() : 0;
   int attempt;
   BOOL created = 0;
   DWORD error = 0;
 
+  /* A suspended child is in its job from the moment it exists: there is no point at which killing
+   * the caller leaves it behind, never run. */
+  if (job != 0 && InitializeProcThreadAttributeList(attribute_list, 1, 0, &attribute_size)) {
+    if (UpdateProcThreadAttribute(attribute_list, 0, 0x0002000DUL /* PROC_THREAD_ATTRIBUTE_JOB_LIST */,
+                                  &job, sizeof(job), 0, 0)) {
+      extended.info = *startup;
+      extended.info.cb = (DWORD)sizeof(extended);
+      extended.attributes = attribute_list;
+      used_startup = &extended.info;
+      used_flags |= 0x00080000UL /* EXTENDED_STARTUPINFO_PRESENT */;
+    } else {
+      DeleteProcThreadAttributeList(attribute_list);
+    }
+  }
+
   for (attempt = 1; attempt <= CRT_SPAWN_CREATEPROCESS_RETRY_MAX; ++attempt) {
     created = CreateProcessA(
-        application_path, command_line, 0, 0, 1, creation_flags,
-        environment_block, current_directory, startup, process);
+        application_path, command_line, 0, 0, 1, used_flags,
+        environment_block, current_directory, used_startup, process);
     error = created ? 0 : GetLastError();
     if (created || (error != (DWORD)CRT_ERROR_FILE_NOT_FOUND &&
                     error != CRT_WIN_ERROR_ACCESS_DENIED) ||
@@ -8689,6 +8764,25 @@ static BOOL crt_createprocess_with_retry(
         application_path, error, attempt, CRT_SPAWN_CREATEPROCESS_RETRY_MAX);
     Sleep((DWORD)(10 * attempt));
   }
+  if (used_startup != startup) {
+    DeleteProcThreadAttributeList(attribute_list);
+    if (!created) {
+      /* A surrounding job may not allow nesting. Start it untied rather than fail. */
+      CloseHandle(job);
+      job = 0;
+      created = CreateProcessA(application_path, command_line, 0, 0, 1, creation_flags,
+                               environment_block, current_directory, startup, process);
+      error = created ? 0 : GetLastError();
+    }
+  } else if (job != 0) {
+    CloseHandle(job); /* no attribute list: untied */
+    job = 0;
+  }
+  if (!created && job != 0) {
+    CloseHandle(job);
+    job = 0;
+  }
+  *out_job = job;
   *out_error = error;
   return created;
 }
@@ -8924,6 +9018,7 @@ long __crt_sys_posix_spawn(
   struct crt_signal_channel channel;
   int owned_group_slot = -1;
   HANDLE owned_group_job = 0;
+  HANDLE creation_job = 0;
 
   if (path == 0) {
     return -EINVAL;
@@ -8937,7 +9032,7 @@ long __crt_sys_posix_spawn(
 #define bootstrap_cwd (ctx->bootstrap_cwd)
 #define RETURN(value) do { long crt_spawn_return_value__ = (value); \
     if (crt_spawn_return_value__ != 0 && ctx->argv_spill_path[0] != 0) DeleteFileA(ctx->argv_spill_path); \
-    finish_owned_spawn_job(owned_group_slot, crt_spawn_return_value__, process.dwProcessId); \
+    finish_owned_spawn_job(owned_group_slot, crt_spawn_return_value__, process.dwProcessId);     release_creation_job(creation_job); \
     free(ctx); return crt_spawn_return_value__; } while (0)
   ctx = (struct crt_windows_spawn_context*)calloc(1, sizeof(*ctx));
   if (ctx == 0) {
@@ -9052,6 +9147,7 @@ long __crt_sys_posix_spawn(
             current_directory,
             &startup,
             &process,
+            &creation_job,
             &process_error);
     if (!process_created) {
       crt_debug_spawn_trace("native_createprocess_gle", (unsigned long long)process_error);
@@ -9065,8 +9161,9 @@ long __crt_sys_posix_spawn(
       SetLastError(process_error);
       RETURN(fail_last_error());
     }
+    test_hold_new_child(process.dwProcessId);
     if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
-      tie_exec_successor(process.hProcess);
+      creation_job = 0; /* execve(): kept until this process ends */
     }
     if (owned_group_job != 0) {
       result = attach_owned_spawn_job(owned_group_slot, owned_group_job, process.hProcess);
@@ -9238,6 +9335,7 @@ long __crt_sys_posix_spawn(
           current_directory,
           &startup,
           &process,
+          &creation_job,
           &process_error);
   if (process_created) {
     crt_debug_handle_count("right_after_createprocessa_handles");
@@ -9262,8 +9360,9 @@ long __crt_sys_posix_spawn(
     RETURN(fail_last_error());
   }
   free(environment_block);
+  test_hold_new_child(process.dwProcessId);
   if (pid != 0 && *pid == CRT_SPAWN_PRIVATE_WAIT_PID) {
-    tie_exec_successor(process.hProcess);
+    creation_job = 0; /* execve(): kept until this process ends */
   }
   result = owned_group_job != 0
       ? attach_owned_spawn_job(owned_group_slot, owned_group_job, process.hProcess) : 0;
