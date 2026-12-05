@@ -107,12 +107,12 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   - [x] `EINTR`/resume behavior of each wait per the design table
     ([evidence](HISTORY.md#windows-waits-interrupted-by-a-handler-sig-03)).
   - [x] `nanosleep()` fills `rem` after `EINTR` on Windows
-    ([evidence](HISTORY.md#nanosleep-reports-the-time-left-windows)); CI not yet run.
+    ([evidence](HISTORY.md#nanosleep-reports-the-time-left-windows)).
   - [ ] macOS `nanosleep()` does not fill `rem` either (read from the code; no test there).
   - [x] `execve()` forwarding
     ([evidence](HISTORY.md#windows-signal-requests-across-execve-sig-03)).
   - [x] A killed `posix_spawn()` or `execve()` caller leaves no never-run process
-    ([evidence](HISTORY.md#a-killed-spawner-could-leave-a-process-that-never-ran-windows)); CI not yet run.
+    ([evidence](HISTORY.md#a-killed-spawner-could-leave-a-process-that-never-ran-windows)).
   - [ ] A parent killed while `fork()` holds its child suspended can likely leave it (not reproduced).
   - [ ] `execvp()` gave up with `PATH` taken from Git Bash although `posix_spawnp()` found the program
     (seen once in a test, not analyzed).

@@ -32,7 +32,10 @@ before the change. macOS has the same omission and the test does not run there.
 
 With both changes core CTest passed on Windows/x64 (188), `kill_child_sigterm_test` passed 480 runs on two CPUs
 (affinity `0x3`, three at a time) and 1440 runs 24 at a time with no process left, and it and
-`signal_wait_eintr_test` passed three times on Linux/x86_64 (WSL). Windows/arm64, macOS and CI were not run.
+`signal_wait_eintr_test` passed three times on Linux/x86_64 (WSL).
+[CI run 47510097871](https://github.com/webos21/crt/actions/runs/47510097871) on `1f1bbb8a` then passed:
+`kill_child_sigterm_test` on Windows x64/arm64, Linux amd64/arm64 and macOS/arm64 (the killed-spawner cases are
+Windows only), and `signal_wait_eintr_test` on the Windows and Linux hosts.
 
 ## 2026-12-03
 
