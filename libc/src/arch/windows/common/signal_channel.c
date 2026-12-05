@@ -311,6 +311,35 @@ static void forward_group_request(struct channel_shared* shared, uint64_t self) 
   unlock_ending();
 }
 
+/* Test hooks that hold open the two windows between the receiver and a thread that unblocks (see
+ * kill_child_sigterm_test). */
+#define TEST_UNBLOCKER_LATE 1  /* an unblocking thread lets the receiver look first */
+#define TEST_RECEIVER_SLOW 2   /* the receiver is slow to hand over what it took */
+#define TEST_RECEIVER_PAUSE 4  /* the receiver stops once between its looks, and then sets ... */
+#define TEST_RECEIVER_PAUSED 8 /* ... this */
+/* 16: a thread starting as the last other one leaves (signal_backend.c) */
+volatile int __crt_windows_channel_test_hold;
+
+static void test_pause_between_looks(int on_receiver) {
+  if (on_receiver && (__crt_windows_channel_test_hold & TEST_RECEIVER_PAUSE) != 0) {
+    __crt_windows_channel_test_hold =
+        (__crt_windows_channel_test_hold & ~TEST_RECEIVER_PAUSE) | TEST_RECEIVER_PAUSED;
+    Sleep(300);
+  }
+}
+
+/* Non-zero while the receiver may hold a request that is in neither place a thread looks: off the
+ * channel, and not yet pending on a thread. */
+static volatile long handing_over;
+
+/* For a thread that unblocked a signal, after its own look at the channel: what the receiver took
+ * before that look is pending on a thread once this returns. */
+void __crt_windows_channel_settle(void) {
+  while (__atomic_load_n(&handing_over, __ATOMIC_SEQ_CST) != 0) {
+    SwitchToThread();
+  }
+}
+
 static void deliver(int on_receiver) {
   struct channel_shared* shared;
   uint64_t self = (uint64_t)GetCurrentProcessId();
@@ -320,12 +349,17 @@ static void deliver(int on_receiver) {
     return;
   }
   shared = (struct channel_shared*)own.view;
+  if (!on_receiver && (__crt_windows_channel_test_hold & TEST_UNBLOCKER_LATE) != 0) {
+    SetEvent(own.event);
+    Sleep(500);
+  }
   forward_group_request(shared, self);
   for (sig = 1; sig < CHANNEL_SIGNAL_MAX; ++sig) {
     uint64_t bit = (uint64_t)1 << (unsigned int)(sig - 1);
     uint64_t word = __atomic_load_n(&shared->word, __ATOMIC_SEQ_CST);
     enum crt_signal_disposition disposition;
     long state;
+    int blocked;
 
     if ((word & bit) == 0) {
       continue;
@@ -333,20 +367,22 @@ static void deliver(int on_receiver) {
     if (sig == SIGNAL_TERM) {
       forward_group_request(shared, self); /* arrived since the look above */
     }
-    disposition = __crt_signal_disposition(sig);
     state = __atomic_load_n(&exec_state, __ATOMIC_SEQ_CST);
     if (state == CRT_CHANNEL_EXEC_STARTING) {
       continue;
     }
-    if (state == CRT_CHANNEL_EXEC_WAITING) {
-      if ((exec_mask & (unsigned long)bit) != 0) {
-        continue;
-      }
-      if (disposition == CRT_SIGNAL_CAUGHT) {
-        disposition = CRT_SIGNAL_DEFAULT; /* the old image's handler never runs */
-      }
-    } else if (__crt_windows_signal_blocked_everywhere(sig)) {
+    /* The mask first, the disposition after it: a thread that installs a handler and then unblocks
+     * must not be seen as unblocked with the disposition it had before. */
+    blocked = state == CRT_CHANNEL_EXEC_WAITING ? (exec_mask & (unsigned long)bit) != 0
+                                                : __crt_windows_signal_blocked_everywhere(sig);
+    test_pause_between_looks(on_receiver);
+    if (blocked) {
       continue;
+    }
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    disposition = __crt_signal_disposition(sig);
+    if (state == CRT_CHANNEL_EXEC_WAITING && disposition == CRT_SIGNAL_CAUGHT) {
+      disposition = CRT_SIGNAL_DEFAULT; /* the old image's handler never runs */
     }
     if (disposition == CRT_SIGNAL_DEFAULT) {
       /* Taken under the lock execve() takes: no successor is half made when the process ends. */
@@ -356,6 +392,9 @@ static void deliver(int on_receiver) {
         continue;
       }
     }
+    if (on_receiver) {
+      __atomic_fetch_add(&handing_over, 1, __ATOMIC_SEQ_CST); /* before the request leaves the channel */
+    }
     for (;;) {
       if ((word & bit) == 0 || (word >> 32) != self) {
         break; /* another thread delivered it, or this process is no longer the receiver */
@@ -363,12 +402,19 @@ static void deliver(int on_receiver) {
       if (__atomic_compare_exchange_n(&shared->word, &word, word & ~bit, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
         if (disposition == CRT_SIGNAL_DEFAULT) {
           (void)__crt_signal_backend_default_action(sig);
-        } else if (disposition == CRT_SIGNAL_CAUGHT &&
-                   !__crt_windows_signal_external(sig, on_receiver, own_parent)) {
-          __crt_windows_channel_return((unsigned long)bit); /* blocked meanwhile */
+        } else if (disposition == CRT_SIGNAL_CAUGHT) {
+          if (on_receiver && (__crt_windows_channel_test_hold & TEST_RECEIVER_SLOW) != 0) {
+            Sleep(800);
+          }
+          if (!__crt_windows_signal_external(sig, on_receiver, own_parent)) {
+            __crt_windows_channel_return((unsigned long)bit); /* blocked meanwhile */
+          }
         }
         break;
       }
+    }
+    if (on_receiver) {
+      __atomic_fetch_sub(&handing_over, 1, __ATOMIC_SEQ_CST);
     }
     if (disposition == CRT_SIGNAL_DEFAULT) {
       unlock_ending(); /* another thread took it first */
@@ -502,6 +548,7 @@ void __crt_windows_channel_after_fork_child(void) {
   receiver_state = RECEIVER_NONE;
   exec_state = CRT_CHANNEL_EXEC_NONE;
   ending_lock = 0;
+  handing_over = 0;
   memcpy(values, fork_inbox, sizeof(values));
   memset(fork_inbox, 0, sizeof(fork_inbox));
   __crt_windows_channel_inherit(values);

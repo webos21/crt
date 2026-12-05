@@ -321,6 +321,8 @@ static void registry_add(crt_signal_state* state);
 static int registry_remove(crt_signal_state* state);
 static void registry_reset(void);
 static void pump_stop(void);
+static int registry_empty(void);
+extern volatile int __crt_windows_channel_test_hold; /* signal_channel.c */
 static volatile long pump_stopping;
 #endif
 
@@ -330,6 +332,11 @@ void __crt_windows_signal_attach_current(void) {
   if (state->alive != 0 && state->thread_id == GetCurrentThreadId()) {
     return;
   }
+#if defined(CRT_SIGNAL_INJECT)
+  if ((__crt_windows_channel_test_hold & 16) != 0) {
+    Sleep(200); /* kill_child_sigterm_test: register while the last other thread is leaving */
+  }
+#endif
   state->thread_id = GetCurrentThreadId();
   state->thread_handle = 0;
   if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &state->thread_handle,
@@ -371,10 +378,19 @@ void __crt_windows_signal_detach_current(void) {
     __crt_windows_channel_return(__atomic_fetch_and(&state->pending, ~state->external, __ATOMIC_SEQ_CST) &
                                  state->external);
     if (last) {
+      if ((__crt_windows_channel_test_hold & 16) != 0) {
+        Sleep(500);
+      }
       __crt_windows_channel_last_thread_ended();
 #if defined(CRT_SIGNAL_INJECT)
       pump_stop();
 #endif
+      /* A thread that registered while we were deciding found the receiver and the pump still running
+       * and left them alone: undo the stop. One that registers from here on revives them itself. */
+      if (!registry_empty()) {
+        __atomic_store_n(&pump_stopping, 0, __ATOMIC_SEQ_CST);
+        __crt_windows_channel_thread_started();
+      }
     }
   }
 #endif
@@ -930,17 +946,40 @@ static int inject_locked(crt_signal_state* target, int sig, unsigned long long* 
   return result;
 }
 
+/* A thread is stopped only while inject_gate is held, and not at all once inject_exiting is set.
+ * SuspendThread() only asks: a thread already inside ExitProcess() ends the sender first and then stops, so
+ * that the process never ends (kill_child_sigterm_test, exit-under-signals). One gate for the process also
+ * means that a sender is never stopped by another one. The flag is apart from the gate so that senders that
+ * come one after another cannot keep exit() waiting. */
+static volatile long inject_gate; /* the id of the thread doing the stopping, or 0 */
+static volatile long inject_exiting;
+
 /* One interruption of a thread at a time, from the first stop to the handler having started: a second
  * sender (the pump and the caller of pthread_kill race each other) would capture the mask the first one had
  * just put in place and the handler would give the thread back that mask for good. */
 static int inject(crt_signal_state* target, int sig, unsigned long long* where) {
   int result;
+  long open = 0;
 
   if (__atomic_exchange_n(&target->injecting, 1, __ATOMIC_SEQ_CST) != 0) {
     *where = 0;
     return 2; /* someone else is at it: look again in a moment */
   }
+  if (!__atomic_compare_exchange_n(&inject_gate, &open, (long)GetCurrentThreadId(), 0, __ATOMIC_SEQ_CST,
+                                   __ATOMIC_SEQ_CST)) {
+    __atomic_store_n(&target->injecting, 0, __ATOMIC_SEQ_CST);
+    *where = 0;
+    return 2;
+  }
+  /* The gate first, the flag after it: exit() sets the flag and then looks at the gate. */
+  if (__atomic_load_n(&inject_exiting, __ATOMIC_SEQ_CST) != 0) {
+    __atomic_store_n(&inject_gate, 0, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&target->injecting, 0, __ATOMIC_SEQ_CST);
+    *where = 0;
+    return 0; /* left pending: the process is ending */
+  }
   result = inject_locked(target, sig, where);
+  __atomic_store_n(&inject_gate, 0, __ATOMIC_SEQ_CST);
   __atomic_store_n(&target->injecting, 0, __ATOMIC_SEQ_CST);
   return result;
 }
@@ -1015,7 +1054,21 @@ static int registry_remove(crt_signal_state* state) {
   return !others;
 }
 
+static int registry_empty(void) {
+  int i;
+  int empty = 1;
+
+  registry_acquire();
+  for (i = 0; i < REGISTRY_SLOTS && empty; ++i) {
+    empty = registry_slots[i] == 0;
+  }
+  registry_release();
+  return empty;
+}
+
 static void registry_reset(void) {
+  inject_gate = 0; /* a fork() child copies its parent's */
+  inject_exiting = 0;
   memset(registry_slots, 0, sizeof(registry_slots));
   registry_lock = 0;
   pump_event = 0;
@@ -1338,6 +1391,7 @@ int __crt_signal_backend_sigprocmask(int how, const sigset_t* set, sigset_t* old
   }
   /* SIGKILL/SIGSTOP cannot be blocked. */
   state->mask &= ~(bit_of(SIGKILL) | bit_of(SIGSTOP));
+  __atomic_thread_fence(__ATOMIC_SEQ_CST); /* the receiver reads the masks (signal_channel.c) */
   __crt_windows_channel_return(
       __atomic_fetch_and(&state->pending, ~(state->external & state->mask), __ATOMIC_SEQ_CST) & state->external &
       state->mask);
@@ -1345,8 +1399,9 @@ int __crt_signal_backend_sigprocmask(int how, const sigset_t* set, sigset_t* old
     /* Something was unblocked: a pending SIGCHLD from a child that already exited, and any
      * signal another thread sent while it was blocked, is delivered before this call returns. */
     (void)deliver_child_exits();
-    deliver_pending_now();
     __crt_windows_channel_deliver();
+    __crt_windows_channel_settle(); /* what the receiver took meanwhile */
+    deliver_pending_now();
   }
   return 0;
 }
@@ -1364,6 +1419,25 @@ int __crt_signal_backend_raise(int sig) {
   /* Blocked: pending until the mask lets it through. */
   __atomic_fetch_or(&state->pending, bit_of(sig), __ATOMIC_SEQ_CST);
   return 0;
+}
+
+/* For exit(), right before ExitProcess(): stops any more threads from being stopped, and waits for the one
+ * being stopped to be let go. Bounded, so that a sender stuck for another reason cannot keep the process
+ * alive. */
+void __crt_windows_signal_before_exit(void) {
+#if defined(CRT_SIGNAL_INJECT)
+  int tries;
+
+  __atomic_store_n(&inject_exiting, 1, __ATOMIC_SEQ_CST);
+  for (tries = 0; tries < 5000; ++tries) {
+    long holder = __atomic_load_n(&inject_gate, __ATOMIC_SEQ_CST);
+
+    if (holder == 0 || holder == (long)GetCurrentThreadId()) {
+      return;
+    }
+    Sleep(1);
+  }
+#endif
 }
 
 int __crt_signal_backend_default_action(int sig) {

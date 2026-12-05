@@ -9591,6 +9591,8 @@ void __crt_sys_thread_exit(int status) {
   ExitThread((DWORD)status);
 }
 
+void __crt_windows_signal_before_exit(void); /* signal_backend.c */
+
 void __crt_sys_exit(int status) {
   /* Process termination closes every handle abortively: end the connections this process alone
    * holds gracefully first (see crt_socket_is_sole_handle()). */
@@ -9608,5 +9610,6 @@ void __crt_sys_exit(int status) {
       }
     }
   }
+  __crt_windows_signal_before_exit();
   ExitProcess((unsigned int)status);
 }

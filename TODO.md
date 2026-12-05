@@ -114,17 +114,21 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
     (seen once in a test, not analyzed).
 - [x] **SIG-04** Groups of `fork()` children
   ([design](docs/design/windows_process_signals.md#process-groups-sig-04),
-  [evidence](HISTORY.md#process-groups-of-fork-children-on-windows-sig-04)); Windows/arm64 not yet run.
+  [evidence](HISTORY.md#process-groups-of-fork-children-on-windows-sig-04)); Windows/x64 and arm64 pass in CI.
   - [ ] Group `SIGTERM` misses orphaned members, native programs and children started before an `execve()`.
 - [x] `kill_child_sigterm_test` `catch-thread` got no handler on Windows/x64 CI: new threads registered a second,
   stale signal state ([evidence](HISTORY.md#a-second-signal-state-per-thread-on-windows)); PR #55 CI passed.
-- [ ] Windows `kill_child_sigterm_test` under load on two CPUs: `catch-blocked` once in a while returns from
-  `sigprocmask()` before the handler ran (likely the receiver takes the request first), and `exec-pending` failed
-  once (cause unknown).
+- [x] Windows receiver races behind the `catch-blocked` and `exec-pending` failures
+  ([evidence](HISTORY.md#two-races-between-the-windows-receiver-and-an-unblocking-thread)); CI not yet run.
+- [x] Windows last-thread/new-thread race and `exit()` during delivery
+  ([evidence](HISTORY.md#exit-while-a-thread-was-being-interrupted-could-leave-the-process-for-ever)); CI not yet run.
+- [ ] Windows `kill_child_sigterm_test` left a never-run `sleep` process in a few of 480 two-CPU runs; not seen in the
+  last 480, cause not confirmed
+  ([evidence](HISTORY.md#exit-while-a-thread-was-being-interrupted-could-leave-the-process-for-ever)).
 - [ ] `setjmp()`/`longjmp()` save no signal mask; Bionic's do (only `sigsetjmp()` does here).
 - [x] **SIG-05** Toybox `timeout` enabled
   ([limits](docs/design/windows_process_signals.md#toybox-timeout-sig-05),
-  [evidence](HISTORY.md#enable-toybox-timeout-sig-05)); Windows/arm64 not yet run, Linux and macOS in CI.
+  [evidence](HISTORY.md#enable-toybox-timeout-sig-05)); Windows (x64, arm64), Linux and macOS in CI.
 
 ### Dev SDK ABI regression checks
 

@@ -17,6 +17,7 @@ extern char** environ;
 
 #if defined(_WIN32) || defined(CRT_TARGET_OS_WINDOWS)
 extern int __crt_windows_channel_test_mute;
+extern volatile int __crt_windows_channel_test_hold;
 #endif
 
 #define CHECK(condition, what)                                                                    \
@@ -105,6 +106,26 @@ static void* sleeper_thread(void* arg) {
   return 0;
 }
 
+/* Widens, on Windows, the windows between the channel's receiver and a thread that unblocks (the
+ * bits are in signal_channel.c). Elsewhere the same cases run as they are. */
+static void hold(int bits) {
+#if defined(_WIN32) || defined(CRT_TARGET_OS_WINDOWS)
+  __crt_windows_channel_test_hold = bits;
+#else
+  (void)bits;
+#endif
+}
+
+static void until_paused(void) {
+#if defined(_WIN32) || defined(CRT_TARGET_OS_WINDOWS)
+  long long end = now_ms() + 5000;
+
+  while ((__crt_windows_channel_test_hold & 8) == 0 && now_ms() < end) {
+    pause_ms(5);
+  }
+#endif
+}
+
 /* Children that catch SIGTERM; each exits 0 when what it saw is right. */
 static int handler_child(const char* mode) {
   sigset_t term;
@@ -136,6 +157,18 @@ static int handler_child(const char* mode) {
       return 32;
     }
     pause_ms(1200);
+  } else if (strcmp(mode, "catch-handover") == 0) {
+    /* The receiver takes the request first: still delivered before sigprocmask() returns. */
+    sigprocmask(SIG_BLOCK, &term, 0);
+    hold(1 | 2);
+    say('r');
+    if (read(0, &byte, 1) != 1 || runs != 0) {
+      return 35;
+    }
+    sigprocmask(SIG_UNBLOCK, &term, 0);
+    if (runs != 1) {
+      return 36;
+    }
   } else if (strcmp(mode, "catch-suspend") == 0) {
     sigprocmask(SIG_BLOCK, &term, &old);
     say('r');
@@ -159,6 +192,37 @@ static int handler_child(const char* mode) {
 static const char* self_path;
 
 /* Replaces this image with the test program in `mode`. */
+static pthread_t exiting_thread;
+
+static volatile sig_atomic_t interrupted;
+
+static void note_interrupted(int sig) {
+  (void)sig;
+  interrupted = 1;
+}
+
+static void* signal_the_exiting_thread(void* arg) {
+  (void)arg;
+  for (;;) {
+    pthread_kill(exiting_thread, SIGUSR1);
+  }
+  return 0;
+}
+
+/* exit() while another thread is interrupting this one to run a handler. */
+static int exit_under_signals(void) {
+  pthread_t sender;
+
+  exiting_thread = pthread_self();
+  if (signal(SIGUSR1, note_interrupted) == SIG_ERR || pthread_create(&sender, 0, signal_the_exiting_thread, 0) != 0) {
+    return 49;
+  }
+  /* No sleep: one that restarts on every interruption need never end. */
+  while (!interrupted) {
+  }
+  _exit(0);
+}
+
 static int exec_into(const char* mode) {
   char parent[16];
   char* args[] = {(char*)self_path, (char*)mode, parent, 0};
@@ -205,6 +269,22 @@ static int exec_child(const char* mode) {
     sigprocmask(SIG_UNBLOCK, &term, 0);
     return runs == 1 && SENT_BY(getppid_of_test) ? 0 : 44;
   }
+  if (strcmp(mode, "exec-install") == 0) {
+    /* execve() successor with the request pending: the handler it installs before unblocking runs,
+     * even if the receiver was looking while it did that. */
+    sigprocmask(SIG_BLOCK, &term, 0);
+    say('r');
+    return read(0, &byte, 1) != 1 ? 45 : exec_into("exec-install-successor");
+  }
+  if (strcmp(mode, "exec-install-successor") == 0) {
+    hold(1 | 4);
+    until_paused();
+    if (catch_term() != 0 || runs != 0) {
+      return 46;
+    }
+    sigprocmask(SIG_UNBLOCK, &term, 0);
+    return runs == 1 ? 0 : 47;
+  }
   if (strcmp(mode, "exec-fails") == 0) {
     /* This image stays the receiver, handler and all. */
     if (catch_term() != 0 || execv("/no/such/program", (char* const[]){"x", 0}) != -1) {
@@ -236,6 +316,9 @@ static int child_main(const char* mode) {
 
   sigemptyset(&term);
   sigaddset(&term, SIGTERM);
+  if (strcmp(mode, "exit-under-signals") == 0) {
+    return exit_under_signals();
+  }
   if (strncmp(mode, "exec-", 5) == 0) {
     return exec_child(mode);
   }
@@ -267,12 +350,16 @@ static int child_main(const char* mode) {
     }
     sigprocmask(SIG_BLOCK, &term, 0);
     say('r');
-  } else if (strcmp(mode, "last-thread") == 0 || strcmp(mode, "detached-worker") == 0) {
+  } else if (strcmp(mode, "last-thread") == 0 || strcmp(mode, "detached-worker") == 0 ||
+             strcmp(mode, "detached-late") == 0) {
     pthread_t thread;
 
     /* pthread_exit() of the last thread ends the process, with a receiver or not; a thread
      * left running can still be signalled. */
-    if (strcmp(mode, "detached-worker") == 0) {
+    if (strcmp(mode, "detached-late") == 0) {
+      hold(16); /* the worker registers after this thread has found itself the last one */
+    }
+    if (strcmp(mode, "last-thread") != 0) {
       if (pthread_create(&thread, 0, park, 0) != 0) {
         return 23;
       }
@@ -393,6 +480,7 @@ int main(int argc, char** argv) {
   struct sigaction action;
   int status;
   int i;
+  int failed = 0;
 
   self_path = argv[0];
   if (argc == 3) {
@@ -443,6 +531,13 @@ int main(int argc, char** argv) {
   CHECK(start(argv[0], "last-thread", &child) == 0, "start");
   status = status_within(child.pid, 10000);
   CHECK(status >= 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0, "the last thread ends the process");
+  finish(&child);
+
+  CHECK(start(argv[0], "detached-late", &child) == 0, "start");
+  CHECK(next_byte(child.out) == 'r', "ready");
+  pause_ms(1000);
+  CHECK(kill(child.pid, SIGTERM) == 0, "SIGTERM to a worker that started as the initial thread left");
+  CHECK(terminated(status_within(child.pid, 10000)), "received");
   finish(&child);
 
   CHECK(start(argv[0], "detached-worker", &child) == 0, "start");
@@ -528,6 +623,35 @@ int main(int argc, char** argv) {
   status = status_within(child.pid, 15000);
   CHECK(status >= 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0, "the successor had it pending");
   finish(&child);
+
+  {
+    static const char* const modes[] = {"catch-handover", "exec-install"};
+
+    for (i = 0; i < 2; ++i) {
+      CHECK(start(argv[0], modes[i], &child) == 0, "start");
+      CHECK(next_byte(child.out) == 'r', modes[i]);
+      CHECK(kill(child.pid, SIGTERM) == 0, modes[i]);
+      CHECK(write(child.in, "g", 1) == 1, modes[i]);
+      status = status_within(child.pid, 15000);
+      if (status < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        fprintf(stderr, "%s: status 0x%x\n", modes[i], status);
+        failed = 1;
+      }
+      finish(&child);
+    }
+    CHECK(!failed, "delivered to the handler before sigprocmask() returned");
+  }
+
+  for (i = 0; i < 200; ++i) {
+    CHECK(start(argv[0], "exit-under-signals", &child) == 0, "start");
+    status = status_within(child.pid, 10000);
+    if (status < 0) {
+      fprintf(stderr, "exit-under-signals: round %d did not end\n", i);
+      kill(child.pid, SIGKILL);
+    }
+    CHECK(status >= 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0, "exit() while being signalled ends");
+    finish(&child);
+  }
 
   CHECK(start(argv[0], "exec-fails", &child) == 0, "start");
   CHECK(next_byte(child.out) == 'r', "ready");

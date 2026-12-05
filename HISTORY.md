@@ -13,6 +13,55 @@ substantive update.
 
 ## 2026-12-03
 
+### Two races between the Windows receiver and an unblocking thread
+
+Under load on two CPUs `kill_child_sigterm_test` still failed now and then (`catch-blocked`, `exec-pending`).
+Both come from the channel's receiver looking while another thread unblocks:
+
+- The receiver took a request off the channel and had not yet made it pending on a thread. `sigprocmask()`
+  found it in neither place and returned before the handler ran. It now looks at the channel, waits for the
+  handover to finish, then runs what is pending.
+- The receiver read the disposition before the mask. An `execve()` successor that installed a handler and then
+  unblocked, between the two reads, was ended with the old default action.
+
+Test hooks in `signal_channel.c` hold each window open. Before the fix the new cases failed every time:
+`catch-handover` returned with no handler run, `exec-install` died by `SIGTERM`. Whether the one earlier
+`exec-pending` failure took the first or the second path was not recorded. With 480 runs of the test on two
+CPUs (affinity `0x3`, three at a time), before: five `catch-blocked` and one `exec-pending` failure; after: none.
+Core CTest passed on Windows/x64 (188), and the test passed five times on Linux/x86_64 (WSL).
+
+Both builds also left a few never-resumed `sleep` processes (3 before, 4 after, in 480 runs each) while the test
+passed; that is a separate, open item.
+
+### A thread leaving last and one starting left a Windows process unsignallable
+
+When the last other thread ended while a new one was registering, the new one found the receiver and the pump
+still running and left them, and they were then stopped: `SIGTERM` was accepted and never delivered (seen once as
+a `detached-worker` failure). The leaving thread now looks at the registry again after stopping them and brings
+them back. The `detached-late` case holds both sides of the window open and failed before the fix.
+
+### `exit()` while a thread was being interrupted could leave the process for ever
+
+Delivery to another thread stops it with `SuspendThread()`, which only asks. A thread already in `ExitProcess()`
+ended the sender first and then stopped: one thread left, suspended once, in the process-exit path, with its parent
+waiting. Seen once in 720 loaded runs as an `exec-install` hang, and read from the stopped thread's stack.
+Stopping a thread now takes a process-wide gate, and `exit()` closes it and waits for the stop under way. The closing
+flag is separate from the gate so that back-to-back senders cannot keep `exit()` from it (a design precaution, not an
+observed failure).
+
+The `exit-under-signals` case (200 children that `_exit()` while being signalled) hung within the first rounds without
+the fix (rounds 4, 6 and 15 in three runs) and passes with it. Its first form was itself wrong: the child slept while
+signalled, the restarted sleep never ended, and every loaded run failed with or without a fix; the child now spins
+until a signal has arrived.
+
+Checked on Windows 11/x64: 1440 loaded runs (24 in parallel) and 480 runs confined to two CPUs (3 in parallel) had no
+failure and left no process; core CTest 188/188. The test also passed 5 of 5 runs on Linux/x86_64 (WSL). Windows/arm64,
+macOS and CI have not run these changes.
+
+The two-CPU condition had left a never-run `sleep` process (one suspended thread, no modules, no CPU time, parent
+gone) about 3 to 4 times in 480 runs. It did not appear in the last 480, but its cause was not traced and no change
+here is known to address it.
+
 ### Unofficial `crt-cli` replay on merged `main` (Windows 11/x64)
 
 After PR #55 (`513d00ae`) the [replay with signal delivery](#replay-crt-cli-cancellation-with-signal-delivery-unofficial)
