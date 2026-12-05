@@ -119,9 +119,9 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
 - [x] `kill_child_sigterm_test` `catch-thread` got no handler on Windows/x64 CI: new threads registered a second,
   stale signal state ([evidence](HISTORY.md#a-second-signal-state-per-thread-on-windows)); PR #55 CI passed.
 - [x] Windows receiver races behind the `catch-blocked` and `exec-pending` failures
-  ([evidence](HISTORY.md#two-races-between-the-windows-receiver-and-an-unblocking-thread)); CI not yet run.
+  ([evidence](HISTORY.md#two-races-between-the-windows-receiver-and-an-unblocking-thread)); PR #56 CI passed.
 - [x] Windows last-thread/new-thread race and `exit()` during delivery
-  ([evidence](HISTORY.md#exit-while-a-thread-was-being-interrupted-could-leave-the-process-for-ever)); CI not yet run.
+  ([evidence](HISTORY.md#exit-while-a-thread-was-being-interrupted-could-leave-the-process-for-ever)); PR #56 CI passed.
 - [ ] Windows `kill_child_sigterm_test` left a never-run `sleep` process in a few of 480 two-CPU runs; not seen in the
   last 480, cause not confirmed
   ([evidence](HISTORY.md#exit-while-a-thread-was-being-interrupted-could-leave-the-process-for-ever)).

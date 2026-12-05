@@ -55,8 +55,8 @@ signalled, the restarted sleep never ended, and every loaded run failed with or 
 until a signal has arrived.
 
 Checked on Windows 11/x64: 1440 loaded runs (24 in parallel) and 480 runs confined to two CPUs (3 in parallel) had no
-failure and left no process; core CTest 188/188. The test also passed 5 of 5 runs on Linux/x86_64 (WSL). Windows/arm64,
-macOS and CI have not run these changes.
+failure and left no process; core CTest 188/188. The test also passed 5 of 5 runs on Linux/x86_64 (WSL). All PR #56 CI
+jobs passed at `a0098bd7` (Linux amd64 and arm64, macOS arm64, Windows x64 and arm64); merged as `979fbf13`.
 
 The two-CPU condition had left a never-run `sleep` process (one suspended thread, no modules, no CPU time, parent
 gone) about 3 to 4 times in 480 runs. It did not appear in the last 480, but its cause was not traced and no change
