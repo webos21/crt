@@ -46,5 +46,5 @@ Before, a program that left a signal handler with `longjmp()` after `setjmp()` k
 
 `sigsetjmp_mask_test` covers `setjmp()` restoring a changed mask, `_setjmp()` leaving it with either `longjmp()` or
 `_longjmp()`, a buffer used for both, and a handler that changes the mask and leaves with `longjmp()`.
-Run on Windows/x64 and Linux/x86_64. The assembly of Windows/arm64, Linux/arm64 and both macOS targets was only
-assembled, never run.
+Run on Windows/x64 and Linux/x86_64 locally, and in CI on Windows/x64, Windows/arm64, Linux/amd64, Linux/arm64 and
+macOS/arm64. The macOS/x86_64 assembly was only assembled; CI has no such host.

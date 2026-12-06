@@ -33,7 +33,7 @@ through `SearchPathA()`, which reads the Win32 environment and ignores `setenv("
 `windows_path_list_test` failed for both calls before. A file that does not exist is also no longer retried five
 times with a warning, which `execvp()` did for every `PATH` entry without the program.
 With these and the `fork()` change core CTest passed on Windows/x64 (189); `kill_child_sigterm_test` and
-`setjmp_test` passed once on Linux/x86_64 (WSL). CI has not run.
+`setjmp_test` passed once on Linux/x86_64 (WSL).
 
 ### `setjmp()` saves the signal mask ([design](docs/design/setjmp_signal_mask.md))
 
@@ -42,8 +42,15 @@ buffer holds one, as Bionic's do; `_setjmp()` and `sigsetjmp(env, 0)` save none.
 `setjmp`/`_setjmp` (which now clear the flag word) so earlier objects behave as before, and its `longjmp` became
 `__crt_longjmp_regs`. `sigsetjmp_mask_test` gained `setjmp()`/`_setjmp()` cases and a handler that leaves with
 `longjmp()`; it and `setjmp_test`, `sigchld_siginfo_test` and `ucontext_test` passed on Windows/x64 (core CTest 189)
-and Linux/x86_64 (WSL). The other four assembly files were assembled only. The cost of the extra `sigprocmask()`
+and Linux/x86_64 (WSL). The other four assembly files were assembled locally and run in CI ([result](#ci-result-of-pr-58)). The cost of the extra `sigprocmask()`
 was not measured.
+
+### CI result of PR #58
+
+[CI run 47611133489](https://github.com/webos21/crt/actions/runs/47611133489) on `312c798c` passed on Windows x64/arm64, Linux amd64/arm64 and macOS/arm64.
+`sigsetjmp_mask_test` and `setjmp_test` ran on all five hosts, so the setjmp assembly was run on Windows/arm64,
+Linux/arm64 and macOS/arm64 as well; `kill_child_sigterm_test` (with the new `fork()` cases) ran on all five and
+`windows_path_list_test` on both Windows hosts. macOS/x86_64 is not in CI and its assembly was only assembled.
 
 ### Signal channel cost on shell workloads (Windows)
 

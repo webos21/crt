@@ -116,9 +116,9 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   - [x] A killed `posix_spawn()` or `execve()` caller leaves no never-run process
     ([evidence](HISTORY.md#a-killed-spawner-could-leave-a-process-that-never-ran-windows)).
   - [x] A killed `fork()` caller leaves no never-run child
-    ([evidence](HISTORY.md#a-killed-fork-caller-left-its-child-never-run-windows)); CI not yet run.
+    ([evidence](HISTORY.md#a-killed-fork-caller-left-its-child-never-run-windows); CI passed on all five hosts.
   - [x] `execvp()` and `posix_spawnp()` search a Windows `PATH`
-    ([evidence](HISTORY.md#path-searches-with-a-windows-path-list-windows)); CI not yet run.
+    ([evidence](HISTORY.md#path-searches-with-a-windows-path-list-windows); CI passed on all five hosts.
 - [x] **SIG-04** Groups of `fork()` children
   ([design](docs/design/windows_process_signals.md#process-groups-sig-04),
   [evidence](HISTORY.md#process-groups-of-fork-children-on-windows-sig-04)); Windows/x64 and arm64 pass in CI.
@@ -132,7 +132,7 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
 - [ ] Windows `kill_child_sigterm_test` left a never-run `sleep` process in a few of 480 two-CPU runs; not seen in the
   last 480, cause not confirmed
   ([evidence](HISTORY.md#exit-while-a-thread-was-being-interrupted-could-leave-the-process-for-ever)).
-- [x] `setjmp()`/`longjmp()` save the signal mask as Bionic's do; CI not yet run, and macOS and arm64 were only
+- [x] `setjmp()`/`longjmp()` save the signal mask as Bionic's do; CI passed on all five hosts, macOS/x86_64 was only
   assembled ([design](docs/design/setjmp_signal_mask.md)).
 - [ ] On Windows, `raise()` of a `signal()` handler runs it without the signal blocked (seen in
   `sigsetjmp_mask_test`; Linux blocks it). Not investigated.
