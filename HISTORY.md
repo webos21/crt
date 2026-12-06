@@ -22,6 +22,11 @@ with their default action still return `ENOTSUP` from the software path. `raise_
 Windows before the change; with it core CTest passed on Windows/x64 (190), the test also on Linux/x86_64 (WSL), and
 `signal_default_action_test` caught the first form, which lost the `ENOTSUP`.
 
+### CI result of PR #59
+
+[CI run 47634668147](https://github.com/webos21/crt/actions/runs/47634668147) passed on Windows x64/arm64, Linux
+amd64/arm64 and macOS/arm64. `raise_handler_mask_test` and `kill_child_sigterm_test` ran on all five hosts.
+
 ### A never-run `sleep` process after the spawner fixes (Windows)
 
 `kill_child_sigterm_test` had left a suspended `sleep` (one stopped thread, no modules, parent gone) in 3-4 of 480
