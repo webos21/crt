@@ -44,6 +44,7 @@ Current work is in [TODO](../TODO.md); completed work is in
 - [Project Stacks](design/project_stacks.md)
 - [pthread policy](design/pthread_policy.md)
 - [Runtime Roadmap](design/runtime_roadmap.md)
+- [`setjmp()` and the Signal Mask](design/setjmp_signal_mask.md) (adopted)
 - [Shared Library Artifacts](design/shared_libraries.md)
 - [Signal Delivery](design/signal_delivery.md)
 - [Windows Fork Emulation: Current Implementation](design/windows_fork_emulation.md)

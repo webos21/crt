@@ -29,16 +29,14 @@ _setjmp:
   movdqu %xmm13, 192(%rcx)
   movdqu %xmm14, 208(%rcx)
   movdqu %xmm15, 224(%rcx)
+  movq $0, 240(%rcx)
   xorl %eax, %eax
   retq
 
-.globl longjmp
-.def longjmp; .scl 2; .type 32; .endef
+.globl __crt_longjmp_regs
+.def __crt_longjmp_regs; .scl 2; .type 32; .endef
 .p2align 4, 0x90
-longjmp:
-.globl _longjmp
-.def _longjmp; .scl 2; .type 32; .endef
-_longjmp:
+__crt_longjmp_regs:
   movl %edx, %eax
   testl %eax, %eax
   jne 1f

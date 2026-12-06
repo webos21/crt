@@ -23,6 +23,7 @@
 #include <private/crt_signal.h>
 #include <private/crt_spawn.h>
 #include <private/crt_tls.h>
+#include <private/crt_windows_path_list.h>
 
 long __crt_sys_getpid(void);
 long __crt_sys_getppid(void);
@@ -1560,7 +1561,12 @@ int execvp(const char* file, char* const argv[]) {
   }
   start = path;
   while (1) {
+#if defined(CRT_TARGET_OS_WINDOWS)
+    size_t entry_len = crt_windows_path_entry_length(start);
+    const char* end = start[entry_len] != 0 ? start + entry_len : 0;
+#else
     const char* end = strchr(start, ':');
+#endif
     size_t dir_len = end != 0 ? (size_t)(end - start) : strlen(start);
     char candidate[PATH_MAX];
 

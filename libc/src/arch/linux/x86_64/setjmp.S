@@ -17,18 +17,16 @@ _setjmp:
   movq %rax, 48(%rdi)
   movq (%rsp), %rax
   movq %rax, 56(%rdi)
+  movq $0, 240(%rdi)
   xorl %eax, %eax
   retq
 .size setjmp, . - setjmp
 .size _setjmp, . - _setjmp
 
-.globl longjmp
-.type longjmp, @function
+.globl __crt_longjmp_regs
+.type __crt_longjmp_regs, @function
 .p2align 4, 0x90
-longjmp:
-.globl _longjmp
-.type _longjmp, @function
-_longjmp:
+__crt_longjmp_regs:
   movl %esi, %eax
   testl %eax, %eax
   jne 1f
@@ -42,5 +40,4 @@ _longjmp:
   movq 40(%rdi), %r15
   movq 48(%rdi), %rsp
   jmp *56(%rdi)
-.size longjmp, . - longjmp
-.size _longjmp, . - _longjmp
+.size __crt_longjmp_regs, . - __crt_longjmp_regs
