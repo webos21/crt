@@ -110,7 +110,8 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
     ([evidence](HISTORY.md#windows-waits-interrupted-by-a-handler-sig-03)).
   - [x] `nanosleep()` fills `rem` after `EINTR` on Windows
     ([evidence](HISTORY.md#nanosleep-reports-the-time-left-windows)).
-  - [ ] macOS `nanosleep()` does not fill `rem` either (read from the code; no test there).
+  - [x] macOS `nanosleep()` fills `rem` after `EINTR`
+    ([evidence](HISTORY.md#macos-nanosleep-reports-the-remaining-time)).
   - [x] `execve()` forwarding
     ([evidence](HISTORY.md#windows-signal-requests-across-execve-sig-03)).
   - [x] A killed `posix_spawn()` or `execve()` caller leaves no never-run process
