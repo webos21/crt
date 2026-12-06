@@ -101,7 +101,9 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
     ([design](docs/design/windows_process_signals.md#execve-forwarding)).
   - [x] Parent-created channel, claim, default and ignored dispositions
     ([evidence](HISTORY.md#windows-sigterm-to-an-own-child-the-channel-default-and-ignored-sig-03)).
-  - [ ] Measure the channel on shell and `configure` workloads (so far a spawn/`fork()` loop only).
+  - [x] Cost on shell and configure-like workloads is below 1%
+    ([measurement](docs/design/windows_process_signals.md#measured-cost-of-the-channel)).
+  - [ ] Measure the channel on an upstream `configure` run with a compiler.
   - [x] Delivery to caught handlers
     ([evidence](HISTORY.md#windows-sigterm-to-an-own-child-caught-handlers-sig-03)).
   - [x] `EINTR`/resume behavior of each wait per the design table
@@ -113,9 +115,10 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
     ([evidence](HISTORY.md#windows-signal-requests-across-execve-sig-03)).
   - [x] A killed `posix_spawn()` or `execve()` caller leaves no never-run process
     ([evidence](HISTORY.md#a-killed-spawner-could-leave-a-process-that-never-ran-windows)).
-  - [ ] A parent killed while `fork()` holds its child suspended can likely leave it (not reproduced).
-  - [ ] `execvp()` gave up with `PATH` taken from Git Bash although `posix_spawnp()` found the program
-    (seen once in a test, not analyzed).
+  - [x] A killed `fork()` caller leaves no never-run child
+    ([evidence](HISTORY.md#a-killed-fork-caller-left-its-child-never-run-windows)); CI not yet run.
+  - [x] `execvp()` and `posix_spawnp()` search a Windows `PATH`
+    ([evidence](HISTORY.md#path-searches-with-a-windows-path-list-windows)); CI not yet run.
 - [x] **SIG-04** Groups of `fork()` children
   ([design](docs/design/windows_process_signals.md#process-groups-sig-04),
   [evidence](HISTORY.md#process-groups-of-fork-children-on-windows-sig-04)); Windows/x64 and arm64 pass in CI.
@@ -129,7 +132,10 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
 - [ ] Windows `kill_child_sigterm_test` left a never-run `sleep` process in a few of 480 two-CPU runs; not seen in the
   last 480, cause not confirmed
   ([evidence](HISTORY.md#exit-while-a-thread-was-being-interrupted-could-leave-the-process-for-ever)).
-- [ ] `setjmp()`/`longjmp()` save no signal mask; Bionic's do (only `sigsetjmp()` does here).
+- [x] `setjmp()`/`longjmp()` save the signal mask as Bionic's do; CI not yet run, and macOS and arm64 were only
+  assembled ([design](docs/design/setjmp_signal_mask.md)).
+- [ ] On Windows, `raise()` of a `signal()` handler runs it without the signal blocked (seen in
+  `sigsetjmp_mask_test`; Linux blocks it). Not investigated.
 - [x] **SIG-05** Toybox `timeout` enabled
   ([limits](docs/design/windows_process_signals.md#toybox-timeout-sig-05),
   [evidence](HISTORY.md#enable-toybox-timeout-sig-05)); Windows (x64, arm64), Linux and macOS in CI.

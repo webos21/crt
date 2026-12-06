@@ -15,14 +15,13 @@ __setjmp:
   movq %rax, 48(%rdi)
   movq (%rsp), %rax
   movq %rax, 56(%rdi)
+  movq $0, 240(%rdi)
   xorl %eax, %eax
   retq
 
-.globl _longjmp
+.globl ___crt_longjmp_regs
 .p2align 4, 0x90
-_longjmp:
-.globl __longjmp
-__longjmp:
+___crt_longjmp_regs:
   movl %esi, %eax
   testl %eax, %eax
   jne 1f

@@ -1521,3 +1521,11 @@ if(CRT_TARGET_OS STREQUAL "windows")
     PASS_REGULAR_EXPRESSION "windows_dwarf_unwind_safety_net_test: ok"
   )
 endif()
+
+if(WIN32)
+  add_crt_test(windows_path_list_test windows_path_list_test.c)
+  set_tests_properties(windows_path_list_test_runs PROPERTIES
+    PASS_REGULAR_EXPRESSION "windows_path_list_test: ok"
+    TIMEOUT 60
+  )
+endif()

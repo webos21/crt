@@ -17,14 +17,13 @@ __setjmp:
   stp d10, d11, [x0, #120]
   stp d12, d13, [x0, #136]
   stp d14, d15, [x0, #152]
+  str xzr, [x0, #240]
   mov w0, #0
   ret
 
-.globl _longjmp
+.globl ___crt_longjmp_regs
 .p2align 2
-_longjmp:
-.globl __longjmp
-__longjmp:
+___crt_longjmp_regs:
   mov x3, x0
   mov w2, w1
   cmp w2, #0

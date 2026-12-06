@@ -213,6 +213,7 @@ __declspec(dllimport) DWORD CRT_WINAPI GetLastError(void);
 #define CRT_EXTENDED_STARTUPINFO_PRESENT 0x00080000UL
 #define CRT_CREATE_SUSPENDED 0x00000004UL
 #define CRT_PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY 0x00020007ULL
+#define CRT_PROC_THREAD_ATTRIBUTE_JOB_LIST 0x0002000DULL
 #define CRT_MITIGATION_BOTTOM_UP_ASLR_ALWAYS_OFF (0x2ULL << 16)
 #define CRT_MITIGATION_HIGH_ENTROPY_ASLR_ALWAYS_OFF (0x2ULL << 20)
 #define CRT_MEM_COMMIT 0x1000UL
@@ -540,7 +541,8 @@ static int copy_current_stack(HANDLE process, DWORD64 child_initial_sp, DWORD64 
   return write_values_into_child(process, &fork_relocated_stack, &child_stack, sizeof(child_stack));
 }
 
-long __crt_windows_memcopy_fork(unsigned long* out_child_pid, void** out_child_process) {
+/* `job` (0: none) is the kill-on-close job the child is created in. */
+static long fork_into_job(unsigned long* out_child_pid, void** out_child_process, HANDLE job) {
   jmp_buf resume;
   char self_path[1024];
   DWORD path_len;
@@ -556,7 +558,7 @@ long __crt_windows_memcopy_fork(unsigned long* out_child_pid, void** out_child_p
   void* stack_low;
   void* stack_high;
 
-  if (setjmp(resume) != 0) {
+  if (_setjmp(resume) != 0) { /* registers only: no signal mask */
     /* Resumed in the child: __crt_windows_memcopy_fork() itself never
      * actually ran again here -- the parent directly constructed this
      * process's initial CONTEXT below (register-for-register, from the
@@ -588,15 +590,17 @@ long __crt_windows_memcopy_fork(unsigned long* out_child_pid, void** out_child_p
     return -EAGAIN;
   }
 
-  InitializeProcThreadAttributeList(0, 1, 0, &attr_list_size);
+  InitializeProcThreadAttributeList(0, job != 0 ? 2 : 1, 0, &attr_list_size);
   attr_list = malloc((size_t)attr_list_size);
   if (attr_list == 0) {
     fprintf(stderr, "fork_memcopy: malloc(attr_list) failed\n");
     return -ENOMEM;
   }
-  if (!InitializeProcThreadAttributeList(attr_list, 1, 0, &attr_list_size) ||
+  if (!InitializeProcThreadAttributeList(attr_list, job != 0 ? 2 : 1, 0, &attr_list_size) ||
       !UpdateProcThreadAttribute(attr_list, 0, CRT_PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
-                                  &policy, sizeof(policy), 0, 0)) {
+                                  &policy, sizeof(policy), 0, 0) ||
+      (job != 0 && !UpdateProcThreadAttribute(attr_list, 0, CRT_PROC_THREAD_ATTRIBUTE_JOB_LIST, &job, sizeof(job),
+                                              0, 0))) {
     fprintf(stderr, "fork_memcopy: attr list setup failed err=%lu\n", (unsigned long)GetLastError());
     free(attr_list);
     return -EAGAIN;
@@ -609,6 +613,12 @@ long __crt_windows_memcopy_fork(unsigned long* out_child_pid, void** out_child_p
 
   if (!CreateProcessA(self_path, cmdline, 0, 0, 1, CRT_EXTENDED_STARTUPINFO_PRESENT | CRT_CREATE_SUSPENDED, 0, 0,
                        &si, &pi)) {
+    if (job != 0) {
+      DeleteProcThreadAttributeList(attr_list);
+      free(attr_list);
+      /* A surrounding job may not allow nesting. Fork untied rather than fail. */
+      return fork_into_job(out_child_pid, out_child_process, 0);
+    }
     fprintf(stderr, "fork_memcopy: CreateProcessA failed err=%lu self_path=%s\n", (unsigned long)GetLastError(),
             self_path);
     DeleteProcThreadAttributeList(attr_list);
@@ -753,4 +763,19 @@ long __crt_windows_memcopy_fork(unsigned long* out_child_pid, void** out_child_p
   *out_child_pid = (unsigned long)pi.dwProcessId;
   *out_child_process = pi.hProcess;
   return 1;
+}
+
+/* syscall.c: the job that ends a not yet running child with this process. */
+void* __crt_windows_creation_job_create(void);
+void __crt_windows_creation_job_release(void* job);
+
+long __crt_windows_memcopy_fork(unsigned long* out_child_pid, void** out_child_process) {
+  HANDLE job = (HANDLE)__crt_windows_creation_job_create();
+  long result = fork_into_job(out_child_pid, out_child_process, job);
+
+  /* The child (0) got a copy of the variable, not the handle. */
+  if (result != 0) {
+    __crt_windows_creation_job_release(job);
+  }
+  return result;
 }

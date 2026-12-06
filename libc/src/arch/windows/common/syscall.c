@@ -24,6 +24,7 @@
 #include <private/crt_signal.h>
 #include <private/crt_signal_backend.h>
 #include <private/crt_spawn.h>
+#include <private/crt_windows_path_list.h>
 
 typedef void* HANDLE;
 typedef uintptr_t SOCKET;
@@ -934,11 +935,15 @@ static void finish_fork_group(int slot, HANDLE child, DWORD pid) {
   crt_spin_unlock(&owned_spawn_lock);
 }
 
+static void test_hold_forked_child(HANDLE process);
+
 /* Called with the suspended fork() child, after memory was copied into it: gives it the right to
  * join its job, and nothing else. Same image, same address. Written even when empty. */
 void __crt_windows_group_fork_hook(void* process) {
   HANDLE given = 0;
   size_t written = 0;
+
+  test_hold_forked_child(process);
 
   if (forking_group_job != 0 &&
       !DuplicateHandle(GetCurrentProcess(), forking_group_job, (HANDLE)process, &given,
@@ -1033,6 +1038,15 @@ static void release_creation_job(HANDLE job) {
   if (job != 0 && set_creation_job_limits(job, CRT_CREATION_JOB_SILENT_BREAKAWAY)) {
     CloseHandle(job);
   }
+}
+
+/* The two above for fork_memcopy.c. */
+void* __crt_windows_creation_job_create(void) {
+  return create_creation_job();
+}
+
+void __crt_windows_creation_job_release(void* job) {
+  release_creation_job((HANDLE)job);
 }
 
 long __crt_sys_geteuid(void);
@@ -1920,10 +1934,8 @@ static long resolve_process_application_path(
         const char* candidate_host;
         size_t entry_len;
 
-        while (*next != 0 && *next != ':' && *next != ';') {
-          ++next;
-        }
-        entry_len = (size_t)(next - entry);
+        entry_len = crt_windows_path_entry_length(entry);
+        next = entry + entry_len;
         if (entry_len == 0) {
           candidate[0] = '.';
           candidate[1] = '/';
@@ -1934,7 +1946,14 @@ static long resolve_process_application_path(
         }
         if (entry_len + 1 + strlen(path) < sizeof(candidate)) {
           memcpy(candidate + entry_len + 1, path, strlen(path) + 1);
+          char with_exe[4096];
+          const char* fallback;
+
           candidate_host = translate_path_for_host(candidate, candidate_host_buffer);
+          fallback = windows_exe_suffix_fallback(candidate_host, with_exe, sizeof(with_exe));
+          if (fallback != 0) {
+            candidate_host = fallback; /* "name" in this directory is name.exe */
+          }
           if (windows_path_is_executable_file(candidate_host, GetFileAttributesA(candidate_host))) {
             if (strlen(candidate_host) >= size) {
               return -ENAMETOOLONG;
@@ -8712,6 +8731,19 @@ static void test_hold_new_child(DWORD pid) {
   }
 }
 
+__declspec(dllimport) DWORD CRT_WINAPI GetProcessId(HANDLE Process);
+
+/* The same stop for fork(), which holds the fd lock here: written to the handle itself. */
+static void test_hold_forked_child(HANDLE process) {
+  if ((__crt_windows_channel_test_hold & CRT_TEST_HOLD_NEW_CHILD) != 0) {
+    DWORD pid = GetProcessId(process);
+    DWORD written = 0;
+
+    (void)WriteFile(fd_table[1], &pid, (DWORD)sizeof(pid), &written, 0);
+    Sleep(60000);
+  }
+}
+
 static BOOL crt_createprocess_with_retry(
     const char* application_path,
     char* command_line,
@@ -8755,6 +8787,11 @@ static BOOL crt_createprocess_with_retry(
         application_path, command_line, 0, 0, 1, used_flags,
         environment_block, current_directory, used_startup, process);
     error = created ? 0 : GetLastError();
+    /* A file that is not there stays not there: execvp() asks every PATH directory in turn. */
+    if (error == (DWORD)CRT_ERROR_FILE_NOT_FOUND &&
+        GetFileAttributesA(application_path) == INVALID_FILE_ATTRIBUTES) {
+      break;
+    }
     if (created || (error != (DWORD)CRT_ERROR_FILE_NOT_FOUND &&
                     error != CRT_WIN_ERROR_ACCESS_DENIED) ||
         attempt == CRT_SPAWN_CREATEPROCESS_RETRY_MAX) {

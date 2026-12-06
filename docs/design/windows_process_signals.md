@@ -177,7 +177,7 @@ would also have found the default disposition.
 - A `posix_spawn()` child that is created suspended starts in the same kind of job, so killing the spawner
   before it resumes the child leaves none behind. Once the child runs, the spawner lifts the kill-on-close limit
   and closes the job: the child outlives it. A kill in the instants between resume and release ends the child.
-- `fork()` children are not covered.
+- Both memory-copy `fork()` paths do the same for the child they copy into.
 - A successor that is itself a relaunch pair passes the channel on; only the process running user code claims.
 
 Toybox `timeout` runs its command through `fork()` and `execve()` and is enabled by SIG-05.
@@ -239,7 +239,23 @@ Windows 11/x64, i7-8700, debug build, 5 rounds of 100, against the same build wi
 `posix_spawn()` of a relaunching program plus `waitpid()` took 32.7-32.9 ms (32.7-32.8 ms without),
 `fork()` plus `waitpid()` 15.4-15.6 ms (15.3-15.4 ms without). The parent's handle count stayed flat at 67 over
 500 children of each kind. Each claimed child adds one thread; the parent holds two handles and one 4 KiB
-view per unreaped child. Shell and `configure` workloads have not been measured.
+view per unreaped child.
+
+Shell workloads (2026-12-05, same machine and method of comparison): mksh and Toybox from the debug build, five
+alternating rounds, median per iteration. The configure-like step writes a source file, probes it with `sed`,
+`grep`, `cat | tr | head`, `test`, a subshell and `rm`.
+
+| Step (iterations per round) | Channel | Without | Difference |
+| --- | --- | --- | --- |
+| external command (200) | 33.26 ms | 33.11 ms | 0.15 ms |
+| subshell (200) | 15.18 ms | 15.09 ms | 0.09 ms |
+| two-process pipeline (100) | 33.41 ms | 33.36 ms | 0.05 ms |
+| configure-like (50) | 203.07 ms | 202.17 ms | 0.90 ms |
+
+All are below 1%, and some round ranges of the two builds overlap. With 21 background children, each child program
+had one more thread and two more handles, and the shell held two more handles per child (188 against 146 in total).
+No compiler ran and no upstream `configure` script was run: that needs a toolchain and sources, and its time would
+be dominated by the compiler. A dedicated receiver was not compared with reusing the pump.
 
 ## Later
 

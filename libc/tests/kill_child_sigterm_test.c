@@ -361,6 +361,25 @@ static int child_main(const char* mode) {
   if (strncmp(mode, "spawn-", 6) == 0) {
     return spawner_child(mode);
   }
+#if defined(_WIN32) || defined(CRT_TARGET_OS_WINDOWS)
+  if (strncmp(mode, "fork-", 5) == 0) {
+    pid_t pid;
+    unsigned int reported;
+
+    if (strcmp(mode, "fork-hold") == 0) {
+      hold(32); /* fork() writes the child's pid and stops before resuming it */
+    }
+    pid = fork();
+    if (pid == 0) {
+      pause_ms(30000);
+      _exit(0);
+    }
+    reported = (unsigned int)pid;
+    (void)write(1, &reported, sizeof reported);
+    pause_ms(30000);
+    return 63;
+  }
+#endif
   if (strcmp(mode, "sleep") == 0) {
     say('r');
   } else if (strcmp(mode, "ignore") == 0) {
@@ -656,19 +675,20 @@ int main(int argc, char** argv) {
   {
     /* SIGKILL of a caller while it is creating a process leaves nothing behind; once a spawn is done,
      * its child outlives it. */
-    static const char* const modes[] = {"exec-hold", "spawn-hold", "spawn-group-hold", "spawn-leave"};
+    static const char* const modes[] = {"exec-hold", "spawn-hold", "spawn-group-hold", "fork-hold",
+                                        "spawn-leave", "fork-leave"};
     int mode;
 
-    for (mode = 0; mode < 4; ++mode) {
+    for (mode = 0; mode < 6; ++mode) {
       unsigned int made = 0;
 
       CHECK(start(argv[0], modes[mode], &child) == 0, "start");
       CHECK(read(child.out, &made, sizeof made) == (ssize_t)sizeof made, modes[mode]);
       CHECK(kill(child.pid, SIGKILL) == 0, "SIGKILL the caller");
       CHECK(status_within(child.pid, 10000) >= 0, "reaped");
-      if (mode == 3) {
+      if (mode >= 4) { /* the *-leave modes */
         pause_ms(500);
-        CHECK(kill((pid_t)made, 0) == 0, "a spawned child outlives its spawner");
+        CHECK(kill((pid_t)made, 0) == 0, "a finished child outlives its parent");
         CHECK(kill((pid_t)made, SIGKILL) == 0, "end it");
       } else {
         for (i = 0; i < 500 && kill((pid_t)made, 0) == 0; ++i) {

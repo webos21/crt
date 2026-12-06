@@ -19,18 +19,16 @@ _setjmp:
   stp d10, d11, [x0, #120]
   stp d12, d13, [x0, #136]
   stp d14, d15, [x0, #152]
+  str xzr, [x0, #240]
   mov w0, #0
   ret
 .size setjmp, . - setjmp
 .size _setjmp, . - _setjmp
 
-.globl longjmp
-.type longjmp, %function
+.globl __crt_longjmp_regs
+.type __crt_longjmp_regs, %function
 .p2align 2
-longjmp:
-.globl _longjmp
-.type _longjmp, %function
-_longjmp:
+__crt_longjmp_regs:
   mov x3, x0
   mov w2, w1
   cmp w2, #0
@@ -49,5 +47,4 @@ _longjmp:
   ldp d12, d13, [x3, #136]
   ldp d14, d15, [x3, #152]
   ret
-.size longjmp, . - longjmp
-.size _longjmp, . - _longjmp
+.size __crt_longjmp_regs, . - __crt_longjmp_regs

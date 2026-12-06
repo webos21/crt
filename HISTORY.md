@@ -13,6 +13,44 @@ substantive update.
 
 ## 2026-12-05
 
+### A killed `fork()` caller left its child never run (Windows)
+
+`fork()` creates its child suspended and copies memory into it; killing the parent before the resume left it.
+The child is now created in the same kill-on-close job as a spawned one, on both architectures, and released once
+it runs ([rules](docs/design/windows_process_signals.md#execve-forwarding)). `kill_child_sigterm_test` kills a
+parent held before the resume: the child stayed without the change and was gone with it; a finished `fork()` child
+outlives its parent. 500 `fork()`+wait rounds took about 15.4 ms each with and without the job, with the same
+handle count. The arm64 file was compiled, not run.
+After the change `kill_child_sigterm_test` passed 480 runs on two CPUs and 1440 runs 24 at a time with no process
+left.
+
+### `PATH` searches with a Windows path list (Windows)
+
+A Windows parent such as Git Bash hands over `PATH` as `C:;C:`. `execvp()` split it at `:` only, and so found a
+program only by accident. `posix_spawnp()` split it but did not try `name.exe` in each entry, so it found programs
+through `SearchPathA()`, which reads the Win32 environment and ignores `setenv("PATH")`. Both now use one rule
+([header](libc/include/private/crt_windows_path_list.h)): `;` and `:` end an entry except a drive letter's colon.
+`windows_path_list_test` failed for both calls before. A file that does not exist is also no longer retried five
+times with a warning, which `execvp()` did for every `PATH` entry without the program.
+With these and the `fork()` change core CTest passed on Windows/x64 (189); `kill_child_sigterm_test` and
+`setjmp_test` passed once on Linux/x86_64 (WSL). CI has not run.
+
+### `setjmp()` saves the signal mask ([design](docs/design/setjmp_signal_mask.md))
+
+`setjmp()` is now a macro that records the mask after `_setjmp()`, and `longjmp()`/`_longjmp()` restore it when the
+buffer holds one, as Bionic's do; `_setjmp()` and `sigsetjmp(env, 0)` save none. The assembly keeps the exported
+`setjmp`/`_setjmp` (which now clear the flag word) so earlier objects behave as before, and its `longjmp` became
+`__crt_longjmp_regs`. `sigsetjmp_mask_test` gained `setjmp()`/`_setjmp()` cases and a handler that leaves with
+`longjmp()`; it and `setjmp_test`, `sigchld_siginfo_test` and `ucontext_test` passed on Windows/x64 (core CTest 189)
+and Linux/x86_64 (WSL). The other four assembly files were assembled only. The cost of the extra `sigprocmask()`
+was not measured.
+
+### Signal channel cost on shell workloads (Windows)
+
+mksh and Toybox built with and without channel creation showed less than 1% difference per external command,
+subshell, pipeline and configure-like step ([table](docs/design/windows_process_signals.md#measured-cost-of-the-channel)).
+An upstream `configure` with a compiler was not run.
+
 ### A killed spawner could leave a process that never ran (Windows)
 
 `posix_spawn()` and `execve()` create their process suspended. Killing the caller before the resume left it that

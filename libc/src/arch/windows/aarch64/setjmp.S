@@ -19,16 +19,14 @@ _setjmp:
   stp d10, d11, [x0, #120]
   stp d12, d13, [x0, #136]
   stp d14, d15, [x0, #152]
+  str xzr, [x0, #240]
   mov w0, #0
   ret
 
-.globl longjmp
-.def longjmp; .scl 2; .type 32; .endef
+.globl __crt_longjmp_regs
+.def __crt_longjmp_regs; .scl 2; .type 32; .endef
 .p2align 2
-longjmp:
-.globl _longjmp
-.def _longjmp; .scl 2; .type 32; .endef
-_longjmp:
+__crt_longjmp_regs:
   mov x3, x0
   mov w2, w1
   cmp w2, #0
