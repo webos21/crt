@@ -44,6 +44,16 @@ groups. The three group/signal tests passed 6 repetitions and core CTest 192 tes
 on this host), on Windows 11/x64. Not yet run on arm64, Linux or macOS; the 100 ms look has no cost
 measurement.
 
+### A parent ran on before a group `SIGTERM` reached it (Windows)
+
+PR #61's CI failed `crt_mksh_rootfs_timeout_runs` on Windows/x64 (`timeout 1 sh -c 'sleep 8; echo late'` printed
+`late`). Each member counts a group request on its own schedule, so `sleep` could end by it, and `sh` return from
+`waitpid()` and print, before `sh` had taken the signal; on Linux the signal is pending on every member from the
+moment `kill()` returns. `waitpid()` now takes a pending group request before it returns a reaped child.
+With two CPUs and three runs in parallel the test failed 23 of 45 runs without the change and 0 of 90 with it
+(0 of 30 sequential); core CTest 192 tests, 0 failures, on Windows 11/x64. The local runs before the push had
+not shown it.
+
 ### `raise()` runs a handler with its signal mask (Windows)
 
 On Windows an unblocked `raise()` called the handler directly, so the signal itself and `sa_mask` were not blocked

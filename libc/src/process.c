@@ -1183,6 +1183,16 @@ int posix_spawn_file_actions_addfchdir_np(posix_spawn_file_actions_t* actions, i
 pid_t waitpid(pid_t pid, int* status, int options) {
   long result = __crt_sys_waitpid((long)pid, status, options);
 
+#if defined(CRT_TARGET_OS_WINDOWS)
+  if (result > 0) {
+    /* A signal sent to the whole group before this child ended is taken before the caller goes on:
+     * on Linux it is pending on every member from the moment kill() returns, but here each member
+     * counts it for itself some time later, and a child that ended by it must not let its parent run
+     * on first (`timeout 1 sh -c 'sleep 8; echo late'` must not print "late"). */
+    __crt_windows_channel_deliver();
+    __crt_windows_channel_settle();
+  }
+#endif
   return (pid_t)normalize_syscall_result(result);
 }
 
