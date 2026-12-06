@@ -695,17 +695,41 @@ int nanosleep(const struct timespec* req, struct timespec* rem) {
 
 #if defined(CRT_TARGET_OS_MACOS)
   {
+    const uint64_t nsec_per_sec = UINT64_C(1000000000);
+    struct timespec start;
+    uint64_t requested;
     uint64_t milliseconds;
+    long result;
 
-    (void)rem;
-    if (req->tv_sec > (time_t)(UINT64_MAX / 1000U)) {
+    if (req->tv_sec > (time_t)(0x7fffffffU / 1000U)) {
       return __set_errno(EINVAL);
     }
-    milliseconds = (uint64_t)req->tv_sec * 1000U + ((uint64_t)req->tv_nsec + 999999U) / 1000000U;
+    requested = (uint64_t)req->tv_sec * nsec_per_sec + (uint64_t)req->tv_nsec;
+    milliseconds = (requested + 999999U) / 1000000U;
     if (milliseconds > 0x7fffffffU) {
       return __set_errno(EINVAL);
     }
-    return normalize_syscall_result(__crt_sys_sleep_ms((unsigned long)milliseconds));
+    if (rem != 0 && clock_gettime(CLOCK_MONOTONIC, &start) != 0) {
+      return -1;
+    }
+
+    result = __crt_sys_sleep_ms((unsigned long)milliseconds);
+    if (result == -EINTR && rem != 0) {
+      struct timespec end;
+      uint64_t elapsed;
+      uint64_t remaining;
+
+      if (clock_gettime(CLOCK_MONOTONIC, &end) != 0) {
+        return -1;
+      }
+      elapsed = (uint64_t)(end.tv_sec - start.tv_sec) * nsec_per_sec + (uint64_t)end.tv_nsec -
+                (uint64_t)start.tv_nsec;
+      /* Report against the requested duration, not the rounded poll timeout. */
+      remaining = elapsed < requested ? requested - elapsed : 0;
+      rem->tv_sec = (time_t)(remaining / nsec_per_sec);
+      rem->tv_nsec = (long)(remaining % nsec_per_sec);
+    }
+    return normalize_syscall_result(result);
   }
 #else
   return normalize_syscall_result(__crt_sys_nanosleep(req, rem));

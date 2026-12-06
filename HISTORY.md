@@ -13,6 +13,21 @@ substantive update.
 
 ## 2026-12-06
 
+### macOS `nanosleep()` reports the remaining time
+
+The Darwin PAL's `poll()`-based wait returned `EINTR` without writing `rem`.
+It now subtracts elapsed monotonic time from the original request and writes
+a normalized remainder, clamped to zero. A retry can reuse the same timespec
+for both arguments. The existing millisecond wait and its timeout limit are
+unchanged, and the Linux and Windows paths are untouched.
+
+`macos_nanosleep_rem_test` failed on the previous implementation and passed
+20 repetitions on macOS/arm64. It interrupts the sleep with `SIGUSR1`,
+retries the reported remainder, and checks that `EINVAL` leaves it unchanged.
+It also passed against the shared CRT libc, with `_nanosleep` bound to that
+library. A fresh core CTest run had 161 passes and 3 skips, with no failures.
+The changed sources were syntax-checked for macOS/x86_64, not run.
+
 ### `raise()` runs a handler with its signal mask (Windows)
 
 On Windows an unblocked `raise()` called the handler directly, so the signal itself and `sa_mask` were not blocked
