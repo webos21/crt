@@ -349,6 +349,11 @@ set_tests_properties(sigsetjmp_mask_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "sigsetjmp_mask_test: ok"
   TIMEOUT 30
 )
+add_crt_test(raise_handler_mask_test raise_handler_mask_test.c)
+set_tests_properties(raise_handler_mask_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "raise_handler_mask_test: ok"
+  TIMEOUT 30
+)
 add_crt_test(setjmp_test setjmp_test.c)
 set_tests_properties(setjmp_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "setjmp_test: ok"

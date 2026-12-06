@@ -129,13 +129,13 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   ([evidence](HISTORY.md#two-races-between-the-windows-receiver-and-an-unblocking-thread)); PR #56 CI passed.
 - [x] Windows last-thread/new-thread race and `exit()` during delivery
   ([evidence](HISTORY.md#exit-while-a-thread-was-being-interrupted-could-leave-the-process-for-ever)); PR #56 CI passed.
-- [ ] Windows `kill_child_sigterm_test` left a never-run `sleep` process in a few of 480 two-CPU runs; not seen in the
-  last 480, cause not confirmed
-  ([evidence](HISTORY.md#exit-while-a-thread-was-being-interrupted-could-leave-the-process-for-ever)).
+- [x] Windows `kill_child_sigterm_test` never-run `sleep` process: none in 960 two-CPU and 1440 loaded runs after the
+  killed-spawner fixes (3-4 per 480 before); the cause was not traced, only matched
+  ([evidence](HISTORY.md#a-never-run-sleep-process-after-the-spawner-fixes-windows)); CI not yet run.
 - [x] `setjmp()`/`longjmp()` save the signal mask as Bionic's do; CI passed on all five hosts, macOS/x86_64 was only
   assembled ([design](docs/design/setjmp_signal_mask.md)).
-- [ ] On Windows, `raise()` of a `signal()` handler runs it without the signal blocked (seen in
-  `sigsetjmp_mask_test`; Linux blocks it). Not investigated.
+- [x] On Windows, `raise()` of a `signal()` handler runs it with the signal blocked
+  ([evidence](HISTORY.md#raise-runs-a-handler-with-its-signal-mask-windows)); CI not yet run.
 - [x] **SIG-05** Toybox `timeout` enabled
   ([limits](docs/design/windows_process_signals.md#toybox-timeout-sig-05),
   [evidence](HISTORY.md#enable-toybox-timeout-sig-05)); Windows (x64, arm64), Linux and macOS in CI.

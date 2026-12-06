@@ -11,6 +11,24 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-06
+
+### `raise()` runs a handler with its signal mask (Windows)
+
+On Windows an unblocked `raise()` called the handler directly, so the signal itself and `sa_mask` were not blocked
+inside it, unlike Linux (`tgkill()` on the calling thread). `raise()` now makes the signal pending on the thread and
+delivers it through the path every other delivery uses, which applies the mask and restores it. The stop signals
+with their default action still return `ENOTSUP` from the software path. `raise_handler_mask_test` (new) failed on
+Windows before the change; with it core CTest passed on Windows/x64 (190), the test also on Linux/x86_64 (WSL), and
+`signal_default_action_test` caught the first form, which lost the `ENOTSUP`.
+
+### A never-run `sleep` process after the spawner fixes (Windows)
+
+`kill_child_sigterm_test` had left a suspended `sleep` (one stopped thread, no modules, parent gone) in 3-4 of 480
+runs pinned to two CPUs. Every `CREATE_SUSPENDED` site now runs inside a kill-on-close job (`posix_spawn()`,
+`execve()`, `fork()`), which is the window that produced such a process; the leftover was not traced to one site.
+Since then 960 two-CPU runs and 1440 runs with 24 in parallel left nothing behind.
+
 ## 2026-12-05
 
 ### A killed `fork()` caller left its child never run (Windows)
