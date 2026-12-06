@@ -1413,11 +1413,17 @@ int __crt_signal_backend_raise(int sig) {
     return 1;
   }
   state = current_state();
-  if ((state->mask & bit_of(sig)) == 0) {
-    return 1;
+  if ((sig == SIGTSTP || sig == SIGTTIN || sig == SIGTTOU) && (state->mask & bit_of(sig)) == 0 &&
+      __crt_signal_disposition(sig) == CRT_SIGNAL_DEFAULT) {
+    return 1; /* the default action is refused (no job control) and raise() has to report it */
   }
-  /* Blocked: pending until the mask lets it through. */
+  /* Pending on this thread; unblocked, it is delivered right here with the handler's mask applied
+   * (the signal itself unless SA_NODEFER), as tgkill() on the calling thread does on Linux. Blocked,
+   * it stays pending until the mask lets it through. */
   __atomic_fetch_or(&state->pending, bit_of(sig), __ATOMIC_SEQ_CST);
+  if ((state->mask & bit_of(sig)) == 0) {
+    deliver_pending_now();
+  }
   return 0;
 }
 
