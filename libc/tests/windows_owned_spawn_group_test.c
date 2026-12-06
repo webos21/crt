@@ -69,11 +69,9 @@ static int run_tree(const char* self, int native, int orphan) {
   if (orphan && (waitpid(leader, &status, 0) != leader ||
                  !WIFEXITED(status) || WEXITSTATUS(status) != 0)) goto done;
   if (kill(-leader, 0) != 0) goto done;
-  /* SIGTERM needs a channel to a live member: the leader, if it is a CRT program. */
-  errno = 0;
-  if (native || orphan) {
-    if (kill(-leader, SIGTERM) != -1 || errno != ENOSYS) goto done;
-  }
+  /* SIGTERM is posted to the live group, which a CRT member takes by itself, a native one never:
+   * success says the request is there, so it holds for an orphaned tree and a native one alike. */
+  if ((native || orphan) && kill(-leader, SIGTERM) != 0) goto done;
   if (kill(-leader, SIGKILL) != 0 || !gone(leaf) || kill(sibling, 0) != 0) goto done;
   if (!orphan && (waitpid(leader, &status, 0) != leader ||
                   !WIFSIGNALED(status) || WTERMSIG(status) != SIGKILL)) goto done;

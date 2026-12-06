@@ -28,6 +28,22 @@ It also passed against the shared CRT libc, with `_nanosleep` bound to that
 library. A fresh core CTest run had 161 passes and 3 skips, with no failures.
 The changed sources were syntax-checked for macOS/x86_64, not run.
 
+### Group `SIGTERM` reaches every CRT member (Windows)
+
+Group `SIGTERM` went from parent to child, so it missed a member whose parent had exited, children started
+before an `execve()`, and a child being created while a parent passed it on. A group now has a section with a
+counter; `kill(-pid, SIGTERM)` adds one and each member's receiver takes it by itself, by its own mask and
+disposition ([design](docs/design/windows_process_signals.md#process-groups-sig-04)). The section reaches
+every process a member starts through the channel records (spawn, `fork()`, relaunch waiter, `execve()`
+successor), which now carry five values. Native programs still have no receiver; success means the request
+was counted. Group members look at the counter every 100 ms.
+
+`fork_group_kill_test` now expects an orphan to end by the signal (it expected `ENOSYS`) and gained a child
+started between `setpgid()` and `execv()`; `windows_owned_spawn_group_test` expects 0 for orphaned and native
+groups. The three group/signal tests passed 6 repetitions and core CTest 192 tests with 0 failures (6 skipped
+on this host), on Windows 11/x64. Not yet run on arm64, Linux or macOS; the 100 ms look has no cost
+measurement.
+
 ### `raise()` runs a handler with its signal mask (Windows)
 
 On Windows an unblocked `raise()` called the handler directly, so the signal itself and `sa_mask` were not blocked

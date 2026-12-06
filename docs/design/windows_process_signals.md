@@ -198,20 +198,26 @@ every group call on such a child answered `ESRCH`.
 | --- | --- |
 | signal 0 | 0 |
 | `SIGKILL` | the job is terminated, all descendants included |
-| `SIGTERM` | sent to the leader over its channel and passed on from there; 0 if it accepted, else `ENOSYS` |
+| `SIGTERM` | counted on the group's section; each member takes it by itself; 0 once counted |
 | any other | `ENOSYS` |
 
-**`SIGTERM` travels from parent to child.** The sender has a channel to the leader only, so the request is
-marked as a group request. A receiver of one first sends it on to each of its own children that has not made a
-group of its own, and then treats the signal by its own mask and disposition; a member that ignores or blocks it
-still passes it on. Success means the leader accepted, not that the group ended.
+**`SIGTERM` is counted, not passed down** (2026-12-06; before, it went from parent to child, which
+missed a member whose parent had exited, children started before an `execve()`, and a child being created
+at that moment). A group has one unnamed section holding a counter of the requests sent to it. The
+section is made with the job, and every process a member starts gets a handle to it with its channel
+(spawn bootstrap, `fork()` handshake, relaunch waiter, `execve()` successor), together with the count it
+must not take. A member's receiver looks at the counter whenever it looks at its channel, every 100 ms
+while in a group (1 s otherwise: nothing wakes it), and a new count is a `SIGTERM` request on its own
+channel word, handled by its own mask and disposition. Each member decides for itself, so a member that
+ignores or blocks the signal does not stop its children from getting it, and no parent has to be alive.
+A process that starts a group of its own (`setpgid(0, 0)`, `POSIX_SPAWN_SETPGROUP`) leaves its parent's.
+Success means the request is counted, not that any member took it or the group ended; `SIGKILL` is the
+way to end a whole group:
 
-Where this reaches less than Linux; `SIGKILL` is the way to end a whole group:
-
-- a member whose parent has already exited, and so a group whose leader is gone (`ENOSYS`);
-- native programs, and everything below them;
-- children a member started before it called `execve()`;
-- a child being created while its parent passes the request on.
+- native programs, and everything below them, have no receiver (a group of nothing else is still told 0);
+- a request counted while a process is starting is taken or not by when the process read the count, as
+  for a concurrent `fork()` on Linux;
+- a member takes it up to 100 ms after it is counted; the delay applies to all, the leader included.
 
 No group results for: a `posix_spawn()` child without `POSIX_SPAWN_SETPGROUP` that calls `setpgid()` itself, a
 program that calls it only after `execve()`, a parent's `setpgid(child, ...)` (`ENOTSUP`), joining another
@@ -259,8 +265,6 @@ be dominated by the compiler. A dedicated receiver was not compared with reusing
 
 ## Later
 
-- `SIGTERM` to members a group request cannot reach today, which needs a way to reach processes through
-  something other than their parent.
 - Other catchable signals, arbitrary PIDs.
 
 ## Toybox `timeout` (SIG-05)

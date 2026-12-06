@@ -52,8 +52,9 @@ __declspec(dllimport) HANDLE CRT_WINAPI CreateThread(void* attributes, size_t st
 #define CLAIM_GRACE_MILLISECONDS 2000ULL
 #define SENDER_SLOTS 1024
 #define CHANNEL_SIGNAL_MAX 32
-/* With a pending bit: the request was sent to a group, and this receiver has yet to pass it on. */
-#define GROUP_REQUEST ((uint64_t)1 << 31)
+/* A process in a group looks at the group's counter this often: nothing hurries it, since the one
+ * event a member has is its parent's. */
+#define GROUP_RECHECK_MILLISECONDS 100UL
 #define SIGNAL_TERM 15
 
 struct channel_shared {
@@ -74,6 +75,10 @@ int __crt_windows_channel_test_mute;
 static volatile long senders_lock;
 
 static struct crt_signal_channel own;   /* the channel this process was given */
+/* The group this process is a member of: a section whose one word counts the SIGTERM requests sent
+ * to it, and how many of them this process has taken (docs/design/windows_process_signals.md). */
+static struct crt_signal_channel own_group;
+static volatile uint64_t own_group_seen;
 static volatile long own_claimed;       /* 1 once this process is its receiver */
 static unsigned long own_parent;        /* who sends on it */
 /* The receiver must not outlive the last CRT thread: Windows ends a process only with its last
@@ -132,14 +137,16 @@ void __crt_windows_channel_discard(struct crt_signal_channel* channel) {
   memset(channel, 0, sizeof(*channel));
 }
 
+/* `group` is the group the child joins, or 0 for this process's own: whoever starts a process from
+ * inside a group puts it in that group, unless it starts a group of its own. */
 static void give(const struct crt_signal_channel* channel, void* process, unsigned long parent,
-                 uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]) {
+                 const struct crt_signal_channel* group, uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]) {
   HANDLE section = 0;
   HANDLE event = 0;
+  HANDLE given = 0;
+  const struct crt_signal_channel* in = group != 0 ? group : &own_group;
 
-  values[0] = 0;
-  values[1] = 0;
-  values[2] = 0;
+  memset(values, 0, CRT_SIGNAL_CHANNEL_VALUES * sizeof(values[0]));
   if (channel->section == 0 || channel->event == 0 ||
       !DuplicateHandle(GetCurrentProcess(), channel->section, process, &section, 0, 0, DUPLICATE_SAME_ACCESS_FLAG) ||
       !DuplicateHandle(GetCurrentProcess(), channel->event, process, &event, 0, 0, DUPLICATE_SAME_ACCESS_FLAG)) {
@@ -148,10 +155,56 @@ static void give(const struct crt_signal_channel* channel, void* process, unsign
   values[0] = (uint64_t)(uintptr_t)section;
   values[1] = (uint64_t)(uintptr_t)event;
   values[2] = parent;
+  if (in->section != 0 &&
+      DuplicateHandle(GetCurrentProcess(), in->section, process, &given, 0, 0, DUPLICATE_SAME_ACCESS_FLAG)) {
+    values[3] = (uint64_t)(uintptr_t)given;
+    /* What the child has yet to take: for a group this process belongs to, what it has not taken itself. */
+    values[4] = group != 0 ? (group->view != 0 ? ((struct channel_shared*)group->view)->word : 0)
+                           : __atomic_load_n(&own_group_seen, __ATOMIC_SEQ_CST);
+  }
 }
 
-void __crt_windows_channel_give(const struct crt_signal_channel* channel, void* process, uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]) {
-  give(channel, process, GetCurrentProcessId(), values);
+void __crt_windows_channel_give(const struct crt_signal_channel* channel, void* process,
+                                const struct crt_signal_channel* group, uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]) {
+  give(channel, process, GetCurrentProcessId(), group, values);
+}
+
+int __crt_windows_group_create(struct crt_signal_channel* group) {
+  struct channel_shared* shared;
+
+  memset(group, 0, sizeof(*group));
+  group->section = CreateFileMappingA((HANDLE)(long long)-1, 0, PAGE_READWRITE_FLAG, 0, CHANNEL_BYTES, 0);
+  if (group->section != 0) {
+    group->view = MapViewOfFile(group->section, FILE_MAP_ALL, 0, 0, CHANNEL_BYTES);
+  }
+  if (group->view == 0) {
+    __crt_windows_channel_discard(group);
+    return -1;
+  }
+  shared = (struct channel_shared*)group->view;
+  shared->version = CHANNEL_VERSION;
+  return 0;
+}
+
+void __crt_windows_group_post(const struct crt_signal_channel* group) {
+  (void)__atomic_fetch_add(&((struct channel_shared*)group->view)->word, 1, __ATOMIC_SEQ_CST);
+}
+
+/* setpgid(0, 0): this process is a member of the group `section` (a handle it was given) from now
+ * on, and of no other. The old view stays mapped: a receiver may be reading it. */
+void __crt_windows_group_adopt(void* section) {
+  void* view = MapViewOfFile(section, FILE_MAP_ALL, 0, 0, CHANNEL_BYTES);
+  HANDLE old = own_group.section;
+
+  if (view == 0 || ((struct channel_shared*)view)->version != CHANNEL_VERSION) {
+    return;
+  }
+  __atomic_store_n(&own_group_seen, ((struct channel_shared*)view)->word, __ATOMIC_SEQ_CST);
+  own_group.section = section;
+  __atomic_store_n(&own_group.view, view, __ATOMIC_SEQ_CST);
+  if (old != 0) {
+    CloseHandle(old);
+  }
 }
 
 void __crt_windows_channel_remember(unsigned long pid, struct crt_signal_channel* channel) {
@@ -191,8 +244,8 @@ void __crt_windows_channel_forget(unsigned long pid) {
   __crt_windows_channel_discard(&gone);
 }
 
-long __crt_windows_channel_send(unsigned long pid, int sig, void* process, int group) {
-  uint64_t bit = ((uint64_t)1 << (unsigned int)(sig - 1)) | (group ? GROUP_REQUEST : 0);
+long __crt_windows_channel_send(unsigned long pid, int sig, void* process) {
+  uint64_t bit = (uint64_t)1 << (unsigned int)(sig - 1);
 
   for (;;) {
     int claimed = 0;
@@ -241,11 +294,13 @@ void __crt_windows_channel_inherit(const uint64_t values[CRT_SIGNAL_CHANNEL_VALU
     own.section = (void*)(uintptr_t)values[0];
     own.event = (void*)(uintptr_t)values[1];
     own_parent = (unsigned long)values[2];
+    own_group.section = (void*)(uintptr_t)values[3];
+    __atomic_store_n(&own_group_seen, values[4], __ATOMIC_SEQ_CST);
   }
 }
 
 void __crt_windows_channel_pass_on(void* process, uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]) {
-  give(&own, process, own_parent, values);
+  give(&own, process, own_parent, 0, values);
 }
 
 /* Takes back a request a thread was chosen for and did not run: it is process-pending again. */
@@ -288,27 +343,31 @@ void __crt_windows_channel_execing(int execing) {
   }
 }
 
-/* A group request reaches the members through their parents: this one passes it to its children
- * before anything else, whatever it does with the signal itself. Under the lock a default action
- * takes, so that another thread cannot end the process halfway. A waiter standing in for an
- * execve() successor leaves it for the successor. */
-static void forward_group_request(struct channel_shared* shared, uint64_t self) {
-  uint64_t word;
+/* A SIGTERM sent to the group this process belongs to is a request on its own channel, as if its
+ * parent had sent it: every member looks for itself, whoever its parent is or was. Only the
+ * receiver counts: a waiter that handed the channel to an execve() successor leaves it to that. */
+static void take_group_request(struct channel_shared* shared, uint64_t self) {
+  void* view = __atomic_load_n(&own_group.view, __ATOMIC_ACQUIRE);
+  uint64_t seen;
+  uint64_t counted;
 
-  if ((__atomic_load_n(&shared->word, __ATOMIC_SEQ_CST) & GROUP_REQUEST) == 0) {
+  if (view == 0) {
     return;
   }
-  lock_ending();
-  word = __atomic_load_n(&shared->word, __ATOMIC_SEQ_CST);
-  while (__atomic_load_n(&exec_state, __ATOMIC_SEQ_CST) == CRT_CHANNEL_EXEC_NONE &&
-         (word & GROUP_REQUEST) != 0 && (word >> 32) == self) {
-    if (__atomic_compare_exchange_n(&shared->word, &word, word & ~GROUP_REQUEST, 0, __ATOMIC_SEQ_CST,
-                                    __ATOMIC_SEQ_CST)) {
-      __crt_windows_forward_group_signal(SIGNAL_TERM); /* the one signal a group request carries */
+  counted = __atomic_load_n(&((struct channel_shared*)view)->word, __ATOMIC_SEQ_CST);
+  seen = __atomic_load_n(&own_group_seen, __ATOMIC_SEQ_CST);
+  while (counted != seen) {
+    if (__atomic_compare_exchange_n(&own_group_seen, &seen, counted, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+      uint64_t word = __atomic_load_n(&shared->word, __ATOMIC_SEQ_CST);
+      uint64_t bit = (uint64_t)1 << (SIGNAL_TERM - 1);
+
+      while ((word >> 32) == self &&
+             !__atomic_compare_exchange_n(&shared->word, &word, word | bit, 0, __ATOMIC_SEQ_CST,
+                                          __ATOMIC_SEQ_CST)) {
+      }
       break;
     }
   }
-  unlock_ending();
 }
 
 /* Test hooks that hold open the two windows between the receiver and a thread that unblocks (see
@@ -354,7 +413,7 @@ static void deliver(int on_receiver) {
     SetEvent(own.event);
     Sleep(500);
   }
-  forward_group_request(shared, self);
+  take_group_request(shared, self);
   for (sig = 1; sig < CHANNEL_SIGNAL_MAX; ++sig) {
     uint64_t bit = (uint64_t)1 << (unsigned int)(sig - 1);
     uint64_t word = __atomic_load_n(&shared->word, __ATOMIC_SEQ_CST);
@@ -364,9 +423,6 @@ static void deliver(int on_receiver) {
 
     if ((word & bit) == 0) {
       continue;
-    }
-    if (sig == SIGNAL_TERM) {
-      forward_group_request(shared, self); /* arrived since the look above */
     }
     state = __atomic_load_n(&exec_state, __ATOMIC_SEQ_CST);
     if (state == CRT_CHANNEL_EXEC_STARTING) {
@@ -446,7 +502,7 @@ static DWORD CRT_WINAPI receiver_main(void* argument) {
       SetEvent(own.event);
       return 0;
     }
-    (void)WaitForSingleObject(own.event, RECHECK_MILLISECONDS);
+    (void)WaitForSingleObject(own.event, own_group.view != 0 ? GROUP_RECHECK_MILLISECONDS : RECHECK_MILLISECONDS);
   }
 }
 
@@ -501,6 +557,13 @@ void __crt_windows_channel_claim(void) {
   if (shared->version != CHANNEL_VERSION) {
     return;
   }
+  if (own_group.section != 0) {
+    void* view = MapViewOfFile(own_group.section, FILE_MAP_ALL, 0, 0, CHANNEL_BYTES);
+
+    if (view != 0 && ((struct channel_shared*)view)->version == CHANNEL_VERSION) {
+      __atomic_store_n(&own_group.view, view, __ATOMIC_RELEASE);
+    }
+  }
   /* The thread first: a claimed channel must have someone reading it. It does nothing until
    * own_claimed is set. */
   receiver_state = RECEIVER_RUNNING;
@@ -531,7 +594,7 @@ void __crt_windows_channel_fork_hook(void* process) {
 
   /* Same image at the same address: the child's fork_inbox is where this one is. Written even when
    * empty, over whatever the memory copy brought along. */
-  __crt_windows_channel_give(&forking, process, values);
+  __crt_windows_channel_give(&forking, process, 0, values);
   (void)WriteProcessMemory(process, fork_inbox, values, sizeof(fork_inbox), &written);
   __crt_windows_group_fork_hook(process);
 }
@@ -545,6 +608,8 @@ void __crt_windows_channel_after_fork_child(void) {
   senders_lock = 0;
   memset(&forking, 0, sizeof(forking));
   memset(&own, 0, sizeof(own));
+  memset(&own_group, 0, sizeof(own_group));
+  own_group_seen = 0;
   own_claimed = 0;
   receiver_state = RECEIVER_NONE;
   exec_state = CRT_CHANNEL_EXEC_NONE;

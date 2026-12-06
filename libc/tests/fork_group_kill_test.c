@@ -72,7 +72,8 @@ enum shape {
   EXEC_ORPHAN,    /* ... and exits, leaving the descendant */
   EXEC_IGNORING,  /* ... ignores SIGTERM; the descendant does not */
   EXEC_BLOCKING,  /* ... blocks it likewise */
-  EXEC_REGROUPED  /* ... the descendant makes its own group */
+  EXEC_REGROUPED, /* ... the descendant makes its own group */
+  EXEC_EARLY      /* a child started after setpgid() and before execv() */
 };
 
 /* The child joins its group only when told to, so that the parent can look before. */
@@ -101,8 +102,19 @@ static struct child start(enum shape shape) {
       linger();
       _exit(43);
     }
+    if (shape == EXEC_EARLY) {
+      pid_t helper = fork();
+
+      if (helper < 0) {
+        _exit(48);
+      }
+      if (helper == 0) {
+        linger();
+        _exit(47);
+      }
+    }
     {
-      static const char* const names[] = {"", "stay", "tree", "orphan", "ignoring", "blocking", "regrouped"};
+      static const char* const names[] = {"", "stay", "tree", "orphan", "ignoring", "blocking", "regrouped", "early"};
       char* args[] = {self_path, (char*)names[shape], 0};
 
       execv(self_path, args);
@@ -149,7 +161,7 @@ static int program(const char* name) {
   pid_t pid;
   sigset_t term;
 
-  if (strcmp(name, "stay") == 0) {
+  if (strcmp(name, "stay") == 0 || strcmp(name, "early") == 0) {
     say('s');
     linger();
     return 46;
@@ -264,7 +276,7 @@ int main(int argc, char** argv) {
   CHECK(signalled(child.pid, SIGKILL), "and the leader");
   finish(&child);
 
-  /* SIGTERM of the group reaches the descendants: here through their parents. */
+  /* SIGTERM of the group reaches the descendants, each taking it itself. */
   for (i = 0; i < 10; ++i) {
     child = start(EXEC_TREE);
     join(&child, 'd');
@@ -298,15 +310,24 @@ int main(int argc, char** argv) {
   CHECK(next_byte(child.out) == 0, "and ends by itself");
   finish(&child);
 
-  /* An orphan has no parent to pass a request on: Windows cannot reach it with SIGTERM. */
+  /* An orphan has no parent to pass a request on: it takes the group's SIGTERM itself. */
   child = start(EXEC_ORPHAN);
   join(&child, 'd');
   CHECK(waitpid(child.pid, &status, 0) == child.pid, "reap the leader");
-  if (WINDOWS_GROUPS) {
-    CHECK(group_error(child.pid, SIGTERM) == ENOSYS, "no member to hand SIGTERM to");
-  }
-  CHECK(group_error(child.pid, SIGKILL) == 0, "SIGKILL reaches it");
-  CHECK(next_byte(child.out) == 0, "gone");
+  began = now_ms();
+  CHECK(group_error(child.pid, SIGTERM) == 0, "SIGTERM reaches a group whose leader is gone");
+  CHECK(next_byte(child.out) == 0, "the orphan ended");
+  CHECK(now_ms() - began < 5000, "and by the signal, not by its sleep running out");
+  finish(&child);
+
+  /* A child the leader started before execv() is a member too; no parent of its own to pass it on. */
+  child = start(EXEC_EARLY);
+  join(&child, 's');
+  began = now_ms();
+  CHECK(group_error(child.pid, SIGTERM) == 0, "SIGTERM a group with a child from before execv");
+  CHECK(signalled(child.pid, SIGTERM), "the leader ends");
+  CHECK(next_byte(child.out) == 0, "and the child it started before execv");
+  CHECK(now_ms() - began < 5000, "by the signal");
   finish(&child);
 
   /* The leader exited and was reaped; its descendant keeps the group addressable. */
