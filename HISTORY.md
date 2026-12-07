@@ -33,9 +33,6 @@ The changed sources were syntax-checked for macOS/x86_64, not run.
 [CI run 47718991116](https://github.com/webos21/crt/actions/runs/47718991116) on `0f30acc9` passed on Windows
 x64/arm64, Linux amd64/arm64 and macOS/arm64. The first run (47716618501) had failed only
 `crt_mksh_rootfs_timeout_runs` on Windows/x64 ([cause](#a-parent-ran-on-before-a-group-sigterm-reached-it-windows)).
-`fork_group_kill_test` ran on all five hosts, so the group counter was run on Windows/arm64 and the Linux and macOS
-tests as well.
-
 ### Group `SIGTERM` reaches every CRT member (Windows)
 
 Group `SIGTERM` went from parent to child, so it missed a member whose parent had exited, children started
