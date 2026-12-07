@@ -11,6 +11,10 @@ CRT `9ab11eda`, CRT-CLI `f5e466c` and `crt-vscode` `fd9eb30`, with the
 native replay. Earlier runtime and device results retain their original
 artifact identities and host scope.
 
+Windows process signals and Toybox `timeout` status reviewed on **2026-12-07**
+at CRT `fde29648`, using the recorded CI and native replays. The published
+0.5.0 artifact identities and qualification are unchanged.
+
 ## Released: Development SDK 0.5.0
 
 - **Dev SDK 0.5.0 (2026-12-01).** The five signed GitHub releases cover
@@ -61,6 +65,12 @@ artifact identities and host scope.
 - The rootfs contains the project-built mksh and audited toybox applets. The
   same shell/toolchain environment is used by porting tests rather than
   silently falling back to the host libc or shell.
+- **After Dev SDK 0.5.0:** Windows child exit reporting and cooperative
+  `SIGTERM` for owned CRT children and groups are implemented. Toybox `timeout`
+  is enabled and its behavior passed core CI on all five host pairs. This is
+  source verification; the local Windows/x64 package replay ran a driver built
+  from `crt-cli` code, not the actual CLI executable.
+  [Signal closeout and replay evidence](HISTORY.md#closed-queue-windows-process-signals-and-toybox-timeout-sig-03-to-sig-05).
 - The imported LLVM runtime path builds libc++abi and libc++ on all three
   hosts, plus project-owned libunwind on Linux and Windows. macOS deliberately
   uses libSystem's unwinder. Static and shared C++ smoke tests, including RTTI
@@ -500,8 +510,10 @@ statuses, and exceptions are maintained in:
 - The built-in Linux/Windows DNS resolver supplies synchronous UDP A-record
   lookup; AAAA queries, TCP fallback, search domains and caching remain open.
   IPv6 literals and sockets already exist; macOS uses the system resolver.
-- Toybox `timeout` remains disabled until cross-process signal delivery and
-  meaningful `SIGCHLD` `siginfo_t` data are complete.
+- Windows group `SIGTERM` records a request; it does not guarantee termination
+  of a non-CRT native program, which has no receiver. For those programs, use
+  `timeout -k` for escalation or `timeout -s KILL` for termination at the
+  deadline. See the [Windows `timeout` scope](docs/design/windows_process_signals.md#toybox-timeout-sig-05).
 - Interactive POSIX job control remains deferred. The project mksh build does
   not claim full foreground/background stop/resume semantics; see
   [`docs/design/job_control.md`](docs/design/job_control.md).
@@ -614,6 +626,9 @@ statuses, and exceptions are maintained in:
 ## Next Priorities
 
 The [0.5.0 release queue is closed](HISTORY.md#close-the-dev-sdk-050-release-queue).
+The active [Dev SDK ABI regression checks](TODO.md#dev-sdk-abi-regression-checks)
+use the signed 0.5.0 baseline. The real `crt-cli.exe` Windows cancellation
+replay remains open as [SDK-04](TODO.md#sdk-workflow-beyond-the-first-preview).
 Broader ABI and loader/device coverage, SQLite/libpng, application deployment
 and Full SDK delivery remain in [Planned](TODO.md#planned). CRT supplies SDK
 policy and fixtures for verified CLI and editor needs; those consumers own

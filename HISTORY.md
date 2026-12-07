@@ -15,7 +15,11 @@ substantive update.
 
 ### Closed queue: Windows process signals and Toybox `timeout` (SIG-03 to SIG-05)
 
-The ordered outline that `TODO.md` carried while this work was In Progress, moved here when the last item closed (2026-12-07). Each line links to its dated evidence. Open follow-ups: real `crt-cli.exe` replay is **SDK-04**, native programs in a group are **JOB-02**; both are in `TODO.md` Planned.
+The ordered outline that `TODO.md` carried while this work was In Progress,
+moved here when the CRT/PAL scope closed (2026-12-07). The actual Windows
+`crt-cli.exe` replay was deferred, not passed, and remains open as
+[SDK-04](TODO.md#sdk-workflow-beyond-the-first-preview). Group `SIGTERM` for
+non-CRT native programs remains open as [JOB-02](TODO.md#interactive-job-control-deferred-until-its-an-actual-priority).
 
 #### Atomic signal waits on Linux and macOS
 
@@ -48,7 +52,6 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   - [x] The `crt-cli` cancellation driver replay on an SDK package built from `main` and used unmodified
     ([evidence](#unofficial-crt-cli-cancellation-replay-on-a-packaged-sdk-windows-11x64)); the earlier
     [overlay replays](#unofficial-crt-cli-cancellation-replay-windows-11x64) are superseded.
-  - [x] Replay with the real `crt-cli.exe`: split out as **SDK-04** (needs a published SDK and a `crt-cli` tool).
   - [x] How accepted requests cross `execve()`: the successor takes over the same channel
     ([design](docs/design/windows_process_signals.md#execve-forwarding)).
   - [x] Parent-created channel, claim, default and ignored dispositions
@@ -70,7 +73,7 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   - [x] A killed `posix_spawn()` or `execve()` caller leaves no never-run process
     ([evidence](#a-killed-spawner-could-leave-a-process-that-never-ran-windows)).
   - [x] A killed `fork()` caller leaves no never-run child
-    ([evidence](#a-killed-fork-caller-left-its-child-never-run-windows); CI passed on all five hosts.
+    ([evidence](#a-killed-fork-caller-left-its-child-never-run-windows)); CI passed on all five hosts.
   - [x] `execvp()` and `posix_spawnp()` search a Windows `PATH`
     ([evidence](#path-searches-with-a-windows-path-list-windows); CI passed on all five hosts.
 - [x] **SIG-04** Groups of `fork()` children

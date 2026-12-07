@@ -46,6 +46,10 @@ are separate downloads for source ports. The signed
 is also separate; its installed workflow was verified on Linux/x86_64,
 macOS/arm64 and Windows/x64.
 
+The Windows process-signal changes and Toybox `timeout` enablement in `main`
+landed after Dev SDK 0.5.0. See the [current CRT/PAL baseline](STATUS.md#crtpal)
+for the supported scope and the separate Windows CLI cancellation follow-up.
+
 [Documentation](docs/README.md) ·
 [Roadmap](docs/design/runtime_roadmap.md) ·
 [Current Status](STATUS.md) ·

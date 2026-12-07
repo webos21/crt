@@ -17,18 +17,22 @@ Every other case keeps today's result (`ENOSYS`, or the existing signal 0 and `S
 signals, processes that are not the caller's children, native targets, process groups, `pid` 0 and -1.
 Groups belong to SIG-04 and enabling `timeout` to SIG-05.
 
-## Current behavior that constrains the design
+## Windows constraints and pre-implementation behavior
 
-- Delivery exists only inside one process (`pthread_kill()`, `raise()`, hardware faults).
+- Before SIG-03, software signal delivery was limited to one process (`pthread_kill()`, `raise()`);
+  hardware faults were also handled within the process.
 - A program linked with the fork-capable relaunch (mksh, toybox, the tests) runs as two processes: the PID the
   parent holds only waits, and user code runs in a second one, also for a spawned child. The two end together
   (prerequisite 3), but a channel has to pass through the waiter.
 - The CRT cannot tell whether an executable speaks the CRT bootstrap protocol
   ([PAL-03](windows_fork_emulation.md#native-child-selection-pal-03)), and this design adds no classifier.
-- `execve()` starts a new process with a new PID and the caller waits for it. A successor that ends by a signal
-  is reported as `_exit(127)`; a signal or `SIGKILL` sent to the old PID reaches only the waiter.
-- Injected delivery cannot interrupt a thread inside operating-system code. `poll()` checks only child exits,
-  and `waitpid(-1)` can already use all 64 handles of `WaitForMultipleObjects()`.
+- `execve()` still starts a successor with a new PID and waits for it. Before SIG-03,
+  an exit caused by a signal was reported as `_exit(127)`, and a signal sent to the old PID reached only
+  the waiter. The [status prerequisite](#prerequisites-independent-of-delivery) and
+  [`execve()` forwarding](#execve-forwarding) describe the current behavior.
+- Injected delivery cannot interrupt a thread inside operating-system code. Before SIG-03,
+  `poll()` checked only for child exits. `waitpid(-1)` can still use all 64 handles of
+  `WaitForMultipleObjects()`; see the current [wait rules](#waits).
 - Before SIG-04, `setpgid()` only updated a CRT variable and made no Job Object for group `kill()`
   ([now](#process-groups-sig-04)).
 - `vfork()` is `fork()`.
@@ -42,7 +46,8 @@ Groups belong to SIG-04 and enabling `timeout` to SIG-05.
 3. **Relaunch waiter** (done). `SIGKILL` of the waiter ends the program and `waitpid()` reports it: the program
    is created inside a [kill-on-close job](windows_fork_emulation.md#the-waiter-and-the-program-end-together-2026-12-03)
    only the waiter holds. The programs it starts stay out of that job. `crt-cli` cancellation, which uses an
-   owned group, has only an [unofficial replay](../../HISTORY.md#unofficial-crt-cli-cancellation-replay-windows-11x64).
+   owned group, has an [unofficial driver replay on an unmodified SDK package](../../HISTORY.md#unofficial-crt-cli-cancellation-replay-on-a-packaged-sdk-windows-11x64).
+   Replay with the actual `crt-cli.exe` remains open as [SDK-04](../../TODO.md#sdk-workflow-beyond-the-first-preview).
 4. **Ignored dispositions** (done), following Bionic's spawn rules: `SIG_IGN` is kept, caught handlers become
    default, `POSIX_SPAWN_SETSIGDEF` overrides an inherited ignore, and the state survives `execve()`, further
    generations and the relaunch.
