@@ -2877,3 +2877,26 @@ CLI identities. The [published VSIX evidence](https://github.com/webos21/crt-cli
 covers Linux/x86_64, macOS/arm64 and Windows/x64 only. Full/upper SDK stages,
 additional editor hosts and unexercised runtime modes are outside this
 closeout. No asset was replaced and no supported mode was added.
+
+## Dev SDK ABI gate first run (P1-02, 2026-12-07)
+
+[The gate](../guides/sdk_ci.md#abi-gate-against-the-signed-baseline) pins the
+five published 0.5.0 Dev SDKs. All five archives were downloaded from their
+releases; their publisher signatures verify and their digests match the
+publication records. Host: Linux/x86_64, LLVM 21.
+
+**Candidate comparison (Linux/x86_64 only).** A clean Release build of
+`32f847a011be` (product sources of `4a08c637`) passes against v0.5.0
+(`9164d0f3116d`): 122 baseline images and archives, 123 in the candidate, 110
+with different bytes, **no incompatible difference**. The 16 review items are
+six new `__crt_*` definitions in `libc.a`, the same six exported by `libc.so`
+(three of them also by `bin/curl`) and the new `system/bin/timeout`. With the
+two snapshots swapped, the classification reports one removed image, nine
+removed exports and six removed definitions.
+
+**Baseline parsing (not a candidate comparison).** The capture reads each
+baseline and a comparison with itself is empty: Linux 122 images on each
+architecture, Windows 255 on each, macOS/arm64 118. The macOS parse ran on
+Linux with LLVM `nm` and `otool`, and a stub in place of `lipo` because
+`llvm-lipo -archs` crashes on the SDK's `libc++.a` there. Candidate
+comparisons on Linux/aarch64, macOS and Windows have not run.

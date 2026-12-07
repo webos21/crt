@@ -13,6 +13,16 @@ substantive update.
 
 ## 2026-12-07
 
+### Add the Dev SDK ABI gate (P1-02)
+
+`tools/dev_sdk_abi_gate.py` turns the per-format comparison tools, which only
+wrote their differences, into a pass/fail check against the signed 0.5.0 Dev
+SDKs, and `sdk-integration` runs it on all five hosts. The public export policy
+is unchanged. The Web export audit is not reused: the Dev SDK has no Web
+library and that audit drops symbol versions and types.
+[Rules](docs/guides/sdk_ci.md#abi-gate-against-the-signed-baseline),
+[first run and what is unverified](docs/acceptance/release_qualification.md#dev-sdk-abi-gate-first-run-p1-02-2026-12-07).
+
 ### Closed queue: Windows process signals and Toybox `timeout` (SIG-03 to SIG-05)
 
 The ordered outline that `TODO.md` carried while this work was In Progress,

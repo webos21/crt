@@ -80,6 +80,9 @@ change; do not combine resolver behavior changes with ELF export narrowing.
   Reuse the [distribution verifier](tools/verify_dist.py),
   [Web export audit](tools/crt_web_exports.py) and
   [recorded comparisons](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L474-L492).
+  The [gate](docs/guides/sdk_ci.md#abi-gate-against-the-signed-baseline) passes
+  on [Linux/x86_64](docs/acceptance/release_qualification.md#dev-sdk-abi-gate-first-run-p1-02-2026-12-07);
+  run it on the other four hosts through `sdk-integration` to close.
 
 #### P1 - Public ABI baseline and runtime architecture hardening
 
