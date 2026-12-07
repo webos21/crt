@@ -2900,3 +2900,29 @@ architecture, Windows 255 on each, macOS/arm64 118. The macOS parse ran on
 Linux with LLVM `nm` and `otool`, and a stub in place of `lipo` because
 `llvm-lipo -archs` crashes on the SDK's `libc++.a` there. Candidate
 comparisons on Linux/aarch64, macOS and Windows have not run.
+
+**Hosted runs on five hosts.** [The first `sdk-integration` run](https://github.com/webos21/crt/actions/runs/47809492391)
+of `4120b032` built and consumed the SDK on every host; both Linux gates passed.
+macOS/arm64 failed on 93 exports removed from executables (copies of toybox,
+mksh, awk and make); `libc.a` and `libc.dylib` removed nothing. Each Windows
+host failed on seven entries for `__crt_windows_check_sigchld_pending`, renamed
+in `d1c9da3d` and imported by no 0.5.0 SDK image. Consumers outside the SDK were
+not inspected.
+
+[The second run](https://github.com/webos21/crt/actions/runs/47837310584) of
+`c41c1583`, with program exports reported for review and the rename accepted,
+passes on all five hosts; the [CI gate](https://github.com/webos21/crt/actions/runs/47837321239)
+also passes.
+
+| Host | Images and archives (0.5.0 / candidate) | Incompatible | Accepted | For review |
+| --- | --- | ---: | ---: | ---: |
+| Linux/x86_64 | 122 / 123 | 0 | 0 | 16 |
+| Linux/aarch64 | 122 / 123 | 0 | 0 | 16 |
+| macOS/arm64 | 118 / 119 | 0 | 0 | 930 |
+| Windows/x64 | 255 / 257 | 0 | 7 | 1,726 |
+| Windows/arm64 | 255 / 257 | 0 | 7 | 1,726 |
+
+Review items are mostly additions: on Windows, 1,413 newly imported
+`kernel32` and synch API-set symbols with no new DLL; on macOS, 816 added
+exports and the 93 executable exports above. These reports compare link and
+load surfaces, not behavior or source compatibility.
