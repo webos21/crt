@@ -11,6 +11,18 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-08
+
+### Export an explicit symbol list from the Linux libc.so (P1-01)
+
+`CRT_1.0 { global: *; }` made every external name of `libc.so` public, including
+whatever internal helper the last change added. `libc/libc.map.txt` now lists
+the public names and is the version script itself (no generation step: the list
+and the map would be identical). `tools/check_libc_exports.py` fails CTest when
+a public header declares something `libc.a` defines that `libc.so` does not
+export. The 198 removed names are listed in the ABI gate's `accepted` entries.
+[Evidence and limits](docs/acceptance/release_qualification.md#libcso-export-manifest-p1-01-2026-12-08).
+
 ## 2026-12-07
 
 ### Add the Dev SDK ABI gate (P1-02)

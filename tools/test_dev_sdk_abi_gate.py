@@ -92,6 +92,12 @@ class Acceptance(unittest.TestCase):
         with self.assertRaises(gate.GateError):
             gate.apply_accepted([self.FINDING], [{**entry, "reason": ""}], "linux-x86_64")
 
+    def test_an_items_list_accepts_each_name_and_reports_the_stale_one(self):
+        entry = {"host": "linux-x86_64", "path": "lib/libc.so", "kind": "export-removed",
+                 "items": [["a", "FUNC"], ["gone", "FUNC"]], "reason": "reviewed"}
+        failing, allowed, unused = gate.apply_accepted([self.FINDING], [entry], "linux-x86_64")
+        self.assertEqual(([], 1, [["gone", "FUNC"]]), (failing, len(allowed), [row["item"] for row in unused]))
+
 
 class Baseline(unittest.TestCase):
     def test_every_supported_host_has_a_pinned_signed_release(self):

@@ -10,7 +10,8 @@ then sorts the differences. These fail the gate:
 Additions, symbol-level import changes and the exports an executable loses or changes are reported for review and do
 not fail: nothing links against the SDK's programs, and their export tables follow whatever libc code they pulled in.
 The gate does not decide what is public: every externally visible library name counts. A reviewed difference is listed in the pin file's "accepted" array as
-{"host", "path", "kind", "item", "reason"}.
+{"host", "path", "kind", "item", "reason"}, or with "items" (a list) in place of "item" when one reason covers
+several findings of one path and kind.
 
 The baseline is the signed release pinned in .github/ci/sdk-abi-baselines.json for the candidate's host. Exit status:
 0 passed, 1 incompatible differences, 2 the comparison could not be made.
@@ -121,10 +122,18 @@ def classify(old, new):
 
 
 def apply_accepted(breaking, accepted, host):
-    """Move reviewed findings out of the failures. Returns (still failing, accepted, entries that matched nothing)."""
-    entries = [entry for entry in accepted if entry["host"] == host]
-    if any(not entry.get("reason") for entry in entries):
-        raise GateError("every accepted entry needs a reason")
+    """Move reviewed findings out of the failures. Returns (still failing, accepted, entries that matched nothing).
+
+    Each reviewed name is its own entry here, so a stale name inside an "items" list is reported as unused too.
+    """
+    entries = []
+    for entry in accepted:
+        if entry["host"] != host:
+            continue
+        if not entry.get("reason"):
+            raise GateError("every accepted entry needs a reason")
+        shared = {key: value for key, value in entry.items() if key not in ("item", "items")}
+        entries.extend({**shared, "item": item} for item in (entry["items"] if "items" in entry else [entry["item"]]))
     failing, allowed, used = [], [], set()
     for finding in breaking:
         for index, entry in enumerate(entries):
@@ -215,7 +224,7 @@ def markdown(report):
             if len(matching) > LISTED_IN_MARKDOWN:
                 lines.append("- ... %d more in report.json" % (len(matching) - LISTED_IN_MARKDOWN))
     if report["unused_accepted"]:
-        lines += ["", "%d accepted entries matched nothing and can be removed." % len(report["unused_accepted"])]
+        lines += ["", "%d accepted names matched nothing and can be removed." % len(report["unused_accepted"])]
     return "\n".join(lines) + "\n"
 
 

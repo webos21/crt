@@ -90,6 +90,8 @@ and [future-boundary checklist](docs/design/host_abi_firewall.md#future-boundary
   consumers with the candidate SDK on Linux/x86_64 and Linux/aarch64
   ([libc build](libc/CMakeLists.txt),
   [ABI boundary policy](docs/design/host_abi_firewall.md)).
+  The [export list passes on Linux/x86_64](docs/acceptance/release_qualification.md#libcso-export-manifest-p1-01-2026-12-08);
+  run Linux/aarch64 through CI and `sdk-integration` to close.
 
 ### DNS resolver extension
 
