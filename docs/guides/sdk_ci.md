@@ -139,14 +139,16 @@ Linux needs `readelf` and `llvm-nm`, macOS `nm`, `otool` and `lipo`, Windows
 for a pass, 1 for incompatible differences and 2 when no comparison was made.
 `report.md` and `report.json` list the differences:
 
-- **Fail:** a removed image or alias, a removed or changed export or static
-  definition, an added or removed native library dependency, changed load
+- **Fail:** a removed image or alias, a removed or changed library export or
+  static definition, an added or removed native library dependency, changed load
   metadata (SONAME, install name, loader, search paths, deployment target).
-- **Review only:** additions, symbol-level import changes, dependency order,
+- **Review only:** additions, symbol-level import changes, exports an
+  executable loses or changes (nothing links against the SDK's programs, and
+  their export tables follow the libc code they pulled in), dependency order,
   and the Mach-O build SDK and current versions.
 
-The gate does not define the public ABI: any externally visible name counts,
-including internal `__crt_*` helpers and archive members. To accept a reviewed
+The gate does not define the public ABI: any externally visible library name
+counts, including internal `__crt_*` helpers and archive members. To accept a reviewed
 difference, add `{"host", "path", "kind", "item", "reason"}` to the pin file's
 `accepted` array, copying the first four from `report.json`. Move a baseline
 only in a reviewed commit that cites the release record.

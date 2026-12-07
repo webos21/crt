@@ -131,7 +131,7 @@ int main(void) {
   close(dummy_pipe[1]);
 
   /* Windows gets a real (if polled rather than kernel-async) SIGCHLD
-   * delivery path too -- see __crt_windows_check_sigchld_pending() in
+   * delivery path too -- see __crt_windows_take_sigchld() in
    * libc/src/arch/windows/common/syscall.c and its call from
    * __crt_signal_backend_set_mask() in libc/src/arch/windows/common/
    * signal_backend.c -- so the same assertions apply on every host, not

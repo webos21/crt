@@ -40,7 +40,7 @@
  * keeps its polled implementation below. See docs/design/signal_delivery.md, "Windows".
  *
  * SIGCHLD specifically: a process handle that becomes signaled on exit, already tracked per child in
- * syscall.c's child registry for waitpid(). __crt_windows_check_sigchld_pending() scans it; unblocking
+ * syscall.c's child registry for waitpid(). __crt_windows_take_sigchld() reports exits from it; unblocking
  * SIGCHLD synchronously delivers an already-pending instance, matching real delivery on the way back
  * from the unblocking sigprocmask() on Linux/macOS (see docs/design/signal_delivery.md's "pselect() Atomicity",
  * which libc/src/poll.c's pselect() depends on). __crt_sys_poll()'s blocking loop makes the same check

@@ -32,6 +32,12 @@ def pe_machine(data: bytes) -> int:
     return struct.unpack_from("<H", data, offset + 4)[0]
 
 
+def pe_file_type(data: bytes) -> str:
+    """"dll" or "execute", from the IMAGE_FILE_DLL characteristic; call after pe_machine() accepted the headers."""
+    offset = struct.unpack_from("<I", data, 0x3C)[0]
+    return "dll" if struct.unpack_from("<H", data, offset + 22)[0] & 0x2000 else "execute"
+
+
 def parse_imports(text: str) -> list[list[str]]:
     """(dll, symbol) pairs from `llvm-readobj --coff-imports`, normal and delay-load blocks alike."""
     rows, library = set(), None
@@ -76,9 +82,10 @@ def capture(root: Path, readobj: str, nm: str) -> dict:
                 raise ValueError(f"foreign object in archive: {relative}: {sorted(machines)}")
             binaries[relative] = {"sha256": file_digest(path), "static_symbols": static_symbols(path, nm)}
         elif header[:2] == b"MZ":
-            if pe_machine(path.read_bytes()) != number:
+            data = path.read_bytes()
+            if pe_machine(data) != number:
                 raise ValueError(f"foreign PE image: {relative}")
-            binaries[relative] = {"sha256": file_digest(path),
+            binaries[relative] = {"sha256": file_digest(path), "file_type": pe_file_type(data),
                                   "exports": [[symbol] for symbol in sorted(exported_symbols(path))],
                                   "imports": parse_imports(output([readobj, "--coff-imports", path]))}
         elif path.suffix in (".o", ".obj") and len(header) >= 2:

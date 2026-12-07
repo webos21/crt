@@ -38,6 +38,18 @@ class Classification(unittest.TestCase):
         self.assertEqual(["export-changed", "export-removed", "image-removed"], kinds(breaking))
         self.assertEqual([], review)
 
+    def test_exports_lost_by_a_program_are_for_review_but_its_dependencies_still_fail(self):
+        for marker in ({"file_type": "execute"}, {"elf_type": 2}, {"interpreter": "/lib/ld.so"}):
+            old = {**SHARED, **marker}
+            breaking, review = gate.classify(state(sh=old), state(sh={**old, "exports": [], "needed": []}))
+            self.assertEqual(["dependency-removed"], kinds(breaking), marker)
+            self.assertEqual(["executable-export-removed"] * 2, kinds(review), marker)
+
+    def test_a_library_that_turns_into_a_program_keeps_its_exports_protected(self):
+        old, new = {**SHARED, "file_type": "dll"}, {**SHARED, "file_type": "execute", "exports": []}
+        self.assertEqual(["export-removed", "export-removed", "load-metadata-changed"],
+                         kinds(gate.classify(state(x=old), state(x=new))[0]))
+
     def test_a_removed_static_definition_fails(self):
         breaking, _ = gate.classify(state(a={"static_symbols": [["pselect", "T"]]}), state(a={"static_symbols": []}))
         self.assertEqual(["definition-removed"], kinds(breaking))

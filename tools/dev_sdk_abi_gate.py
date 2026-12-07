@@ -4,11 +4,12 @@
 Captures every ELF, Mach-O or PE image, object and archive of both SDKs with the compare_dev_sdk_*_abi.py tools,
 then sorts the differences. These fail the gate:
 
-  a removed image or alias, a removed or changed export or static definition, an added or removed native library
-  dependency, and changed load metadata (SONAME, install name, loader, search path, deployment target, ...).
+  a removed image or alias, a removed or changed library export or static definition, an added or removed native
+  library dependency, and changed load metadata (SONAME, install name, loader, search path, deployment target, ...).
 
-Additions and symbol-level import changes are reported for review and do not fail. The gate does not decide what is
-public: every externally visible name counts. A reviewed difference is listed in the pin file's "accepted" array as
+Additions, symbol-level import changes and the exports an executable loses or changes are reported for review and do
+not fail: nothing links against the SDK's programs, and their export tables follow whatever libc code they pulled in.
+The gate does not decide what is public: every externally visible library name counts. A reviewed difference is listed in the pin file's "accepted" array as
 {"host", "path", "kind", "item", "reason"}.
 
 The baseline is the signed release pinned in .github/ci/sdk-abi-baselines.json for the candidate's host. Exit status:
@@ -50,6 +51,11 @@ def dependencies(image):
     return sorted({row[0] for row in image.get("imports", []) if len(row) == 2})
 
 
+def is_executable(image):
+    """A program rather than a library: ELF ET_EXEC or with a loader, otherwise the captured Mach-O or PE type."""
+    return image.get("file_type") == "execute" or image.get("elf_type") == 2 or bool(image.get("interpreter"))
+
+
 def classify(old, new):
     """Split the differences of two capture() snapshots into (incompatible, for review)."""
     delta = elf.compare(old, new)
@@ -79,9 +85,14 @@ def classify(old, new):
                 kind = SYMBOL_SETS[field]
                 remaining = {row[0] for row in after.get(field, [])}
                 lost = set()
+                program = field == "exports" and is_executable(before) and is_executable(after)
                 for row in change["removed"]:
                     lost.add(row[0])
-                    add(breaking, path, kind + ("-changed" if row[0] in remaining else "-removed"), list(row))
+                    suffix = "-changed" if row[0] in remaining else "-removed"
+                    if program:
+                        add(review, path, "executable-export" + suffix, list(row))
+                    else:
+                        add(breaking, path, kind + suffix, list(row))
                 for row in change["added"]:
                     if row[0] not in lost:
                         add(review, path, kind + "-added", list(row))
