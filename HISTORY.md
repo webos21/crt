@@ -13,6 +13,88 @@ substantive update.
 
 ## 2026-12-07
 
+### Closed queue: Windows process signals and Toybox `timeout` (SIG-03 to SIG-05)
+
+The ordered outline that `TODO.md` carried while this work was In Progress, moved here when the last item closed (2026-12-07). Each line links to its dated evidence. Open follow-ups: real `crt-cli.exe` replay is **SDK-04**, native programs in a group are **JOB-02**; both are in `TODO.md` Planned.
+
+#### Atomic signal waits on Linux and macOS
+
+Close the [lost-wakeup window](docs/design/signal_delivery.md#pselect-atomicity)
+before SIG-03. Leave the Windows delivery backend unchanged in this step.
+
+- [x] macOS/arm64: native `pselect()` with private ABI translation; audit and
+  document the `ppoll()` limitation ([evidence](#make-macosarm64-pselect-atomic)).
+- [x] Linux/x86_64 and aarch64: native `pselect6`/`ppoll`, deterministic `SIGCHLD`
+  regression coverage and repeated signal/process tests
+  ([evidence](#make-linux-pselect-and-ppoll-atomic); repetitions on x86_64 only).
+
+#### Windows process signals and Toybox `timeout`
+
+Build cooperative delivery on the [SIG-01/02 rules](docs/design/signal_delivery.md#kill-and-the-pid-domain-2026-12-02).
+Coordinate with
+[crt-cli D6-01](https://github.com/webos21/crt-cli/blob/main/TODO.md#d6---packaging-and-automation)
+only where owned-child cancellation needs a new PAL capability. This is
+separate from [interactive job control](docs/design/job_control.md) and
+from [general applet enablement](docs/porting/toybox_applet_status.md).
+
+- [x] **SIG-03** `kill(child, SIGTERM)` from a parent to its own unreaped CRT child, applying the target's mask
+  and disposition ([design](docs/design/windows_process_signals.md): scope, channel, waits). Never an unconditional
+  TerminateProcess; unsupported targets fail with an error. Steps land in order, each tested on Windows x64 and arm64:
+  - [x] Prerequisites: exit code 259 is not "alive"; the `execve()` waiter keeps the successor's signal status
+    ([evidence](#windows-exit-code-259-and-the-execve-waiters-signal-status-sig-03-prerequisites)).
+  - [x] Prerequisites: `SIGKILL` of a fork-capable program's PID ends the program with its relaunch waiter;
+    spawned and exec'd children keep ignored dispositions
+    ([evidence](#windows-relaunch-pairs-end-together-and-children-keep-ignored-signals-sig-03-prerequisites)).
+  - [x] The `crt-cli` cancellation driver replay on an SDK package built from `main` and used unmodified
+    ([evidence](#unofficial-crt-cli-cancellation-replay-on-a-packaged-sdk-windows-11x64)); the earlier
+    [overlay replays](#unofficial-crt-cli-cancellation-replay-windows-11x64) are superseded.
+  - [x] Replay with the real `crt-cli.exe`: split out as **SDK-04** (needs a published SDK and a `crt-cli` tool).
+  - [x] How accepted requests cross `execve()`: the successor takes over the same channel
+    ([design](docs/design/windows_process_signals.md#execve-forwarding)).
+  - [x] Parent-created channel, claim, default and ignored dispositions
+    ([evidence](#windows-sigterm-to-an-own-child-the-channel-default-and-ignored-sig-03)).
+  - [x] Cost on shell and configure-like workloads is below 1%
+    ([measurement](docs/design/windows_process_signals.md#measured-cost-of-the-channel)).
+  - [x] Measure the channel on an upstream `configure` run with a compiler: zlib no difference, FreeType 0.5%
+    ([evidence](#signal-channel-cost-on-upstream-configure-runs-with-a-compiler-windows)).
+  - [x] Delivery to caught handlers
+    ([evidence](#windows-sigterm-to-an-own-child-caught-handlers-sig-03)).
+  - [x] `EINTR`/resume behavior of each wait per the design table
+    ([evidence](#windows-waits-interrupted-by-a-handler-sig-03)).
+  - [x] `nanosleep()` fills `rem` after `EINTR` on Windows
+    ([evidence](#nanosleep-reports-the-time-left-windows)).
+  - [x] macOS `nanosleep()` fills `rem` after `EINTR`
+    ([evidence](#macos-nanosleep-reports-the-remaining-time)).
+  - [x] `execve()` forwarding
+    ([evidence](#windows-signal-requests-across-execve-sig-03)).
+  - [x] A killed `posix_spawn()` or `execve()` caller leaves no never-run process
+    ([evidence](#a-killed-spawner-could-leave-a-process-that-never-ran-windows)).
+  - [x] A killed `fork()` caller leaves no never-run child
+    ([evidence](#a-killed-fork-caller-left-its-child-never-run-windows); CI passed on all five hosts.
+  - [x] `execvp()` and `posix_spawnp()` search a Windows `PATH`
+    ([evidence](#path-searches-with-a-windows-path-list-windows); CI passed on all five hosts.
+- [x] **SIG-04** Groups of `fork()` children
+  ([design](docs/design/windows_process_signals.md#process-groups-sig-04),
+  [evidence](#process-groups-of-fork-children-on-windows-sig-04)); Windows/x64 and arm64 pass in CI.
+  - [x] Group `SIGTERM` reaches orphaned members and children started before an `execve()`
+    ([evidence](#group-sigterm-reaches-every-crt-member-windows)); PR #61 CI passed on all five hosts.
+- [x] `kill_child_sigterm_test` `catch-thread` got no handler on Windows/x64 CI: new threads registered a second,
+  stale signal state ([evidence](#a-second-signal-state-per-thread-on-windows)); PR #55 CI passed.
+- [x] Windows receiver races behind the `catch-blocked` and `exec-pending` failures
+  ([evidence](#two-races-between-the-windows-receiver-and-an-unblocking-thread)); PR #56 CI passed.
+- [x] Windows last-thread/new-thread race and `exit()` during delivery
+  ([evidence](#exit-while-a-thread-was-being-interrupted-could-leave-the-process-for-ever)); PR #56 CI passed.
+- [x] Windows `kill_child_sigterm_test` never-run `sleep` process: none in 960 two-CPU and 1440 loaded runs after the
+  killed-spawner fixes (3-4 per 480 before); the cause was not traced, only matched
+  ([evidence](#a-never-run-sleep-process-after-the-spawner-fixes-windows)); PR #59 CI passed on all five hosts.
+- [x] `setjmp()`/`longjmp()` save the signal mask as Bionic's do; CI passed on all five hosts, macOS/x86_64 was only
+  assembled ([design](docs/design/setjmp_signal_mask.md)).
+- [x] On Windows, `raise()` of a `signal()` handler runs it with the signal blocked
+  ([evidence](#raise-runs-a-handler-with-its-signal-mask-windows)); PR #59 CI passed on all five hosts.
+- [x] **SIG-05** Toybox `timeout` enabled
+  ([limits](docs/design/windows_process_signals.md#toybox-timeout-sig-05),
+  [evidence](#enable-toybox-timeout-sig-05)); Windows (x64, arm64), Linux and macOS in CI.
+
 ### Unofficial `crt-cli` cancellation replay on a packaged SDK (Windows 11/x64)
 
 The [earlier replays](#unofficial-crt-cli-replay-on-merged-main-windows-11x64) ran on a copy of the old development

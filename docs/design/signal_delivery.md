@@ -98,7 +98,7 @@ signal-number, missing-pid, live-child, `SIGKILL` and process-group rows; the re
 | exited child, not yet reaped (a zombie) | 0 | not checked | `ESRCH`: the exit is final for the probe, though the registry still holds the handle |
 | exists, access refused | `EPERM` | `EPERM` | `EPERM` (`OpenProcess` denied) |
 | `SIGKILL` | ends the process | same | `TerminateProcess()` with the tagged code; `waitpid()` reports "killed by `SIGKILL`" |
-| other signal, live other process | delivered | delivered | `ENOSYS`: Windows cannot deliver it ([SIG-03](../../TODO.md#windows-process-signals-and-toybox-timeout)) |
+| other signal, live other process | delivered | delivered | `ENOSYS`: Windows cannot deliver it ([SIG-03](windows_process_signals.md)) |
 | `pid` 0 or -1 | own group, every process | same | `ENOSYS` |
 | `pid < -1` (group) | any process group | same | only a group of the caller's `posix_spawn()` (`POSIX_SPAWN_SETPGROUP`) or `fork()` + `setpgid(0, 0)` child: a live one answers 0 to the probe, `SIGKILL` ends its Job Object including descendants that outlive the leader, `SIGTERM` is counted on the group, and every CRT member, descendants and orphans included, [takes it itself](windows_process_signals.md#process-groups-sig-04), another signal is `ENOSYS`; an empty, forgotten or foreign group is `ESRCH` for every signal |
 
