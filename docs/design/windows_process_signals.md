@@ -260,8 +260,23 @@ alternating rounds, median per iteration. The configure-like step writes a sourc
 
 All are below 1%, and some round ranges of the two builds overlap. With 21 background children, each child program
 had one more thread and two more handles, and the shell held two more handles per child (188 against 146 in total).
-No compiler ran and no upstream `configure` script was run: that needs a toolchain and sources, and its time would
-be dominated by the compiler. A dedicated receiver was not compared with reusing the pump.
+A dedicated receiver was not compared with reusing the pump.
+
+Upstream `configure` with a compiler (2026-12-07, same machine, `main` at `716bfc57`, group and relaunch changes
+included): `crt-port-build.py --use-crt-shell --configure-only` ran the unchanged zlib 1.3.1 and FreeType 2.14.3
+scripts under the CRT `mksh`, every probe compiled with `crt-cc`. The whole rootfs was built twice, with and
+without channel creation, and the two were swapped between runs (five alternating rounds, time of the
+`configure` step as the tool reports it):
+
+| Port | Channel | Without | Difference |
+| --- | --- | --- | --- |
+| zlib | 5.20 s (5.20-5.20) | 5.20 s (5.20-5.20) | below the 0.1 s resolution |
+| FreeType | 60.30 s (60.20-60.40) | 60.00 s (60.00-60.20) | 0.3 s, 0.5% |
+
+The `checking` output was identical in both builds. The tool prints tenths of a second, so zlib cannot show a
+difference smaller than that; FreeType's ranges touch at 60.20 s in one run of each. The clock is dominated by
+the compiler, as expected. The other upstream sources were not fetched (expat and PCRE2 are not in the local
+tree), so no other `configure` script was measured.
 
 ## Later
 

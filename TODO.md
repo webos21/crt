@@ -106,7 +106,8 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
     ([evidence](HISTORY.md#windows-sigterm-to-an-own-child-the-channel-default-and-ignored-sig-03)).
   - [x] Cost on shell and configure-like workloads is below 1%
     ([measurement](docs/design/windows_process_signals.md#measured-cost-of-the-channel)).
-  - [ ] Measure the channel on an upstream `configure` run with a compiler.
+  - [x] Measure the channel on an upstream `configure` run with a compiler: zlib no difference, FreeType 0.5%
+    ([evidence](HISTORY.md#signal-channel-cost-on-upstream-configure-runs-with-a-compiler-windows)).
   - [x] Delivery to caught handlers
     ([evidence](HISTORY.md#windows-sigterm-to-an-own-child-caught-handlers-sig-03)).
   - [x] `EINTR`/resume behavior of each wait per the design table

@@ -52,6 +52,17 @@ It also passed against the shared CRT libc, with `_nanosleep` bound to that
 library. A fresh core CTest run had 161 passes and 3 skips, with no failures.
 The changed sources were syntax-checked for macOS/x86_64, not run.
 
+### Signal channel cost on upstream `configure` runs with a compiler (Windows)
+
+zlib 1.3.1 and FreeType 2.14.3 `configure` scripts ran unchanged under the CRT `mksh` with `crt-cc` compiling the
+probes, on a rootfs built with and without channel creation (the only edit was a temporary early return in
+`__crt_windows_channel_create()`, reverted; five alternating rounds, `main` at `716bfc57`). zlib took 5.20 s in
+every run of both builds; FreeType 60.30 s with the channel (60.20-60.40) against 60.00 s without (60.00-60.20), 0.5%.
+The `checking` output was identical. Details and limits are in the
+[design table](docs/design/windows_process_signals.md#measured-cost-of-the-channel). expat and PCRE2 were not
+measured because their sources are not in the local tree and fetching them was not requested. The scripts and logs
+are in `out/configure-cost-20261207/` (not committed).
+
 ### CI result of PR #61
 
 [CI run 47718991116](https://github.com/webos21/crt/actions/runs/47718991116) on `0f30acc9` passed on Windows
@@ -149,7 +160,8 @@ Linux/arm64 and macOS/arm64 as well; `kill_child_sigterm_test` (with the new `fo
 
 mksh and Toybox built with and without channel creation showed less than 1% difference per external command,
 subshell, pipeline and configure-like step ([table](docs/design/windows_process_signals.md#measured-cost-of-the-channel)).
-An upstream `configure` with a compiler was not run.
+An upstream `configure` with a compiler was run on 2026-12-07
+([below](#signal-channel-cost-on-upstream-configure-runs-with-a-compiler-windows)).
 
 ### A killed spawner could leave a process that never ran (Windows)
 
