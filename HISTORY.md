@@ -11,6 +11,30 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-07
+
+### Unofficial `crt-cli` cancellation replay on a packaged SDK (Windows 11/x64)
+
+The [earlier replays](#unofficial-crt-cli-replay-on-merged-main-windows-11x64) ran on a copy of the old development
+SDK with this branch's libc and shell tools laid over it. This one runs on an SDK package built from `main`
+`764834bf` (after PR #61) the way the release workflow builds it: `crt-dev-release` with `Release`, Skia, FFmpeg,
+curl and LVGL off, version `v0.5.1-local.20261207`; its `verify_dist.py` passed and the archive
+(`crt-v0.5.1-local.20261207-windows-x86_64-dev.zip`, SHA-256 `7d5a38ba305424dc894dac8841dd856bb16870d7fbb288aa2dadacaefa88ba7e`)
+was extracted and used as it is, with no file replaced. Nothing was uploaded, and the version is a local label, not a
+release. The last step of `crt-dev-release` stopped for lack of `CRT_WINDOWS_SDK_LIBPATH` (the release workflow sets it
+through its host-tools action); `crt_sdk_release.py` was run again by hand with it set, on the same inputs.
+
+The driver is `crt-cli` `1c6b90b`'s `execute()` built with the package's own wrappers, and the 8 cases are those of the
+earlier replay, with the old development SDK's shell tools in the control copy ("before"). All 16 rows (8 cases, both
+shell sets) equal the recorded 2026-12-03 rows (times ignored) in three runs, one confined to two CPUs (affinity 0x3):
+a cancelled command with the default action and nested shells end in about 2 seconds with exit 143, a shell that traps
+`SIGTERM` ran its handler, a tree ignoring it was killed after the grace period, and the timeout and completion cases
+left nothing behind. The control copy again takes the grace period for every cancellation. This is not an acceptance
+of any CLI or SDK: the real `crt-cli` executable did not run (it refuses a SDK that is not pinned and signed), and
+`crt-cli` has no Windows cancellation replay tool yet (only `replay_cancellation_linux.py`).
+Receipts: `out/crt-cli-cancel-replay-20261203/` (`results-package-*.json`, `run_pkg.py`, `build_pkg.py`) and
+`out/crt-cli-cancel-pkg-20261207/`.
+
 ## 2026-12-06
 
 ### macOS `nanosleep()` reports the remaining time

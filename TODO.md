@@ -94,9 +94,12 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   - [x] Prerequisites: `SIGKILL` of a fork-capable program's PID ends the program with its relaunch waiter;
     spawned and exec'd children keep ignored dispositions
     ([evidence](HISTORY.md#windows-relaunch-pairs-end-together-and-children-keep-ignored-signals-sig-03-prerequisites)).
-  - [ ] Replay `crt-cli` cancellation with a packaged SDK that contains the relaunch change; so far only an
-    [unofficial driver replay](HISTORY.md#unofficial-crt-cli-cancellation-replay-windows-11x64) on x64,
-    [repeated with signal delivery on merged `main`](HISTORY.md#unofficial-crt-cli-replay-on-merged-main-windows-11x64).
+  - [x] The `crt-cli` cancellation driver replay on an SDK package built from `main` and used unmodified
+    ([evidence](HISTORY.md#unofficial-crt-cli-cancellation-replay-on-a-packaged-sdk-windows-11x64)); the earlier
+    [overlay replays](HISTORY.md#unofficial-crt-cli-cancellation-replay-windows-11x64) are superseded.
+  - [ ] Replay `crt-cli` cancellation with the real `crt-cli.exe`: needs a published SDK that contains the
+    relaunch and signal changes (`v0.5.0` predates them) and a Windows replay tool in `crt-cli` (only
+    `replay_cancellation_linux.py` exists).
   - [x] How accepted requests cross `execve()`: the successor takes over the same channel
     ([design](docs/design/windows_process_signals.md#execve-forwarding)).
   - [x] Parent-created channel, claim, default and ignored dispositions
