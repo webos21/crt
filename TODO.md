@@ -69,6 +69,9 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 ### Dev SDK ABI regression checks
 
 The signed SDK baselines remain unchanged.
+Complete P1-02 and review its export/import report before changing the ELF
+export policy in P1-01. PAL-EXT-02 can proceed independently in a separate
+change; do not combine resolver behavior changes with ELF export narrowing.
 
 - [ ] **P1-02** Extend the [Dev SDK ABI baseline](HISTORY.md#review-abi-changes-in-the-five-dev-sdk-050-production-candidates-p1-02)
   to a separately runnable all-library export/import and compatibility gate.
@@ -78,6 +81,32 @@ The signed SDK baselines remain unchanged.
   [Web export audit](tools/crt_web_exports.py) and
   [recorded comparisons](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L474-L492).
 
+#### P1 - Public ABI baseline and runtime architecture hardening
+
+This does not reopen accepted backend object-boundary work. Use the
+[native boundary audit](docs/design/host_abi_firewall.md#existing-real-host-regression-evidence)
+and [future-boundary checklist](docs/design/host_abi_firewall.md#future-boundary-acceptance-checklist).
+
+- [ ] **P1-01** After P1-02, replace libc's ELF `CRT_1.0 { global: *; };`
+  export policy with an explicit Bionic-compatible public-symbol manifest and
+  generated version map. Preserve the `CRT_1.0` version node and required
+  runtime symbols. Compare against the signed 0.5.0 baseline, run existing
+  shared consumers with the new libc, and rebuild and run affected downstream
+  consumers with the candidate SDK on Linux/x86_64 and Linux/aarch64
+  ([libc build](libc/CMakeLists.txt),
+  [ABI boundary policy](docs/design/host_abi_firewall.md)).
+
+### DNS resolver extension
+
+- [ ] **PAL-EXT-02** Extend the Linux/Windows built-in DNS resolver in a
+  separate change. Start with a concrete consumer and check Bionic's
+  `getaddrinfo()` contract. First cover AAAA lookups and TCP fallback for
+  truncated UDP responses. Before adding search domains and caching, define
+  how the resolver uses host DNS settings and avoids sending private names to
+  a public fallback. Verify deterministic resolver cases and the affected
+  consumer on Linux and Windows; keep macOS's system-resolver path unchanged
+  ([network port evidence](docs/porting/porting_status.md#curl)).
+
 ## Planned
 
 These are follow-ups, not prerequisites for the accepted SDK stages. Keep the
@@ -86,21 +115,6 @@ original work IDs and capability prerequisites. The
 completed release scope.
 
 ### CRT/PAL and Public ABI
-
-#### P1 - Public ABI baseline and runtime architecture hardening
-
-Finish P1-02 and review its export/import differences before narrowing the ABI.
-This does not reopen accepted backend object-boundary work. Use the
-[native boundary audit](docs/design/host_abi_firewall.md#existing-real-host-regression-evidence)
-and [future-boundary checklist](docs/design/host_abi_firewall.md#future-boundary-acceptance-checklist).
-Run the export comparison and affected downstream SDK replays when proposing
-an ABI change.
-
-- [ ] **P1-01** Replace libc's ELF `CRT_1.0 { global: *; };` export policy with an explicit
-  Bionic-compatible public-symbol manifest and generated version map, preserving
-  required runtime symbols and establishing an ABI evolution baseline
-  ([libc build](libc/CMakeLists.txt),
-  [ABI boundary policy](docs/design/host_abi_firewall.md)).
 
 #### Interactive job control (deferred until it's an actual priority)
 
@@ -127,10 +141,6 @@ Replay basis:
 These are not automatic CLI prerequisites. Require a real consumer and
 targeted regression evidence.
 
-- [ ] **PAL-EXT-02** Extend the Linux/Windows built-in DNS resolver beyond A-record UDP lookup
-  when required: AAAA, TCP fallback, search domains and caching. IPv6 literals,
-  sockets and address lists already exist; macOS uses the system resolver
-  ([network port evidence](docs/porting/porting_status.md#curl)).
 - [ ] **PAL-EXT-03** Extend Windows AF_UNIX only for a concrete consumer: datagrams/abstract
   names, seqpacket MSG_PEEK, framed-stream ancillary messages, additional fd
   kinds, socket dup and CRT-path address reporting. Preserve accepted stream/
