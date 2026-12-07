@@ -7,8 +7,9 @@
 
 #include <stdint.h>
 
-/* What passes through the bootstrap pipe: section, event, parent pid. */
-#define CRT_SIGNAL_CHANNEL_VALUES 3
+/* What passes through the bootstrap pipe: section, event, parent pid, then the group's section and
+ * the requests to it the child must not take. */
+#define CRT_SIGNAL_CHANNEL_VALUES 5
 
 /* One end's handles to a channel: a shared section and the event that hurries its receiver. */
 struct crt_signal_channel {
@@ -22,18 +23,20 @@ struct crt_signal_channel {
 /* A new channel for a child about to be started; neither handle is inheritable. 0 or -1. */
 int __crt_windows_channel_create(struct crt_signal_channel* channel);
 /* Duplicates the channel into the (suspended) child and stores the child's handle values in
- * values[0..1], with the sender's pid; zeros for no channel or a failure. */
-void __crt_windows_channel_give(const struct crt_signal_channel* channel, void* process, uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]);
+ * values[0..1], with the sender's pid; zeros for no channel or a failure. The child also gets a
+ * handle to `group` (a section from __crt_windows_group_create(), for a child that starts a group
+ * of its own), or else to the group this process belongs to, if any. */
+void __crt_windows_channel_give(const struct crt_signal_channel* channel, void* process,
+                                const struct crt_signal_channel* group, uint64_t values[CRT_SIGNAL_CHANNEL_VALUES]);
 /* Closes this end. */
 void __crt_windows_channel_discard(struct crt_signal_channel* channel);
 /* Takes over `channel` as the one for the child `pid`, started now. */
 void __crt_windows_channel_remember(unsigned long pid, struct crt_signal_channel* channel);
 /* The child was reaped. */
 void __crt_windows_channel_forget(unsigned long pid);
-/* kill(pid, sig), or with `group` kill(-group, sig) reaching a member, which passes it on to its own
- * children: 0 once the channel has accepted the request, -ESRCH if the child exited first,
+/* kill(pid, sig): 0 once the channel has accepted the request, -ESRCH if the child exited first,
  * -ENOSYS without a channel (or with one nobody claimed). `process` is a handle that can be waited on. */
-long __crt_windows_channel_send(unsigned long pid, int sig, void* process, int group);
+long __crt_windows_channel_send(unsigned long pid, int sig, void* process);
 
 /* ---- the receiver (the child) ---- */
 
@@ -74,8 +77,12 @@ void __crt_windows_channel_after_fork_child(void);
 
 /* Part of the fork hook: hands the suspended child its group's job. */
 void __crt_windows_group_fork_hook(void* process);
-/* Sends a group request this process received on to its children still in its group. */
-void __crt_windows_forward_group_signal(int sig);
+/* A group is a section holding one counter of the SIGTERM requests sent to it. Every process in
+ * it, whoever started it, counts them itself, so none depends on its parent still being there. */
+int __crt_windows_group_create(struct crt_signal_channel* group);
+void __crt_windows_group_post(const struct crt_signal_channel* group);
+/* setpgid(0, 0): this process now belongs to the group of this section handle. */
+void __crt_windows_group_adopt(void* section);
 /* setpgid(0, 0) in a fork() child. 0, also when there is no job to join, or -errno. */
 long __crt_windows_join_own_group(void);
 

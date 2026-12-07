@@ -813,6 +813,10 @@ static HANDLE owned_spawn_leaders[CRT_GROUP_SLOTS];
 /* fork(): the job of the child being made; in a child, its handle to join with (0: none). */
 static HANDLE forking_group_job;
 static HANDLE own_group_job;
+/* The counter section of each job above (signal_channel.c), and the same pair for fork(). */
+static struct crt_signal_channel owned_group_sections[CRT_GROUP_SLOTS];
+static HANDLE forking_group_section;
+static HANDLE own_group_section;
 static crt_spinlock owned_spawn_lock = CRT_SPINLOCK_INIT;
 
 static int map_windows_error(DWORD error);
@@ -825,6 +829,7 @@ static int owned_spawn_job_empty(HANDLE job) {
 
 static void release_group_slot(int i) {
   CloseHandle(owned_spawn_jobs[i]);
+  __crt_windows_channel_discard(&owned_group_sections[i]);
   if (owned_spawn_leaders[i] != 0) CloseHandle(owned_spawn_leaders[i]);
   owned_spawn_leaders[i] = 0;
   owned_spawn_jobs[i] = 0;
@@ -850,6 +855,7 @@ static long reserve_owned_spawn_job(int* slot, HANDLE* job) {
     if (owned_spawn_jobs[i] == 0) {
       owned_spawn_jobs[i] = created;
       owned_spawn_pids[i] = 0;
+      (void)__crt_windows_group_create(&owned_group_sections[i]);
       *slot = i;
       *job = created;
       crt_spin_unlock(&owned_spawn_lock);
@@ -883,6 +889,7 @@ static void finish_owned_spawn_job(int slot, long error, DWORD pid) {
     /* Includes assignment/resume/child-registry failure: never return an untracked live tree. */
     TerminateJobObject(owned_spawn_jobs[slot], 127);
     CloseHandle(owned_spawn_jobs[slot]);
+    __crt_windows_channel_discard(&owned_group_sections[slot]);
     if (owned_spawn_leaders[slot] != 0) CloseHandle(owned_spawn_leaders[slot]);
     owned_spawn_leaders[slot] = 0;
     owned_spawn_jobs[slot] = 0;
@@ -905,8 +912,10 @@ static int reserve_fork_group(void) {
     if (owned_spawn_jobs[i] == 0) {
       owned_spawn_jobs[i] = created;
       owned_spawn_pids[i] = 0;
+      (void)__crt_windows_group_create(&owned_group_sections[i]);
       crt_spin_unlock(&owned_spawn_lock);
       forking_group_job = created;
+      forking_group_section = owned_group_sections[i].section;
       return i;
     }
   }
@@ -920,6 +929,7 @@ static void finish_fork_group(int slot, HANDLE child, DWORD pid) {
   HANDLE leader = 0;
 
   forking_group_job = 0;
+  forking_group_section = 0;
   if (slot < 0) return;
   if (child != 0 && !DuplicateHandle(GetCurrentProcess(), child, GetCurrentProcess(), &leader,
                                      0, 0, DUPLICATE_SAME_ACCESS)) {
@@ -951,6 +961,13 @@ void __crt_windows_group_fork_hook(void* process) {
     given = 0;
   }
   (void)WriteProcessMemory((HANDLE)process, &own_group_job, &given, sizeof(own_group_job), &written);
+  given = 0;
+  if (forking_group_section != 0 &&
+      !DuplicateHandle(GetCurrentProcess(), forking_group_section, (HANDLE)process, &given, 0, 0,
+                       2 /* DUPLICATE_SAME_ACCESS */)) {
+    given = 0;
+  }
+  (void)WriteProcessMemory((HANDLE)process, &own_group_section, &given, sizeof(own_group_section), &written);
 }
 
 /* setpgid(0, 0) and setsid(): a fork() child enters its own job, and with it every process it
@@ -964,19 +981,24 @@ long __crt_windows_join_own_group(void) {
     return -EPERM;
   }
   CloseHandle(job);
+  {
+    HANDLE section = __atomic_exchange_n(&own_group_section, 0, __ATOMIC_ACQ_REL);
+
+    if (section != 0) __crt_windows_group_adopt(section);
+  }
   return 0;
 }
 
-/* kill(-group, sig) on a group this process holds the job of. */
+/* kill(-group, sig) on a group this process holds the job of. SIGTERM is counted on the group's
+ * section: each member takes it by itself, so a member whose parent is gone is reached too. A
+ * native program has no receiver to take it. Success means the request is there, not that any
+ * member took it or the group ended. */
 static long kill_owned_group(DWORD group, int sig) {
-  HANDLE leader = 0;
   long result = -ESRCH;
   int i;
 
   crt_spin_lock(&owned_spawn_lock);
   for (i = 0; i < CRT_GROUP_SLOTS; ++i) {
-    BOOL member = 0;
-
     if (owned_spawn_jobs[i] == 0 || owned_spawn_pids[i] != group) continue;
     if (owned_spawn_job_empty(owned_spawn_jobs[i])) {
       reclaim_group_slot(i);
@@ -985,26 +1007,15 @@ static long kill_owned_group(DWORD group, int sig) {
     } else if (sig == 9 /* SIGKILL */) {
       result = TerminateJobObject(owned_spawn_jobs[i], CRT_EXIT_SIGNAL_TAG | (unsigned int)sig)
           ? 0 : -map_windows_error(GetLastError());
+    } else if (sig == 15 /* SIGTERM */ && owned_group_sections[i].view != 0) {
+      __crt_windows_group_post(&owned_group_sections[i]);
+      result = 0;
     } else {
       result = -ENOSYS; /* a live group, a signal Windows cannot deliver */
-      if (sig == 15 /* SIGTERM */ && IsProcessInJob(owned_spawn_leaders[i], owned_spawn_jobs[i], &member) &&
-          member && WaitForSingleObject(owned_spawn_leaders[i], 0) != CRT_WAIT_OBJECT_0 &&
-          !DuplicateHandle(GetCurrentProcess(), owned_spawn_leaders[i], GetCurrentProcess(), &leader,
-                           0, 0, DUPLICATE_SAME_ACCESS)) {
-        leader = 0;
-      }
     }
     break;
   }
   crt_spin_unlock(&owned_spawn_lock);
-  if (leader != 0) {
-    /* The member there is a channel to; it passes the request on. Not under the lock: an unclaimed
-     * child makes this wait. Success says that member accepted, not that the group ended. */
-    if (__crt_windows_channel_send((unsigned long)group, sig, leader, 1) == 0) {
-      result = 0;
-    }
-    CloseHandle(leader);
-  }
   return result;
 }
 
@@ -2840,11 +2851,14 @@ void __crt_fd_after_fork_child(void) {
   private_wait_process = 0;
   private_wait_pid = 0;
   forking_group_job = 0;
+  forking_group_section = 0;
   for (i = 0; i < CRT_GROUP_SLOTS; ++i) {
     if (windows_unregistered_clone) {
       if (owned_spawn_jobs[i] != 0) CloseHandle(owned_spawn_jobs[i]);
       if (owned_spawn_leaders[i] != 0) CloseHandle(owned_spawn_leaders[i]);
+      __crt_windows_channel_discard(&owned_group_sections[i]);
     }
+    memset(&owned_group_sections[i], 0, sizeof(owned_group_sections[i])); /* numbers and views of the parent */
     owned_spawn_leaders[i] = 0;
     owned_spawn_jobs[i] = 0;
     owned_spawn_pids[i] = 0;
@@ -8605,7 +8619,7 @@ long __crt_sys_kill(long pid, int sig) {
      * an unclaimed child that exited from one still starting. */
     sent = -ENOSYS;
     if (!exited && sig == 15 /* SIGTERM */ && state != CRT_WAIT_FAILED) {
-      sent = __crt_windows_channel_send((unsigned long)pid, sig, process, 0);
+      sent = __crt_windows_channel_send((unsigned long)pid, sig, process);
     }
     CloseHandle(process);
     /* A process that has exited but whose object is still referenced is gone for this purpose
@@ -9445,7 +9459,9 @@ long __crt_sys_posix_spawn(
         __crt_windows_channel_pass_on(process.hProcess, channel_values);
       } else {
         (void)__crt_windows_channel_create(&channel);
-        __crt_windows_channel_give(&channel, process.hProcess, channel_values);
+        /* A child that starts a group joins that one, not this process's own. */
+        __crt_windows_channel_give(&channel, process.hProcess,
+                                   owned_group_job != 0 ? &owned_group_sections[owned_group_slot] : 0, channel_values);
       }
       if (bootstrap_write_exact(fd_snapshot_pipe_write, channel_values, (DWORD)sizeof(channel_values)) != 0) {
         result = -EIO;
@@ -9555,41 +9571,6 @@ static long wait_for_children(const HANDLE* handles, DWORD count) {
 }
 
 void __crt_windows_signal_reaped_child(siginfo_t* info);
-
-/* Whether a child left this process's group for one of its own. */
-static int child_has_own_group(DWORD pid) {
-  int found = 0;
-  int i;
-
-  crt_spin_lock(&owned_spawn_lock);
-  for (i = 0; i < CRT_GROUP_SLOTS; ++i) {
-    if (owned_spawn_jobs[i] != 0 && owned_spawn_pids[i] == pid) {
-      found = !owned_spawn_job_empty(owned_spawn_jobs[i]);
-      break;
-    }
-  }
-  crt_spin_unlock(&owned_spawn_lock);
-  return found;
-}
-
-/* Runs on the signal receiver thread. A child reaped meanwhile has no channel left, so its request
- * goes nowhere. Native children and ones started before an execve() are not reached. */
-void __crt_windows_forward_group_signal(int sig) {
-  int i;
-
-  for (i = 0; i < CRT_FD_TABLE_SIZE; ++i) {
-    DWORD pid = child_pid_table[i];
-    HANDLE process = 0;
-
-    if (child_process_table[i] == 0 || child_has_own_group(pid) ||
-        !DuplicateHandle(GetCurrentProcess(), child_process_table[i], GetCurrentProcess(), &process,
-                         0, 0, DUPLICATE_SAME_ACCESS)) {
-      continue;
-    }
-    (void)__crt_windows_channel_send(pid, sig, process, 1);
-    CloseHandle(process);
-  }
-}
 
 long __crt_sys_waitpid(long pid, int* status, int options) {
   HANDLE process;

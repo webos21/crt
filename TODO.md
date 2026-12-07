@@ -123,7 +123,9 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
 - [x] **SIG-04** Groups of `fork()` children
   ([design](docs/design/windows_process_signals.md#process-groups-sig-04),
   [evidence](HISTORY.md#process-groups-of-fork-children-on-windows-sig-04)); Windows/x64 and arm64 pass in CI.
-  - [ ] Group `SIGTERM` misses orphaned members, native programs and children started before an `execve()`.
+  - [x] Group `SIGTERM` reaches orphaned members and children started before an `execve()`
+    ([evidence](HISTORY.md#group-sigterm-reaches-every-crt-member-windows)); CI not yet run.
+  - [ ] Native programs in a group still take no `SIGTERM` (no receiver; by design).
 - [x] `kill_child_sigterm_test` `catch-thread` got no handler on Windows/x64 CI: new threads registered a second,
   stale signal state ([evidence](HISTORY.md#a-second-signal-state-per-thread-on-windows)); PR #55 CI passed.
 - [x] Windows receiver races behind the `catch-blocked` and `exec-pending` failures

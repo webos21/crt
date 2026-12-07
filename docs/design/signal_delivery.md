@@ -100,7 +100,7 @@ signal-number, missing-pid, live-child, `SIGKILL` and process-group rows; the re
 | `SIGKILL` | ends the process | same | `TerminateProcess()` with the tagged code; `waitpid()` reports "killed by `SIGKILL`" |
 | other signal, live other process | delivered | delivered | `ENOSYS`: Windows cannot deliver it ([SIG-03](../../TODO.md#windows-process-signals-and-toybox-timeout)) |
 | `pid` 0 or -1 | own group, every process | same | `ENOSYS` |
-| `pid < -1` (group) | any process group | same | only a group of the caller's `posix_spawn()` (`POSIX_SPAWN_SETPGROUP`) or `fork()` + `setpgid(0, 0)` child: a live one answers 0 to the probe, `SIGKILL` ends its Job Object including descendants that outlive the leader, `SIGTERM` reaches [the leader and, through their parents, its descendants](windows_process_signals.md#process-groups-sig-04), another signal is `ENOSYS`; an empty, forgotten or foreign group is `ESRCH` for every signal |
+| `pid < -1` (group) | any process group | same | only a group of the caller's `posix_spawn()` (`POSIX_SPAWN_SETPGROUP`) or `fork()` + `setpgid(0, 0)` child: a live one answers 0 to the probe, `SIGKILL` ends its Job Object including descendants that outlive the leader, `SIGTERM` is counted on the group, and every CRT member, descendants and orphans included, [takes it itself](windows_process_signals.md#process-groups-sig-04), another signal is `ENOSYS`; an empty, forgotten or foreign group is `ESRCH` for every signal |
 
 Since [SIG-03](windows_process_signals.md), `kill(child, SIGTERM)` to this process's own unreaped CRT child is
 accepted instead of `ENOSYS`; the rows above still describe every other target and catchable signal.
