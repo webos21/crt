@@ -1,0 +1,207 @@
+{
+  "schema": "crt.sdk-abi-baselines",
+  "format": 0,
+  "note": "Published, publisher-signed Dev SDKs that tools/dev_sdk_abi_gate.py compares candidates with. Move a baseline only in a reviewed commit that cites the release record; never a moving tag.",
+  "release_base": "https://github.com/webos21/crt/releases/download/",
+  "publisher": {
+    "key_file": "docs/security/crt-release-publisher.pub",
+    "key_spki_sha256": "59218576956e493476bc36f7385d8e01a03ff9b92946a531b013ad3937d43fa2"
+  },
+  "hosts": {
+    "linux-x86_64": {
+      "release": "v0.5.0+linux.x64",
+      "asset": "crt-v0.5.0-linux-x86_64-dev.tar.xz",
+      "size": 7700768,
+      "sha256": "c3d94b06320f86cf96181e8266975c14222c44af6a28ca6b89114f9022083946",
+      "signature": {
+        "name": "crt-v0.5.0-linux-x86_64-dev.tar.xz.sig",
+        "size": 256,
+        "sha256": "232586d8f16dacb120ea3566aa33b8f89323277e7d6581a5100c237b62f2747e"
+      }
+    },
+    "linux-aarch64": {
+      "release": "v0.5.0+linux.arm64",
+      "asset": "crt-v0.5.0-linux-aarch64-dev.tar.xz",
+      "size": 7636292,
+      "sha256": "a981ebc87719ec0507b55f944cffa0981e4a925b03c2af390c5bea6d95308058",
+      "signature": {
+        "name": "crt-v0.5.0-linux-aarch64-dev.tar.xz.sig",
+        "size": 256,
+        "sha256": "a7ccd41ccbf9ed385aa7c95a2d5fd5460a03bf71c2e503f5bbd42339a0262268"
+      }
+    },
+    "macos-aarch64": {
+      "release": "v0.5.0+macos.arm64",
+      "asset": "crt-v0.5.0-macos-aarch64-dev.tar.xz",
+      "size": 6136144,
+      "sha256": "a9f482b7ce90a2cb77767552be1e18070c2679792c252c771ac7bf555311b14f",
+      "signature": {
+        "name": "crt-v0.5.0-macos-aarch64-dev.tar.xz.sig",
+        "size": 256,
+        "sha256": "3996cdb781e1b64d4b7a2c48d527e575a99db5ac2fa146b6251b2cbcd7bcc7b4"
+      }
+    },
+    "windows-x86_64": {
+      "release": "v0.5.0+windows.x64",
+      "asset": "crt-v0.5.0-windows-x86_64-dev.zip",
+      "size": 73278292,
+      "sha256": "3899a1836278866f74ef8afa0ebc3cae0580bd30fac115435e09f5d8e865bfcb",
+      "signature": {
+        "name": "crt-v0.5.0-windows-x86_64-dev.zip.sig",
+        "size": 256,
+        "sha256": "ca890fc75bb99813e46e7e5a247e3bb82eb7d3734fa95a6b1a768bbe9d0baabe"
+      }
+    },
+    "windows-aarch64": {
+      "release": "v0.5.0+windows.arm64",
+      "asset": "crt-v0.5.0-windows-aarch64-dev.zip",
+      "size": 69880027,
+      "sha256": "ac2d3710c9257178e37a91259be7083477978850dac57e33bace79bd1a37cc21",
+      "signature": {
+        "name": "crt-v0.5.0-windows-aarch64-dev.zip.sig",
+        "size": 256,
+        "sha256": "0b6eb0c5f604ea4069b3714ee352bc942441b540f2fc45923440793f45f5a1e7"
+      }
+    }
+  },
+  "accepted": [
+    {
+      "host": "windows-x86_64",
+      "path": "bin/libc.dll",
+      "kind": "export-removed",
+      "item": [
+        "__crt_windows_check_sigchld_pending"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    },
+    {
+      "host": "windows-x86_64",
+      "path": "lib/c.lib",
+      "kind": "definition-removed",
+      "item": [
+        "__crt_windows_check_sigchld_pending",
+        "T"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    },
+    {
+      "host": "windows-x86_64",
+      "path": "lib/c_dll.dll.lib",
+      "kind": "definition-removed",
+      "item": [
+        "__crt_windows_check_sigchld_pending",
+        "T"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    },
+    {
+      "host": "windows-x86_64",
+      "path": "lib/c_dll.dll.lib",
+      "kind": "definition-removed",
+      "item": [
+        "__imp___crt_windows_check_sigchld_pending",
+        "T"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    },
+    {
+      "host": "windows-x86_64",
+      "path": "lib/libc.a",
+      "kind": "definition-removed",
+      "item": [
+        "__crt_windows_check_sigchld_pending",
+        "T"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    },
+    {
+      "host": "windows-x86_64",
+      "path": "lib/libc_dll.dll.a",
+      "kind": "definition-removed",
+      "item": [
+        "__crt_windows_check_sigchld_pending",
+        "T"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    },
+    {
+      "host": "windows-x86_64",
+      "path": "lib/libc_dll.dll.a",
+      "kind": "definition-removed",
+      "item": [
+        "__imp___crt_windows_check_sigchld_pending",
+        "T"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    },
+    {
+      "host": "windows-aarch64",
+      "path": "bin/libc.dll",
+      "kind": "export-removed",
+      "item": [
+        "__crt_windows_check_sigchld_pending"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    },
+    {
+      "host": "windows-aarch64",
+      "path": "lib/c.lib",
+      "kind": "definition-removed",
+      "item": [
+        "__crt_windows_check_sigchld_pending",
+        "T"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    },
+    {
+      "host": "windows-aarch64",
+      "path": "lib/c_dll.dll.lib",
+      "kind": "definition-removed",
+      "item": [
+        "__crt_windows_check_sigchld_pending",
+        "T"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    },
+    {
+      "host": "windows-aarch64",
+      "path": "lib/c_dll.dll.lib",
+      "kind": "definition-removed",
+      "item": [
+        "__imp___crt_windows_check_sigchld_pending",
+        "T"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    },
+    {
+      "host": "windows-aarch64",
+      "path": "lib/libc.a",
+      "kind": "definition-removed",
+      "item": [
+        "__crt_windows_check_sigchld_pending",
+        "T"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    },
+    {
+      "host": "windows-aarch64",
+      "path": "lib/libc_dll.dll.a",
+      "kind": "definition-removed",
+      "item": [
+        "__crt_windows_check_sigchld_pending",
+        "T"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    },
+    {
+      "host": "windows-aarch64",
+      "path": "lib/libc_dll.dll.a",
+      "kind": "definition-removed",
+      "item": [
+        "__imp___crt_windows_check_sigchld_pending",
+        "T"
+      ],
+      "reason": "Private helper renamed to __crt_windows_take_sigchld in d1c9da3d; declared in no installed header and imported by no 0.5.0 SDK image (reviewed 2026-12-07)."
+    }
+  ]
+}

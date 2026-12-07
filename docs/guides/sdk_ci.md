@@ -121,6 +121,41 @@ the actual mbedTLS `conftest` link and execution. See the
 [macOS replay](../acceptance/release_qualification.md#macos-dyld-investigation-and-local-replay-2026-11-17)
 for the native versus hosted scope.
 
+## ABI gate against the signed baseline
+
+[`tools/dev_sdk_abi_gate.py`](../../tools/dev_sdk_abi_gate.py) compares every
+ELF, Mach-O or PE image, object and archive of an extracted Dev SDK with the
+signed release [pinned for its host](../../.github/ci/sdk-abi-baselines.json).
+It checks the pin's size and digest and the publisher signature before
+extracting the baseline, and verifies the candidate with `verify_dist.py`.
+
+```bash
+python3 tools/dev_sdk_abi_gate.py --candidate out/<build>/dist/dev --output <new directory>
+```
+
+`--baseline-from <directory>` takes an already downloaded archive and `.sig`.
+Linux needs `readelf` and `llvm-nm`, macOS `nm`, `otool` and `lipo`, Windows
+`llvm-readobj` and `llvm-nm`; `openssl` is needed everywhere. Exit status is 0
+for a pass, 1 for incompatible differences and 2 when no comparison was made.
+`report.md` and `report.json` list the differences:
+
+- **Fail:** a removed image or alias, a removed or changed library export or
+  static definition, an added or removed native library dependency, changed load
+  metadata (SONAME, install name, loader, search paths, deployment target).
+- **Review only:** additions, symbol-level import changes, exports an
+  executable loses or changes (nothing links against the SDK's programs, and
+  their export tables follow the libc code they pulled in), dependency order,
+  and the Mach-O build SDK and current versions.
+
+The gate does not define the public ABI: any externally visible library name
+counts, including internal `__crt_*` helpers and archive members. To accept a reviewed
+difference, add `{"host", "path", "kind", "item", "reason"}` to the pin file's
+`accepted` array, copying the first four from `report.json`. Move a baseline
+only in a reviewed commit that cites the release record.
+
+`sdk-integration` runs the gate on all five hosts and keeps the report as an
+artifact. That workflow is not a required check.
+
 ## Releasing a Dev SDK (`sdk-release.yml`)
 
 CI success is necessary, never publication authority. The workflow is manual (`workflow_dispatch`) and `dry_run` defaults to **true**.

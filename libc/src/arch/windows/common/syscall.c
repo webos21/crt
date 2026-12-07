@@ -788,7 +788,7 @@ static HANDLE child_process_table[CRT_FD_TABLE_SIZE];
 static DWORD child_pid_table[CRT_FD_TABLE_SIZE];
 /* Parallel to child_process_table: 1 once a live, not-yet-reaped child's
  * process handle has been observed signaled (exited) by
- * __crt_windows_check_sigchld_pending() below, so the same exit is not
+ * __crt_windows_take_sigchld() below, so the same exit is not
  * reported as a fresh SIGCHLD-worthy event on every subsequent check --
  * matches real SIGCHLD's edge-triggered semantics (delivered once per state
  * transition, not repeatedly while a zombie sits unreaped). See

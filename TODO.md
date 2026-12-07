@@ -57,6 +57,8 @@ under an active tranche only to make its execution order legible.
 
 [Completed Dev SDK 0.5.0 release](HISTORY.md#close-the-dev-sdk-050-release-queue).
 
+[Completed the Dev SDK ABI gate (P1-02)](HISTORY.md#add-the-dev-sdk-abi-gate-p1-02).
+
 [Completed the Windows process signals and Toybox `timeout` queue (SIG-03 to SIG-05) and the atomic signal waits](HISTORY.md#closed-queue-windows-process-signals-and-toybox-timeout-sig-03-to-sig-05).
 
 [Completed Windows child signal reporting (SIG-01, SIG-02) and the SIG-04 Windows/arm64 replay](HISTORY.md#windows-sigchld-reports-the-child-and-kill-errors-follow-the-target-sig-01-sig-02-sig-04).
@@ -68,18 +70,11 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ### Dev SDK ABI regression checks
 
-The signed SDK baselines remain unchanged.
-Complete P1-02 and review its export/import report before changing the ELF
-export policy in P1-01. PAL-EXT-02 can proceed independently in a separate
-change; do not combine resolver behavior changes with ELF export narrowing.
-
-- [ ] **P1-02** Extend the [Dev SDK ABI baseline](HISTORY.md#review-abi-changes-in-the-five-dev-sdk-050-production-candidates-p1-02)
-  to a separately runnable all-library export/import and compatibility gate.
-  Use the signed 0.5.0 Dev SDKs as baselines on ELF, Mach-O and PE; report
-  removals and dependency changes without changing the public export policy.
-  Reuse the [distribution verifier](tools/verify_dist.py),
-  [Web export audit](tools/crt_web_exports.py) and
-  [recorded comparisons](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L474-L492).
+The signed SDK baselines remain unchanged. Review the
+[ABI gate](docs/guides/sdk_ci.md#abi-gate-against-the-signed-baseline) report
+before and after changing the ELF export policy in P1-01. PAL-EXT-02 can proceed
+independently in a separate change; do not combine resolver behavior changes
+with ELF export narrowing.
 
 #### P1 - Public ABI baseline and runtime architecture hardening
 
@@ -87,7 +82,7 @@ This does not reopen accepted backend object-boundary work. Use the
 [native boundary audit](docs/design/host_abi_firewall.md#existing-real-host-regression-evidence)
 and [future-boundary checklist](docs/design/host_abi_firewall.md#future-boundary-acceptance-checklist).
 
-- [ ] **P1-01** After P1-02, replace libc's ELF `CRT_1.0 { global: *; };`
+- [ ] **P1-01** Replace libc's ELF `CRT_1.0 { global: *; };`
   export policy with an explicit Bionic-compatible public-symbol manifest and
   generated version map. Preserve the `CRT_1.0` version node and required
   runtime symbols. Compare against the signed 0.5.0 baseline, run existing

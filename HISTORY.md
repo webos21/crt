@@ -13,6 +13,24 @@ substantive update.
 
 ## 2026-12-07
 
+### Add the Dev SDK ABI gate (P1-02)
+
+`tools/dev_sdk_abi_gate.py` turns the per-format comparison tools, which only
+wrote their differences, into a pass/fail check against the signed 0.5.0 Dev
+SDKs, and `sdk-integration` runs it on all five hosts. The public export policy
+is unchanged. The Web export audit is not reused: the Dev SDK has no Web
+library and that audit drops symbol versions and types.
+
+The first five-host run failed on two things. On macOS the 93 entries were all
+exports of executables, whose provider libraries still define the names;
+program exports are now reported for review instead. On Windows the private
+helper `__crt_windows_check_sigchld_pending` had been renamed in `d1c9da3d`;
+its seven entries per architecture are accepted with that reason. The next run
+passes on all five hosts. For P1-01: six `__crt_*` helpers added since 0.5.0
+are public exports of the Linux `libc.so`.
+[Rules](docs/guides/sdk_ci.md#abi-gate-against-the-signed-baseline),
+[runs and limits](docs/acceptance/release_qualification.md#dev-sdk-abi-gate-first-run-p1-02-2026-12-07).
+
 ### Closed queue: Windows process signals and Toybox `timeout` (SIG-03 to SIG-05)
 
 The ordered outline that `TODO.md` carried while this work was In Progress,
