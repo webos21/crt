@@ -129,7 +129,6 @@ from [general applet enablement](docs/porting/toybox_applet_status.md).
   [evidence](HISTORY.md#process-groups-of-fork-children-on-windows-sig-04)); Windows/x64 and arm64 pass in CI.
   - [x] Group `SIGTERM` reaches orphaned members and children started before an `execve()`
     ([evidence](HISTORY.md#group-sigterm-reaches-every-crt-member-windows)); PR #61 CI passed on all five hosts.
-  - [ ] Native programs in a group still take no `SIGTERM` (no receiver; by design).
 - [x] `kill_child_sigterm_test` `catch-thread` got no handler on Windows/x64 CI: new threads registered a second,
   stale signal state ([evidence](HISTORY.md#a-second-signal-state-per-thread-on-windows)); PR #55 CI passed.
 - [x] Windows receiver races behind the `catch-blocked` and `exec-pending` failures
@@ -196,6 +195,12 @@ Replay basis:
   separate from non-interactive timeout/cancellation; do not enable it by merely
   defining `MKSH_UNEMPLOYED`, which disables job control. Follow the
   [owning design](docs/design/job_control.md#interactive-job-control-decided-policy-not-yet-implemented).
+- [ ] **JOB-02** Activate with JOB-01, or when a non-CRT (native) program must end with its group on Windows: a
+  group `kill(-pgid, SIGTERM)` is only counted for native programs, which have no receiver and keep running
+  (by design, `kill()` returns 0 meaning "counted"; see
+  [SIG-04](docs/design/windows_process_signals.md#process-groups-sig-04)). Decide a console-signal
+  path for them (console control events reach the process, but not a per-process mask or handler) and the
+  `-k`/`SIGKILL` fallback in `timeout` before changing it.
 
 #### Consumer-driven CRT/PAL extensions
 
