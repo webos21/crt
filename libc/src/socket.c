@@ -2078,7 +2078,7 @@ static struct addrinfo* new_addrinfo(int family, const void* sockaddr, socklen_t
 
 #if !defined(CRT_TARGET_OS_MACOS)
 /* RFC 6761: "localhost" and "*.localhost" name the loopback interface and are answered without a
- * resolver, so they are never sent to a DNS server (the built-in one reads no hosts file). */
+ * resolver, so they are never sent to a DNS server. */
 static int is_localhost_name(const char* node) {
   size_t length = strlen(node);
   static const char suffix[] = ".localhost";
@@ -2242,15 +2242,19 @@ static int parse_ipv6_literal(const char* node, struct in6_addr* addr, uint32_t*
   return 1;
 }
 
-/* Not a literal: ask the built-in resolver (dns.c) and make one entry per address, in its order. */
-static int resolve_with_dns(const char* node, int family, int flags, int socktype, int protocol, in_port_t port,
+/* Not a literal: ask the resolver and make one entry per address, in its order. */
+static int resolve_host_name(const char* node, int family, int flags, int socktype, int protocol, in_port_t port,
                             struct addrinfo** res) {
   struct crt_dns_address found[2 * CRT_DNS_MAX_ADDRESSES];
   struct addrinfo* head = 0;
   struct addrinfo* tail = 0;
   size_t count = 0;
   size_t i;
+#if defined(CRT_TARGET_OS_WINDOWS)
+  int result = __crt_sys_resolve(node, family, flags, found, sizeof(found) / sizeof(found[0]), &count);
+#else
   int result = __crt_dns_lookup(node, family, flags, found, sizeof(found) / sizeof(found[0]), &count);
+#endif
 
   if (result != 0) {
     return result;
@@ -2271,6 +2275,7 @@ static int resolve_with_dns(const char* node, int family, int flags, int socktyp
       addr6.sin6_family = AF_INET6;
       addr6.sin6_port = port;
       memcpy(&addr6.sin6_addr, found[i].bytes, 16);
+      addr6.sin6_scope_id = found[i].scope_id;
       item = new_addrinfo(AF_INET6, &addr6, (socklen_t)sizeof(addr6), socktype, protocol);
     }
     if (item == 0) {
@@ -2407,7 +2412,7 @@ int getaddrinfo(
   }
   family = AF_INET;
 #endif
-  return resolve_with_dns(node, family, flags, socktype, protocol, port, res);
+  return resolve_host_name(node, family, flags, socktype, protocol, port, res);
 }
 
 void freeaddrinfo(struct addrinfo* res) {

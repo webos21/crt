@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <netdb.h>
 #include <poll.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -19,6 +20,7 @@
 #include <private/crt_signal_channel.h>
 #include <private/crt_signal_wait.h>
 #include <private/crt_atomic.h>
+#include <private/crt_dns.h>
 #include <private/crt_fd_table.h>
 #include <private/crt_fork_memcopy.h>
 #include <private/crt_signal.h>
@@ -1151,6 +1153,8 @@ struct winsock_api {
    * crt_ws_timeval structs below instead, byte-layout-compatible with
    * what real Winsock expects for this narrow use. */
   int (CRT_WINAPI* select)(int nfds, void* readfds, void* writefds, void* exceptfds, const void* timeout);
+  int (CRT_WINAPI* GetAddrInfoW)(const uint16_t* node, const uint16_t* service, const void* hints, void* result);
+  void (CRT_WINAPI* FreeAddrInfoW)(void* result);
 };
 
 static struct winsock_api winsock;
@@ -3669,6 +3673,9 @@ static long init_winsock(void) {
           module, "WSASocketA");
   winsock.select = (int (CRT_WINAPI*)(int, void*, void*, void*, const void*))GetProcAddress(
       module, "select");
+  winsock.GetAddrInfoW = (int (CRT_WINAPI*)(const uint16_t*, const uint16_t*, const void*, void*))GetProcAddress(
+      module, "GetAddrInfoW");
+  winsock.FreeAddrInfoW = (void (CRT_WINAPI*)(void*))GetProcAddress(module, "FreeAddrInfoW");
 
   if (winsock.WSAStartup == 0 ||
       winsock.WSAGetLastError == 0 ||
@@ -3689,7 +3696,9 @@ static long init_winsock(void) {
       winsock.ioctlsocket == 0 ||
       winsock.WSADuplicateSocketA == 0 ||
       winsock.WSASocketA == 0 ||
-      winsock.select == 0) {
+      winsock.select == 0 ||
+      winsock.GetAddrInfoW == 0 ||
+      winsock.FreeAddrInfoW == 0) {
     return -ENOSYS;
   }
   if (winsock.WSAStartup((WORD)0x0202, data) != 0) {
@@ -6366,6 +6375,78 @@ long __crt_sys_socketpair(int domain, int type, int protocol, int* sv) {
   sv[0] = fd_a;
   sv[1] = fd_b;
   return 0;
+}
+
+/* Winsock's ADDRINFOW. */
+struct crt_ws_addrinfow {
+  int ai_flags;
+  int ai_family;
+  int ai_socktype;
+  int ai_protocol;
+  size_t ai_addrlen;
+  uint16_t* ai_canonname;
+  const unsigned char* ai_addr;
+  struct crt_ws_addrinfow* ai_next;
+};
+
+#define CRT_WS_AF_INET6 23
+
+/* A host name through Windows' own resolver, so its DNS servers, VPN rules, hosts file, search suffixes and cache
+ * apply. Only the addresses are taken from the host. */
+int __crt_sys_resolve(const char* name, int family, int flags, struct crt_dns_address* out, size_t capacity,
+                      size_t* count) {
+  uint16_t wide[256];
+  struct crt_ws_addrinfow hints;
+  struct crt_ws_addrinfow* results = 0;
+  struct crt_ws_addrinfow* it;
+  int error;
+
+  *count = 0;
+  if (init_winsock() != 0) {
+    return EAI_FAIL;
+  }
+  if (MultiByteToWideChar(65001 /* CP_UTF8 */, 8 /* MB_ERR_INVALID_CHARS */, name, -1, wide,
+                          (int)(sizeof(wide) / sizeof(wide[0]))) <= 0) {
+    return EAI_FAIL;
+  }
+  memset(&hints, 0, sizeof(hints));
+  /* These flag values are the same on both sides. A socket type keeps it to one entry per address. */
+  hints.ai_flags = flags & (AI_ADDRCONFIG | AI_ALL | AI_V4MAPPED);
+  hints.ai_family = family == AF_INET6 ? CRT_WS_AF_INET6 : family;
+  hints.ai_socktype = SOCK_STREAM;
+  error = winsock.GetAddrInfoW(wide, 0, &hints, &results);
+  if (error != 0) {
+    switch (error) {
+      case 11001: /* WSAHOST_NOT_FOUND */
+      case 11004: /* WSANO_DATA */
+        return EAI_NODATA;
+      case 11002: /* WSATRY_AGAIN */
+      case 10050: /* WSAENETDOWN */
+        return EAI_AGAIN;
+      case 8: /* WSA_NOT_ENOUGH_MEMORY */
+        return EAI_MEMORY;
+      default:
+        return EAI_FAIL;
+    }
+  }
+  for (it = results; it != 0 && *count < capacity; it = it->ai_next) {
+    struct crt_dns_address* found = &out[*count];
+
+    memset(found, 0, sizeof(*found));
+    if (it->ai_addr != 0 && it->ai_family == AF_INET && it->ai_addrlen >= 16) {
+      found->family = AF_INET;
+      memcpy(found->bytes, it->ai_addr + 4, 4); /* after family and port */
+    } else if (it->ai_addr != 0 && it->ai_family == CRT_WS_AF_INET6 && it->ai_addrlen >= 28) {
+      found->family = AF_INET6;
+      memcpy(found->bytes, it->ai_addr + 8, 16); /* after family, port and flow info */
+      memcpy(&found->scope_id, it->ai_addr + 24, 4);
+    } else {
+      continue;
+    }
+    ++*count;
+  }
+  winsock.FreeAddrInfoW(results);
+  return *count != 0 ? 0 : EAI_NODATA;
 }
 
 long __crt_sys_socket(int domain, int type, int protocol) {

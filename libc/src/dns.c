@@ -1,8 +1,10 @@
-/* A small stub resolver for getaddrinfo() on Linux and Windows (macOS asks its system resolver first).
+/* A small stub resolver for getaddrinfo() on Linux, and the IPv4 fallback behind the system resolver on macOS.
+ * Windows asks its own resolver instead.
  *
- * It asks one configured server for A and AAAA records over UDP, repeats a truncated answer over TCP and accepts
- * only a reply that matches the query it sent. Error codes and the A/AAAA behavior follow Android's DnsResolver.
- * There is no search-domain handling, cache, hosts file or second server; see docs/design/dns_resolver.md. */
+ * It asks the servers of /etc/resolv.conf for A and AAAA records over UDP, repeats a truncated answer over TCP and
+ * accepts only a reply that matches the query it sent. There is no public fallback server. Error codes and the
+ * A/AAAA behavior follow Android's DnsResolver. There is no search-domain handling, cache or hosts file; see
+ * docs/design/dns_resolver.md. */
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -19,6 +21,7 @@
 #include <private/crt_dns.h>
 
 #define DNS_PORT 53
+#define DNS_MAX_SERVERS 4
 #define DNS_TIMEOUT_MS 5000
 #define DNS_ATTEMPTS 2
 #define DNS_HEADER_SIZE 12
@@ -38,6 +41,12 @@ enum dns_reply {
   DNS_TRUNCATED  /* ask again over TCP */
 };
 
+union dns_server {
+  struct sockaddr sa;
+  struct sockaddr_in in4;
+  struct sockaddr_in6 in6;
+};
+
 struct dns_query {
   uint16_t type;
   unsigned char message[DNS_QUERY_SIZE];
@@ -50,65 +59,125 @@ struct dns_query {
   struct crt_dns_address found[CRT_DNS_MAX_ADDRESSES];
 };
 
-static uint32_t test_server;
+static const char* test_config;
 static uint16_t test_port;
 static int test_timeout_ms;
 
-void __crt_dns_set_server_for_test(uint32_t address, uint16_t port, int timeout_ms) {
-  test_server = address;
+void __crt_dns_set_config_for_test(const char* resolv_conf, uint16_t port, int timeout_ms) {
+  test_config = resolv_conf;
   test_port = port;
   test_timeout_ms = timeout_ms;
 }
 
-/* The first IPv4 "nameserver" line of /etc/resolv.conf, otherwise 8.8.8.8 (Windows has no such file). */
-static void dns_server(struct sockaddr_in* out) {
-  char buf[4096];
-  size_t total = 0;
-  char* line;
-  char* saveptr = 0;
-  int fd;
+static socklen_t dns_server_size(const union dns_server* server) {
+  return server->sa.sa_family == AF_INET6 ? (socklen_t)sizeof(server->in6) : (socklen_t)sizeof(server->in4);
+}
+
+/* The zone of a link-local server: a number, or an interface name (this libc has no if_nametoindex()). */
+static uint32_t dns_zone_index(const char* zone) {
+  static const char prefix[] = "/sys/class/net/";
+  static const char suffix[] = "/ifindex";
+  char path[sizeof(prefix) + 64 + sizeof(suffix)];
+  char text[16];
+  size_t length = strlen(zone);
+  const char* digits = zone;
+  uint32_t value = 0;
+
+  if (length == 0 || length > 63 || strchr(zone, '/') != 0) {
+    return 0;
+  }
+  if (*zone < '0' || *zone > '9') {
+    ssize_t n;
+    int fd;
+
+    memcpy(path, prefix, sizeof(prefix) - 1);
+    memcpy(path + sizeof(prefix) - 1, zone, length);
+    memcpy(path + sizeof(prefix) - 1 + length, suffix, sizeof(suffix));
+    fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+      return 0;
+    }
+    n = read(fd, text, sizeof(text) - 1);
+    close(fd);
+    text[n > 0 ? n : 0] = 0;
+    digits = text;
+  }
+  while (*digits >= '0' && *digits <= '9') {
+    value = value * 10U + (uint32_t)(*digits++ - '0');
+  }
+  return value;
+}
+
+static int dns_parse_server(char* text, uint16_t port, union dns_server* out) {
+  char* zone = strchr(text, '%');
 
   memset(out, 0, sizeof(*out));
-  out->sin_family = AF_INET;
-  if (test_port != 0) {
-    out->sin_addr.s_addr = test_server;
-    out->sin_port = htons(test_port);
-    return;
+  if (zone == 0 && inet_pton(AF_INET, text, &out->in4.sin_addr) == 1) {
+    out->in4.sin_family = AF_INET;
+    out->in4.sin_port = htons(port);
+    return 1;
   }
-  out->sin_port = htons(DNS_PORT);
-  fd = open("/etc/resolv.conf", O_RDONLY | O_CLOEXEC);
-  if (fd >= 0) {
-    while (total < sizeof(buf) - 1) {
-      ssize_t n = read(fd, buf + total, sizeof(buf) - 1 - total);
-      if (n <= 0) {
-        break;
-      }
-      total += (size_t)n;
+  if (zone != 0) {
+    *zone++ = 0;
+  }
+  if (inet_pton(AF_INET6, text, &out->in6.sin6_addr) != 1) {
+    return 0;
+  }
+  out->in6.sin6_family = AF_INET6;
+  out->in6.sin6_port = htons(port);
+  if (zone != 0) {
+    out->in6.sin6_scope_id = dns_zone_index(zone);
+    return out->in6.sin6_scope_id != 0;
+  }
+  return 1;
+}
+
+/* The "nameserver" lines of /etc/resolv.conf, in order. None means no server: nothing public is assumed. */
+static size_t dns_servers(union dns_server* out, size_t capacity) {
+  char buf[4096];
+  size_t total = 0;
+  size_t count = 0;
+  char* line;
+  char* saveptr = 0;
+  uint16_t port = test_port != 0 ? test_port : DNS_PORT;
+  int fd = open(test_port != 0 ? test_config : "/etc/resolv.conf", O_RDONLY | O_CLOEXEC);
+
+  if (fd < 0) {
+    return 0;
+  }
+  while (total < sizeof(buf) - 1) {
+    ssize_t n = read(fd, buf + total, sizeof(buf) - 1 - total);
+    if (n <= 0) {
+      break;
     }
-    close(fd);
-    buf[total] = 0;
-    for (line = strtok_r(buf, "\n", &saveptr); line != 0; line = strtok_r(0, "\n", &saveptr)) {
-      while (*line == ' ' || *line == '\t') {
-        ++line;
-      }
-      if (strncmp(line, "nameserver", 10) == 0 && (line[10] == ' ' || line[10] == '\t')) {
-        char* text = line + 10;
-        char* end;
-        while (*text == ' ' || *text == '\t') {
-          ++text;
-        }
-        end = text;
-        while (*end != 0 && *end != ' ' && *end != '\t' && *end != '\r') {
-          ++end;
-        }
-        *end = 0;
-        if (inet_pton(AF_INET, text, &out->sin_addr) == 1) {
-          return;
-        }
-      }
+    total += (size_t)n;
+  }
+  close(fd);
+  buf[total] = 0;
+  for (line = strtok_r(buf, "\n", &saveptr); line != 0 && count < capacity; line = strtok_r(0, "\n", &saveptr)) {
+    char* text;
+    char* end;
+
+    while (*line == ' ' || *line == '\t') {
+      ++line;
+    }
+    if (strncmp(line, "nameserver", 10) != 0 || (line[10] != ' ' && line[10] != '\t')) {
+      continue;
+    }
+    text = line + 10;
+    while (*text == ' ' || *text == '\t') {
+      ++text;
+    }
+    end = text;
+    while (*end != 0 && *end != ' ' && *end != '\t' && *end != '\r') {
+      ++end;
+    }
+    *end = 0;
+    if (dns_parse_server(text, port, &out[count])) {
+      ++count;
     }
   }
-  inet_pton(AF_INET, "8.8.8.8", &out->sin_addr);
+  return count;
 }
 
 static long long now_ms(void) {
@@ -294,12 +363,12 @@ static int dns_transfer(int fd, unsigned char* buf, size_t length, int sending, 
 }
 
 /* The same query over TCP, each message preceded by its 16-bit length. */
-static void dns_ask_over_tcp(struct dns_query* query, const struct sockaddr_in* server, int timeout_ms) {
+static void dns_ask_over_tcp(struct dns_query* query, const union dns_server* server, int timeout_ms) {
   unsigned char request[2 + DNS_QUERY_SIZE];
   unsigned char prefix[2];
   unsigned char* reply = 0;
   long long deadline = now_ms() + timeout_ms;
-  int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  int fd = socket(server->sa.sa_family, SOCK_STREAM | SOCK_CLOEXEC, 0);
   int flags;
 
   query->status = EAI_AGAIN;
@@ -308,7 +377,7 @@ static void dns_ask_over_tcp(struct dns_query* query, const struct sockaddr_in* 
   }
   flags = fcntl(fd, F_GETFL, 0);
   fcntl(fd, F_SETFL, (flags < 0 ? 0 : flags) | O_NONBLOCK);
-  if (connect(fd, (const struct sockaddr*)server, sizeof(*server)) != 0) {
+  if (connect(fd, &server->sa, dns_server_size(server)) != 0) {
     int error = 0;
     socklen_t size = sizeof(error);
     if ((errno != EINPROGRESS && errno != EAGAIN && errno != EINTR) || dns_wait(fd, POLLOUT, deadline) != 0 ||
@@ -333,14 +402,22 @@ static void dns_ask_over_tcp(struct dns_query* query, const struct sockaddr_in* 
   close(fd);
 }
 
-/* Sends every unanswered query and collects replies until each has one or the attempt times out. */
-static void dns_attempt(struct dns_query* queries, size_t count, const struct sockaddr_in* server, int timeout_ms) {
+/* Sends every unanswered query to one server and collects replies until each has one or the attempt times out. */
+static void dns_attempt(struct dns_query* queries, size_t count, const union dns_server* server, int timeout_ms) {
   long long deadline = now_ms() + timeout_ms;
   size_t i;
 
   for (i = 0; i < count; ++i) {
     struct dns_query* query = &queries[i];
-    query->waiting = !query->done && query->fd >= 0 &&
+
+    query->fd = -1;
+    query->waiting = 0;
+    if (query->done) {
+      continue;
+    }
+    /* Connected, so only datagrams from this server are delivered. */
+    query->fd = socket(server->sa.sa_family, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    query->waiting = query->fd >= 0 && connect(query->fd, &server->sa, dns_server_size(server)) == 0 &&
                      send(query->fd, query->message, query->length, MSG_NOSIGNAL) == (ssize_t)query->length;
   }
   for (;;) {
@@ -360,14 +437,14 @@ static void dns_attempt(struct dns_query* queries, size_t count, const struct so
     }
     left = deadline - now_ms();
     if (pending == 0 || left <= 0) {
-      return;
+      break;
     }
     ready = poll(entries, pending, (int)left);
     if (ready < 0 && errno == EINTR) {
       continue;
     }
     if (ready <= 0) {
-      return;
+      break;
     }
     for (i = 0; i < pending; ++i) {
       struct dns_query* query = &queries[waiting[i]];
@@ -398,6 +475,11 @@ static void dns_attempt(struct dns_query* queries, size_t count, const struct so
           query->waiting = 0;
           break;
       }
+    }
+  }
+  for (i = 0; i < count; ++i) {
+    if (queries[i].fd >= 0) {
+      close(queries[i].fd);
     }
   }
 }
@@ -493,7 +575,9 @@ int __crt_dns_lookup(const char* name, int family, int flags, struct crt_dns_add
                      size_t* count) {
   struct dns_query* queries;
   struct crt_dns_address all[2 * CRT_DNS_MAX_ADDRESSES];
-  struct sockaddr_in server;
+  union dns_server servers[DNS_MAX_SERVERS];
+  size_t server_count;
+  size_t server;
   size_t wanted = 0;
   size_t total = 0;
   size_t i;
@@ -518,28 +602,21 @@ int __crt_dns_lookup(const char* name, int family, int flags, struct crt_dns_add
     return EAI_NODATA;
   }
 
-  dns_server(&server);
   for (i = 0; i < wanted; ++i) {
-    queries[i].fd = -1;
-    queries[i].status = EAI_AGAIN; /* until the server says otherwise */
-  }
-  for (i = 0; i < wanted && result == 0; ++i) {
+    queries[i].status = EAI_AGAIN; /* until a server says otherwise */
     if (dns_build_query(&queries[i], name) != 0) {
       result = EAI_FAIL;
       break;
     }
-    /* Connected, so only datagrams from the server are delivered. */
-    queries[i].fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    if (queries[i].fd >= 0 && connect(queries[i].fd, (const struct sockaddr*)&server, sizeof(server)) != 0) {
-      close(queries[i].fd);
-      queries[i].fd = -1;
-    }
   }
-  for (attempt = 0; attempt < DNS_ATTEMPTS && result == 0; ++attempt) {
-    if (queries[0].done && (wanted < 2 || queries[1].done)) {
-      break;
+  /* Each attempt goes through the servers in order, as Android does; an answered query is not asked again. */
+  server_count = result == 0 ? dns_servers(servers, DNS_MAX_SERVERS) : 0;
+  for (attempt = 0; attempt < DNS_ATTEMPTS; ++attempt) {
+    for (server = 0; server < server_count; ++server) {
+      if (!queries[0].done || (wanted == 2 && !queries[1].done)) {
+        dns_attempt(queries, wanted, &servers[server], timeout_ms);
+      }
     }
-    dns_attempt(queries, wanted, &server, timeout_ms);
   }
 
   if (result == 0) {
@@ -557,11 +634,6 @@ int __crt_dns_lookup(const char* name, int family, int flags, struct crt_dns_add
       dns_order(all, total);
       *count = total < capacity ? total : capacity;
       memcpy(out, all, *count * sizeof(out[0]));
-    }
-  }
-  for (i = 0; i < wanted; ++i) {
-    if (queries[i].fd >= 0) {
-      close(queries[i].fd);
     }
   }
   free(queries);

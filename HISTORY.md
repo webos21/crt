@@ -13,6 +13,25 @@ substantive update.
 
 ## 2026-12-08
 
+### Take DNS servers from the host (PAL-EXT-02)
+
+The built-in resolver used one IPv4 `nameserver` and otherwise `8.8.8.8`, so on
+Windows, which has no `/etc/resolv.conf`, every name including private ones went
+to a public server. Windows now asks its own resolver, as macOS does. Linux
+tries every `nameserver` (IPv4 and IPv6) in order and has no public fallback: a
+system without a configured server can no longer resolve names.
+[Resolver notes](docs/design/dns_resolver.md).
+
+Linux/x86_64: `dns_client_test` passed 20 repeated runs with the failover and
+IPv6-server cases, the 169 core C-stage tests passed, and the libcurl program
+from the entry below failed over from a dead server and fetched
+`http://example.com/` through the host's DNS.
+
+Hosted CI on [PR #65](https://github.com/webos21/crt/pull/65) passed on all five
+hosts. `dns_system_test` passed on Windows x64 and ARM64; it resolves the local
+computer's name and checks error codes, so no external name has been resolved on
+Windows through this path.
+
 ### Resolve AAAA records and truncated answers (PAL-EXT-02)
 
 The built-in resolver asked for one A record over an unconnected UDP socket,

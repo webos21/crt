@@ -250,11 +250,18 @@ set_tests_properties(socket_ipv6_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "socket_ipv6_test: (ok|windows)"
 )
 
-# The built-in resolver against an in-process server; macOS asks its system resolver first.
-if(NOT CRT_TARGET_OS STREQUAL "macos")
+# Linux: the built-in resolver against in-process servers. Windows: its own resolver behind getaddrinfo().
+# (macOS asks its system resolver first and is covered by dns_resolve_test.)
+if(CRT_TARGET_OS STREQUAL "linux")
   add_crt_test(dns_client_test dns_client_test.c)
   set_tests_properties(dns_client_test_runs PROPERTIES
     PASS_REGULAR_EXPRESSION "dns_client_test: ok"
+    TIMEOUT 60
+  )
+elseif(CRT_TARGET_OS STREQUAL "windows")
+  add_crt_test(dns_system_test dns_system_test.c)
+  set_tests_properties(dns_system_test_runs PROPERTIES
+    PASS_REGULAR_EXPRESSION "dns_system_test: ok"
     TIMEOUT 60
   )
 endif()
