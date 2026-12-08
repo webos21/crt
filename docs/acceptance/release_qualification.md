@@ -2926,3 +2926,51 @@ Review items are mostly additions: on Windows, 1,413 newly imported
 `kernel32` and synch API-set symbols with no new DLL; on macOS, 816 added
 exports and the 93 executable exports above. These reports compare link and
 load surfaces, not behavior or source compatibility.
+
+## libc.so export manifest (P1-01, 2026-12-08)
+
+`libc.so` on Linux exports the 903 names of
+[`libc/libc.map.txt`](../../libc/libc.map.txt) instead of everything, still as
+`CRT_1.0`: 838 public in Bionic's `libc.map.txt` (commit
+`731631f300090436d7f5df80d50b6275c8c60a93`, SHA-256
+`a3baec1c7204236538a5c30fbcf42663aaa35b190c65fc2c0affb4970b75f7fe`), 60 declared
+by CRT headers and 5 runtime entry points. Against v0.5.0, 198 names disappear
+on x86_64 and 197 on aarch64: `__crt_*` internals and 19 gdtoa, stdio and regex
+helpers. `libc.a`, Windows and macOS are unchanged.
+
+Host: Linux/x86_64, LLVM 21.
+
+- CTest 230/230 (five device tests skipped). The new manifest check fails, naming
+  the symbol, when `pselect` is left out of the list.
+- No dynamic image of the Debug or Release build tree (1,181) references a
+  hidden name. No 0.5.0 image that needs `libc.so` imports one, on either
+  architecture (12 images each).
+- Release candidate: the C provider cases, the relocated static and shared C++
+  consumer, and the ABI gate (0 incompatible, 198 accepted) pass.
+- **Consumers built with the signed 0.5.0 SDK**, run with only its `libc.so`
+  replaced: the four shared-runtime C provider programs and the shared C++
+  consumer (HTTPS, decompression, three certificate rejections) pass with
+  `LD_BIND_NOW=1`.
+- `bin/curl` links `libc.a` and also loads `libc.so` through `libcurl.so`, the
+  two-copy layout described in the
+  [boundary rules](../design/host_abi_firewall.md). Old, new and old `curl` with
+  the new `libc.so` each fetch from a local HTTP server. This does not exercise
+  every function that `libc.so` itself still serves in that process.
+
+Binaries outside the SDK that declared an internal name themselves would no
+longer load.
+
+**Header-declared exports on the other hosts.** The same check, without the
+export list, covers `libc.dylib` and `libc.dll`. Run on Linux against the signed
+0.5.0 binaries and their CRT headers, it finds no gap among about 890
+declarations on Windows/x64, Windows/arm64 and macOS/arm64; with `libm.dll` in
+place of `libc.dll` it fails. Those two libraries still export their internal
+names ([ABI-01](../../TODO.md#shared-libc-exports-on-macos-and-windows)).
+
+**Hosted results.** [SDK integration](https://github.com/webos21/crt/actions/runs/47958468908)
+of `c1613648` passes on all five hosts. On both Linux architectures the ABI gate
+reports no incompatible difference (198 accepted on x86_64, 197 on aarch64), and
+[programs built with the signed 0.5.0 SDK](../guides/sdk_ci.md#abi-gate-against-the-signed-baseline),
+four shared C and one shared C++, run with only `libc.so` replaced.
+[CI](https://github.com/webos21/crt/actions/runs/47959651486) of `3189ad45`
+passes on all five hosts, with `crt_libc_exports_runs` passing natively on each.

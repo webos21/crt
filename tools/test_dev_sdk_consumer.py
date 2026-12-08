@@ -63,6 +63,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sdk-root", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--run-with-libc", type=Path,
+                        help="build the shared consumer only, then replace the SDK's lib/libc.so with this file "
+                             "before running it (Linux; --sdk-root must be a disposable copy)")
     args = parser.parse_args()
     sdk, work = args.sdk_root.resolve(), args.output.resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -73,6 +76,8 @@ def main():
     env = runtime_env(sdk, manifest)
     windows = manifest["target"]["os"] == "windows"
     macos = manifest["target"]["os"] == "macos"
+    if args.run_with_libc and (windows or macos):
+        parser.error("--run-with-libc is for Linux SDKs")
     if macos:
         # The packaged SDK has relocatable load commands; prove that they
         # work without replacing Apple's libc++ or masking missing RPATHs.
@@ -111,7 +116,7 @@ def main():
     shutil.copy2(ROOT / "libstdc++/tests/development_sdk_consumer.cc", source)
     results = {}
     try:
-        for mode in ("static", "shared"):
+        for mode in ("shared",) if args.run_with_libc else ("static", "shared"):
             compile_env = dict(env, CRT_CXX_RUNTIME_LINKAGE=mode)
             program = work / ("consumer-" + mode + (".exe" if windows else ""))
             libraries = [str(sdk / "lib" / name) for name in (
@@ -146,6 +151,8 @@ def main():
                 run_env["PATH"] = str(Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32")
             elif not macos:
                 run_env["LD_LIBRARY_PATH"] = str(sdk / "lib")
+            if args.run_with_libc:
+                shutil.copyfile(args.run_with_libc, sdk / "lib/libc.so")
             cases = {}
             # No globally installed CA bundle may grant trust. The valid CA is
             # deliberately present in ambient variables during the negative.

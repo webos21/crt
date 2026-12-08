@@ -150,11 +150,23 @@ for a pass, 1 for incompatible differences and 2 when no comparison was made.
 The gate does not define the public ABI: any externally visible library name
 counts, including internal `__crt_*` helpers and archive members. To accept a reviewed
 difference, add `{"host", "path", "kind", "item", "reason"}` to the pin file's
-`accepted` array, copying the first four from `report.json`. Move a baseline
+`accepted` array, copying the first four from `report.json`. When one reason
+covers several findings of one path and kind, use `"items"` with the list of
+them. Move a baseline
 only in a reviewed commit that cites the release record.
 
 `sdk-integration` runs the gate on all five hosts and keeps the report as an
 artifact. That workflow is not a required check.
+
+On Linux it then runs
+[`tools/test_dev_sdk_old_consumers.py`](../../tools/test_dev_sdk_old_consumers.py):
+shared C and C++ programs built with the baseline SDK, run with only `libc.so`
+replaced by the candidate's. Rebuilt consumers cannot show that a dropped export
+breaks already built ones.
+
+```bash
+python3 tools/test_dev_sdk_old_consumers.py --baseline <gate output>/baseline/dev --candidate <candidate SDK> --output <new directory>
+```
 
 ## Releasing a Dev SDK (`sdk-release.yml`)
 

@@ -152,9 +152,19 @@ dependency. `tools/test_build_stage_04_cache.py` carries positive and negative
 fixtures for that rule. The recent fresh native Linux/aarch64 isolated-stage
 acceptance passed this gate and the direct packaged-binary smoke; this
 tranche's Windows/x86_64 re-run of the fresh `04-gfx-media` distribution also
-passes `verify_dist.py`. A future exported-symbol allowlist/ABI-baseline lint
-remains separately planned in `TODO.md`; this tranche does not falsely claim
-that broader work is already complete.
+passes `verify_dist.py`. Exported symbols have their own checks. On every host
+[`tools/check_libc_exports.py`](../../tools/check_libc_exports.py) fails when a
+header-declared definition of the static libc is missing from the shared one; on
+Linux `libc.so` also exports only the names in
+[`libc/libc.map.txt`](../../libc/libc.map.txt); and the
+[Dev SDK ABI gate](../guides/sdk_ci.md#abi-gate-against-the-signed-baseline)
+compares every library with the signed baseline.
+
+Internal `libc.so` names are local, so a process that links `libc.a` into the
+executable and also loads `libc.so` (through a shared SDK library) has two
+private states: public names still resolve to the executable's copy, but code
+running inside `libc.so` now uses its own internals. Linking one CRT per process
+is the supported layout.
 
 ## Future-boundary acceptance checklist
 

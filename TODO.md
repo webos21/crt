@@ -57,7 +57,7 @@ under an active tranche only to make its execution order legible.
 
 [Completed Dev SDK 0.5.0 release](HISTORY.md#close-the-dev-sdk-050-release-queue).
 
-[Completed the Dev SDK ABI gate (P1-02)](HISTORY.md#add-the-dev-sdk-abi-gate-p1-02).
+[Completed the Dev SDK ABI gate (P1-02)](HISTORY.md#add-the-dev-sdk-abi-gate-p1-02) and the [Linux libc.so export list (P1-01)](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01).
 
 [Completed the Windows process signals and Toybox `timeout` queue (SIG-03 to SIG-05) and the atomic signal waits](HISTORY.md#closed-queue-windows-process-signals-and-toybox-timeout-sig-03-to-sig-05).
 
@@ -67,29 +67,6 @@ Task IDs are scoped to their topic heading. Refer to the repository and topic
 when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
-
-### Dev SDK ABI regression checks
-
-The signed SDK baselines remain unchanged. Review the
-[ABI gate](docs/guides/sdk_ci.md#abi-gate-against-the-signed-baseline) report
-before and after changing the ELF export policy in P1-01. PAL-EXT-02 can proceed
-independently in a separate change; do not combine resolver behavior changes
-with ELF export narrowing.
-
-#### P1 - Public ABI baseline and runtime architecture hardening
-
-This does not reopen accepted backend object-boundary work. Use the
-[native boundary audit](docs/design/host_abi_firewall.md#existing-real-host-regression-evidence)
-and [future-boundary checklist](docs/design/host_abi_firewall.md#future-boundary-acceptance-checklist).
-
-- [ ] **P1-01** Replace libc's ELF `CRT_1.0 { global: *; };`
-  export policy with an explicit Bionic-compatible public-symbol manifest and
-  generated version map. Preserve the `CRT_1.0` version node and required
-  runtime symbols. Compare against the signed 0.5.0 baseline, run existing
-  shared consumers with the new libc, and rebuild and run affected downstream
-  consumers with the candidate SDK on Linux/x86_64 and Linux/aarch64
-  ([libc build](libc/CMakeLists.txt),
-  [ABI boundary policy](docs/design/host_abi_firewall.md)).
 
 ### DNS resolver extension
 
@@ -130,6 +107,27 @@ Replay basis:
   [SIG-04](docs/design/windows_process_signals.md#process-groups-sig-04)). Decide a console-signal
   path for them (console control events reach the process, but not a per-process mask or handler) and the
   `-k`/`SIGKILL` fallback in `timeout` before changing it.
+
+#### One CRT per process
+
+- [ ] **LINK-01** Link the Linux SDK's `bin/curl` with one CRT. It contains
+  `libc.a` and also loads `libc.so` through `libcurl.so`, so since
+  [P1-01](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01)
+  the two copies no longer share libc internals
+  ([boundary rules](docs/design/host_abi_firewall.md)). Change the
+  [curl recipe](porting/recipes/curl.json), check the other SDK executables on
+  every host for the same layout, and add a distribution check that rejects it.
+
+#### Shared libc exports on macOS and Windows
+
+- [ ] **ABI-01** Export only a public list from `libc.dylib` and `libc.dll`,
+  as [P1-01](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01)
+  did for ELF. The signed 0.5.0 libraries export 190 and 197 `__crt_*` names.
+  Not urgent: Mach-O two-level namespace and PE per-DLL imports keep these names
+  from capturing a host library's references. Survey first which internal names
+  porting shims, upper runtimes and SDK programs link on each host, then build
+  the list from [libc.map.txt](libc/libc.map.txt) plus those, and review the
+  [ABI gate](docs/guides/sdk_ci.md#abi-gate-against-the-signed-baseline) report.
 
 #### Consumer-driven CRT/PAL extensions
 

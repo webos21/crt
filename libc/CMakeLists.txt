@@ -482,7 +482,7 @@ if(CRT_TARGET_OS STREQUAL "linux")
   # this library also unversioned-exports those -- link order cannot
   # satisfy both symbol families at once.
   #
-  # Giving this library's entire export surface one private version node
+  # Giving this library's exports one private version node
   # fixes both directions without picking a side: ELF versioned symbol
   # lookup filters candidates by version-STRING match rather than
   # "first found wins", so once every consumer that calls into this
@@ -498,18 +498,12 @@ if(CRT_TARGET_OS STREQUAL "linux")
   # symbols pulled from two libraries in varying NEEDED order) before
   # applying it here; see TODO.md's dated note for that result.
   #
-  # A single `global: *;` pattern (rather than enumerating specific
-  # symbol families) versions the *entire* current export surface in one
-  # step -- simpler than deciding per-symbol-family safety, and matching
-  # how real glibc versions its own entire export surface rather than
-  # only the historically-conflicting parts of it.
-  set(CRT_LIBC_VERSION_MAP "${CMAKE_CURRENT_BINARY_DIR}/crt_libc_version.map")
-  file(WRITE "${CRT_LIBC_VERSION_MAP}" [[CRT_1.0 {
-  global: *;
-};
-]])
+  # Every exported name carries the node. Which names are exported is the
+  # explicit list in libc.map.txt, which is the version script itself.
+  set(CRT_LIBC_VERSION_MAP "${CMAKE_CURRENT_SOURCE_DIR}/libc.map.txt")
   set_target_properties(c_shared PROPERTIES LINK_DEPENDS "${CRT_LIBC_VERSION_MAP}")
-  target_link_options(c_shared PRIVATE "-Wl,--version-script=${CRT_LIBC_VERSION_MAP}")
+  target_link_options(c_shared PRIVATE "-Wl,--version-script=${CRT_LIBC_VERSION_MAP}"
+    "-Wl,--no-undefined-version")
 endif()
 
 install(TARGETS c c_shared

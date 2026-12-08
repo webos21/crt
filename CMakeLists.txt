@@ -232,6 +232,21 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME crt_verify_dist_unit_runs
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/test_verify_dist.py"
   )
+  add_test(NAME crt_libc_exports_unit_runs
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/test_check_libc_exports.py"
+  )
+  set(CRT_LIBC_EXPORT_CHECK_ARGS
+    --target-os "${CRT_TARGET_OS}" --shared "$<TARGET_FILE:c_shared>" --static "$<TARGET_FILE:c>"
+    --include "${CMAKE_SOURCE_DIR}/include" --cc "${CMAKE_C_COMPILER}" --nm "${CMAKE_NM}")
+  if(CMAKE_C_COMPILER_TARGET)
+    list(APPEND CRT_LIBC_EXPORT_CHECK_ARGS --target "${CMAKE_C_COMPILER_TARGET}")
+  endif()
+  if(CRT_TARGET_OS STREQUAL "linux")
+    list(APPEND CRT_LIBC_EXPORT_CHECK_ARGS --manifest "${CMAKE_SOURCE_DIR}/libc/libc.map.txt")
+  endif()
+  add_test(NAME crt_libc_exports_runs
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/check_libc_exports.py" ${CRT_LIBC_EXPORT_CHECK_ARGS}
+  )
   add_test(NAME crt_elf_unit_runs
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/test_crt_elf.py"
   )
