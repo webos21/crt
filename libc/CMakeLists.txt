@@ -46,7 +46,6 @@ set(CRT_LIBC_SOURCES
   src/shadow.c
   src/signal.c
   src/socket.c
-  src/dns.c
   src/netdb_names.c
   src/stack_protector.c
   src/stdio.c
@@ -155,6 +154,11 @@ set_source_files_properties(${CRT_REGEX_SOURCES} PROPERTIES
 # One process-wide -femulated-tls runtime.  This source belongs to both the
 # static libc and libc.dll; Windows DLL consumers link libc.dll's import
 # library and therefore cannot acquire independent compiler-rt copies.
+# Windows asks its own resolver (__crt_sys_resolve in its syscall.c).
+if(NOT CRT_TARGET_OS STREQUAL "windows")
+  list(APPEND CRT_LIBC_SOURCES src/dns.c)
+endif()
+
 if(CRT_TARGET_OS STREQUAL "windows")
   list(APPEND CRT_LIBC_SOURCES src/arch/windows/common/emutls.c
     src/arch/windows/common/cxa_thread_atexit.c)

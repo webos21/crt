@@ -1,10 +1,11 @@
-/* The built-in resolver against a DNS server of this process on 127.0.0.1, so no network is involved. */
+/* The built-in resolver against DNS servers of this process on loopback addresses, so no network is involved. */
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -16,8 +17,16 @@
 #define TYPE_AAAA 28
 #define BIG_COUNT 40
 
+/* The same port on: 127.0.0.1 (answers), ::1 (answers, if the host has it), 127.0.0.2 (never replies) and
+ * 127.0.0.3 (always SERVFAIL). Nothing listens on 127.0.0.4. */
 static int udp_fd = -1;
 static int tcp_fd = -1;
+static int udp6_fd = -1;
+static int tcp6_fd = -1;
+static int silent_fd = -1;
+static int fail_fd = -1;
+static int failed_queries;
+static char config_path[] = "/tmp/dns_client_test.XXXXXX";
 static int stopping;
 static int udp_a_queries;
 static int udp_aaaa_queries;
@@ -175,29 +184,36 @@ static int answer(const unsigned char* query, size_t length, int over_tcp, struc
   return 1;
 }
 
-static void serve_udp(void) {
+static void serve_udp(int server_fd) {
   unsigned char query[512];
   struct reply replies[3];
-  struct sockaddr_in peer;
+  struct sockaddr_in6 peer; /* large enough for either family */
   socklen_t peer_size = sizeof(peer);
-  ssize_t n = recvfrom(udp_fd, query, sizeof(query), 0, (struct sockaddr*)&peer, &peer_size);
+  ssize_t n = recvfrom(server_fd, query, sizeof(query), 0, (struct sockaddr*)&peer, &peer_size);
   int count, i;
 
-  if (n <= 0) {
+  if (n <= 12) {
+    return;
+  }
+  if (server_fd == fail_fd) {
+    __atomic_add_fetch(&failed_queries, 1, __ATOMIC_SEQ_CST);
+    query[2] = 0x81;
+    query[3] = 0x82; /* SERVFAIL */
+    sendto(server_fd, query, (size_t)n, 0, (struct sockaddr*)&peer, peer_size);
     return;
   }
   count = answer(query, (size_t)n, 0, replies);
   for (i = 0; i < count; ++i) {
-    sendto(udp_fd, replies[i].bytes, replies[i].length, 0, (struct sockaddr*)&peer, peer_size);
+    sendto(server_fd, replies[i].bytes, replies[i].length, 0, (struct sockaddr*)&peer, peer_size);
   }
 }
 
-static void serve_tcp(void) {
+static void serve_tcp(int listener) {
   unsigned char query[514];
   struct reply replies[3];
   unsigned char prefix[2];
   size_t have = 0;
-  int fd = accept(tcp_fd, 0, 0);
+  int fd = accept(listener, 0, 0);
 
   if (fd < 0) {
     return;
@@ -225,46 +241,113 @@ static void serve_tcp(void) {
 static void* server(void* unused) {
   (void)unused;
   while (!__atomic_load_n(&stopping, __ATOMIC_SEQ_CST)) {
-    struct pollfd entries[2];
+    struct pollfd entries[5];
+    int i;
 
     entries[0].fd = udp_fd;
-    entries[1].fd = tcp_fd;
-    entries[0].events = entries[1].events = POLLIN;
-    entries[0].revents = entries[1].revents = 0;
-    if (poll(entries, 2, 50) <= 0) {
+    entries[1].fd = udp6_fd; /* poll() skips a negative descriptor */
+    entries[2].fd = fail_fd;
+    entries[3].fd = tcp_fd;
+    entries[4].fd = tcp6_fd;
+    for (i = 0; i < 5; ++i) {
+      entries[i].events = POLLIN;
+      entries[i].revents = 0;
+    }
+    if (poll(entries, 5, 50) <= 0) {
       continue;
     }
-    if (entries[0].revents & POLLIN) {
-      serve_udp();
-    }
-    if (entries[1].revents & POLLIN) {
-      serve_tcp();
+    for (i = 0; i < 5; ++i) {
+      if (entries[i].revents & POLLIN) {
+        if (i < 3) {
+          serve_udp(entries[i].fd);
+        } else {
+          serve_tcp(entries[i].fd);
+        }
+      }
     }
   }
   return 0;
 }
 
-/* One port that is free for both UDP and TCP. */
-static int open_server(struct sockaddr_in* address) {
+static int bind_ipv4(int type, uint32_t host, uint16_t port) {
+  struct sockaddr_in address;
+  int fd = socket(AF_INET, type, 0);
+
+  memset(&address, 0, sizeof(address));
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(host);
+  address.sin_port = htons(port);
+  if (fd >= 0 && (bind(fd, (struct sockaddr*)&address, sizeof(address)) != 0 ||
+                  (type == SOCK_STREAM && listen(fd, 4) != 0))) {
+    close(fd);
+    fd = -1;
+  }
+  return fd;
+}
+
+static int bind_ipv6_loopback(int type, uint16_t port) {
+  struct sockaddr_in6 address;
+  int fd = socket(AF_INET6, type, 0);
+
+  memset(&address, 0, sizeof(address));
+  address.sin6_family = AF_INET6;
+  address.sin6_addr = in6addr_loopback;
+  address.sin6_port = htons(port);
+  if (fd >= 0 && (bind(fd, (struct sockaddr*)&address, sizeof(address)) != 0 ||
+                  (type == SOCK_STREAM && listen(fd, 4) != 0))) {
+    close(fd);
+    fd = -1;
+  }
+  return fd;
+}
+
+static void close_servers(void) {
+  int* fds[] = {&udp_fd, &tcp_fd, &udp6_fd, &tcp6_fd, &silent_fd, &fail_fd};
+  size_t i;
+
+  for (i = 0; i < sizeof(fds) / sizeof(fds[0]); ++i) {
+    if (*fds[i] >= 0) {
+      close(*fds[i]);
+      *fds[i] = -1;
+    }
+  }
+}
+
+/* One port that is free on every address used. */
+static int open_servers(uint16_t* port) {
   int attempt;
 
   for (attempt = 0; attempt < 20; ++attempt) {
-    socklen_t size = sizeof(*address);
+    struct sockaddr_in address;
+    socklen_t size = sizeof(address);
 
-    memset(address, 0, sizeof(*address));
-    address->sin_family = AF_INET;
-    address->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    udp_fd = socket(AF_INET, SOCK_DGRAM, 0);
-    tcp_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (udp_fd >= 0 && tcp_fd >= 0 && bind(udp_fd, (struct sockaddr*)address, sizeof(*address)) == 0 &&
-        getsockname(udp_fd, (struct sockaddr*)address, &size) == 0 &&
-        bind(tcp_fd, (struct sockaddr*)address, sizeof(*address)) == 0 && listen(tcp_fd, 4) == 0) {
+    udp_fd = bind_ipv4(SOCK_DGRAM, INADDR_LOOPBACK, 0);
+    if (udp_fd < 0 || getsockname(udp_fd, (struct sockaddr*)&address, &size) != 0) {
+      return -1;
+    }
+    *port = ntohs(address.sin_port);
+    tcp_fd = bind_ipv4(SOCK_STREAM, INADDR_LOOPBACK, *port);
+    silent_fd = bind_ipv4(SOCK_DGRAM, INADDR_LOOPBACK + 1, *port);
+    fail_fd = bind_ipv4(SOCK_DGRAM, INADDR_LOOPBACK + 2, *port);
+    if (tcp_fd >= 0 && silent_fd >= 0 && fail_fd >= 0) {
+      udp6_fd = bind_ipv6_loopback(SOCK_DGRAM, *port);
+      tcp6_fd = bind_ipv6_loopback(SOCK_STREAM, *port);
       return 0;
     }
-    close(udp_fd);
-    close(tcp_fd);
+    close_servers();
   }
   return -1;
+}
+
+/* Replaces the resolver configuration read by the next lookup. */
+static int configure(const char* text, uint16_t port, int timeout_ms) {
+  FILE* file = fopen(config_path, "w");
+
+  if (file == 0 || fputs(text, file) < 0 || fclose(file) != 0) {
+    return -1;
+  }
+  __crt_dns_set_config_for_test(config_path, port, timeout_ms);
+  return 0;
 }
 
 /* --- client --------------------------------------------------------- */
@@ -340,6 +423,67 @@ static int expect_error(const char* name, int family, int expected) {
   return 0;
 }
 
+static int run_server_selection(uint16_t port) {
+  /* Comments and other keywords are skipped; a server that refuses, stays silent or fails hands over. */
+  configure("# comment\nsearch corp.test\n\tnameserver\t127.0.0.4\r\nnameserver 127.0.0.1\r\n", port, 5000);
+  if (expect_one("v4.test", AF_UNSPEC, "192.0.2.4") != 0) {
+    return fail("after a server that refuses", 0);
+  }
+  configure("nameserver 127.0.0.2\nnameserver 127.0.0.1\n", port, 200);
+  if (expect_one("v4.test", AF_UNSPEC, "192.0.2.4") != 0) {
+    return fail("after a silent server", 0);
+  }
+  failed_queries = 0;
+  configure("nameserver 127.0.0.3\nnameserver 127.0.0.1\n", port, 5000);
+  if (expect_one("v4.test", AF_INET, "192.0.2.4") != 0 || failed_queries != 1) {
+    return fail("after SERVFAIL", failed_queries);
+  }
+  /* "No such name" is an answer: the next server is not asked. */
+  failed_queries = 0;
+  configure("nameserver 127.0.0.1\nnameserver 127.0.0.3\n", port, 5000);
+  if (expect_error("missing.test", AF_UNSPEC, EAI_NODATA) != 0 || failed_queries != 0) {
+    return fail("NXDOMAIN is final", failed_queries);
+  }
+  /* Only the first four servers are used. */
+  configure("nameserver 127.0.0.4\nnameserver 127.0.0.4\nnameserver 127.0.0.4\nnameserver 127.0.0.4\n"
+            "nameserver 127.0.0.1\n", port, 200);
+  if (expect_error("v4.test", AF_INET, EAI_AGAIN) != 0) {
+    return 1;
+  }
+  /* No server means no lookup: there is no public fallback. */
+  udp_a_queries = udp_aaaa_queries = 0;
+  configure("search corp.test\nnameserver not-an-address\nnameserver ::1%nosuchinterface\n", port, 200);
+  if (expect_error("v4.test", AF_UNSPEC, EAI_AGAIN) != 0 || udp_a_queries + udp_aaaa_queries != 0) {
+    return fail("no usable server", 0);
+  }
+  __crt_dns_set_config_for_test("/nonexistent/resolv.conf", port, 200);
+  if (expect_error("v4.test", AF_UNSPEC, EAI_AGAIN) != 0 || udp_a_queries + udp_aaaa_queries != 0) {
+    return fail("no configuration file", 0);
+  }
+  if (udp6_fd < 0 || tcp6_fd < 0) {
+    printf("dns_client_test: no ::1, IPv6 server cases skipped\n");
+    return 0;
+  }
+  configure("nameserver ::1\n", port, 5000);
+  tcp_queries = 0;
+  if (expect_one("v4.test", AF_UNSPEC, "192.0.2.4") != 0) {
+    return fail("IPv6 server", 0);
+  }
+  {
+    struct addrinfo* result;
+    int rc = lookup("big.test", AF_INET, &result);
+    if (rc != 0 || list_length(result) != BIG_COUNT || tcp_queries != 1) {
+      return fail("TCP to an IPv6 server", rc);
+    }
+    freeaddrinfo(result);
+  }
+  configure("nameserver ::1%lo\n", port, 5000);
+  if (expect_one("v4.test", AF_INET, "192.0.2.4") != 0) {
+    return fail("server with an interface zone", 0);
+  }
+  return 0;
+}
+
 static int run(uint16_t port) {
   struct addrinfo* result;
   char long_label[80];
@@ -394,16 +538,15 @@ static int run(uint16_t port) {
   }
 
   udp_a_queries = 0;
-  __crt_dns_set_server_for_test(htonl(INADDR_LOOPBACK), port, 100);
+  configure("nameserver 127.0.0.1\n", port, 100);
   if (expect_error("silent.test", AF_INET, EAI_AGAIN) != 0 || udp_a_queries != 2) {
     return fail("two attempts without a reply", udp_a_queries);
   }
-  __crt_dns_set_server_for_test(htonl(INADDR_LOOPBACK), port, 1000);
-  if (expect_one("retry.test", AF_INET, "192.0.2.9") != 0) {
+  configure("nameserver 127.0.0.1\n", port, 1000);
+  if (expect_one("retry.test", AF_INET, "192.0.2.9") != 0 || run_server_selection(port) != 0) {
     return 1;
   }
 
-#if !defined(CRT_TARGET_OS_MACOS)
   udp_a_queries = udp_aaaa_queries = 0;
   rc = lookup("app.localhost", AF_UNSPEC, &result);
   if (rc != 0 || list_length(result) != 2 || !is_address(result, "::1") ||
@@ -411,24 +554,24 @@ static int run(uint16_t port) {
     return fail("localhost without a query", rc);
   }
   freeaddrinfo(result);
-#endif
   return 0;
 }
 
 int main(void) {
-  struct sockaddr_in address;
   pthread_t thread;
+  uint16_t port = 0;
   int status;
+  int fd = mkstemp(config_path);
 
-  if (open_server(&address) != 0 || pthread_create(&thread, 0, server, 0) != 0) {
+  if (fd < 0 || close(fd) != 0 || open_servers(&port) != 0 || pthread_create(&thread, 0, server, 0) != 0) {
     return fail("server", EAI_SYSTEM);
   }
-  __crt_dns_set_server_for_test(address.sin_addr.s_addr, ntohs(address.sin_port), 5000);
-  status = run(ntohs(address.sin_port));
+  configure("nameserver 127.0.0.1\n", port, 5000);
+  status = run(port);
   __atomic_store_n(&stopping, 1, __ATOMIC_SEQ_CST);
   pthread_join(thread, 0);
-  close(udp_fd);
-  close(tcp_fd);
+  close_servers();
+  unlink(config_path);
   if (status == 0) {
     printf("dns_client_test: ok\n");
   }

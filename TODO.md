@@ -70,14 +70,12 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ### DNS resolver extension
 
-- [ ] **PAL-EXT-02** AAAA lookups and TCP fallback are
-  [done](HISTORY.md#resolve-aaaa-records-and-truncated-answers-pal-ext-02).
-  Still open: on a Windows host, run `port-rebuild-curl` and `port-test-curl`
-  (they reach `example.com` by name; CI runs neither). Before adding search
-  domains or caching, fix
-  [server selection](docs/design/dns_resolver.md#server-selection-and-what-is-missing):
-  use the host's DNS settings and do not send private names to a public
-  fallback.
+- [ ] **PAL-EXT-02** AAAA lookups, TCP fallback and
+  [server selection](HISTORY.md#take-dns-servers-from-the-host-pal-ext-02) are
+  done. Still open: on a Windows host, run `port-rebuild-curl` and
+  `port-test-curl` (they reach `example.com` by name; CI runs neither). Linux
+  [search domains, caching and `/etc/hosts`](docs/design/dns_resolver.md#not-covered)
+  wait for a consumer that needs them.
 
 ## Planned
 
