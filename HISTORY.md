@@ -22,6 +22,9 @@ and the map would be identical). `tools/check_libc_exports.py` fails CTest when
 a public header declares something `libc.a` defines that `libc.so` does not
 export; on macOS and Windows the same test checks that part for `libc.dylib` and
 `libc.dll`. The 198 removed names are listed in the ABI gate's `accepted` entries.
+`sdk-integration` now also runs programs built with the baseline SDK against the
+new `libc.so` on both Linux architectures, which rebuilt consumers cannot cover.
+Open follow-ups: [LINK-01 and ABI-01](TODO.md#one-crt-per-process).
 [Evidence and limits](docs/acceptance/release_qualification.md#libcso-export-manifest-p1-01-2026-12-08).
 
 ## 2026-12-07

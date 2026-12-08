@@ -57,7 +57,7 @@ under an active tranche only to make its execution order legible.
 
 [Completed Dev SDK 0.5.0 release](HISTORY.md#close-the-dev-sdk-050-release-queue).
 
-[Completed the Dev SDK ABI gate (P1-02)](HISTORY.md#add-the-dev-sdk-abi-gate-p1-02).
+[Completed the Dev SDK ABI gate (P1-02)](HISTORY.md#add-the-dev-sdk-abi-gate-p1-02) and the [Linux libc.so export list (P1-01)](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01).
 
 [Completed the Windows process signals and Toybox `timeout` queue (SIG-03 to SIG-05) and the atomic signal waits](HISTORY.md#closed-queue-windows-process-signals-and-toybox-timeout-sig-03-to-sig-05).
 
@@ -67,31 +67,6 @@ Task IDs are scoped to their topic heading. Refer to the repository and topic
 when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
-
-### Dev SDK ABI regression checks
-
-The signed SDK baselines remain unchanged. Review the
-[ABI gate](docs/guides/sdk_ci.md#abi-gate-against-the-signed-baseline) report
-before and after changing the ELF export policy in P1-01. PAL-EXT-02 can proceed
-independently in a separate change; do not combine resolver behavior changes
-with ELF export narrowing.
-
-#### P1 - Public ABI baseline and runtime architecture hardening
-
-This does not reopen accepted backend object-boundary work. Use the
-[native boundary audit](docs/design/host_abi_firewall.md#existing-real-host-regression-evidence)
-and [future-boundary checklist](docs/design/host_abi_firewall.md#future-boundary-acceptance-checklist).
-
-- [ ] **P1-01** Replace libc's ELF `CRT_1.0 { global: *; };`
-  export policy with an explicit Bionic-compatible public-symbol manifest and
-  generated version map. Preserve the `CRT_1.0` version node and required
-  runtime symbols. Compare against the signed 0.5.0 baseline, run existing
-  shared consumers with the new libc, and rebuild and run affected downstream
-  consumers with the candidate SDK on Linux/x86_64 and Linux/aarch64
-  ([libc build](libc/CMakeLists.txt),
-  [ABI boundary policy](docs/design/host_abi_firewall.md)).
-  The [export list passes on Linux/x86_64](docs/acceptance/release_qualification.md#libcso-export-manifest-p1-01-2026-12-08);
-  run Linux/aarch64 through CI and `sdk-integration` to close.
 
 ### DNS resolver extension
 

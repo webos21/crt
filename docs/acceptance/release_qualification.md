@@ -2958,7 +2958,7 @@ Host: Linux/x86_64, LLVM 21.
   every function that `libc.so` itself still serves in that process.
 
 Binaries outside the SDK that declared an internal name themselves would no
-longer load. Linux/aarch64 has not run.
+longer load.
 
 **Header-declared exports on the other hosts.** The same check, without the
 export list, covers `libc.dylib` and `libc.dll`. Run on Linux against the signed
@@ -2966,3 +2966,11 @@ export list, covers `libc.dylib` and `libc.dll`. Run on Linux against the signed
 declarations on Windows/x64, Windows/arm64 and macOS/arm64; with `libm.dll` in
 place of `libc.dll` it fails. Those two libraries still export their internal
 names ([ABI-01](../../TODO.md#shared-libc-exports-on-macos-and-windows)).
+
+**Hosted results.** [SDK integration](https://github.com/webos21/crt/actions/runs/47958468908)
+of `c1613648` passes on all five hosts. On both Linux architectures the ABI gate
+reports no incompatible difference (198 accepted on x86_64, 197 on aarch64), and
+[programs built with the signed 0.5.0 SDK](../guides/sdk_ci.md#abi-gate-against-the-signed-baseline),
+four shared C and one shared C++, run with only `libc.so` replaced.
+[CI](https://github.com/webos21/crt/actions/runs/47959651486) of `3189ad45`
+passes on all five hosts, with `crt_libc_exports_runs` passing natively on each.
