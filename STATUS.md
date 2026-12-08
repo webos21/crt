@@ -626,9 +626,12 @@ statuses, and exceptions are maintained in:
 ## Next Priorities
 
 The [0.5.0 release queue is closed](HISTORY.md#close-the-dev-sdk-050-release-queue).
-The active [Dev SDK ABI regression checks](TODO.md#dev-sdk-abi-regression-checks)
-use the signed 0.5.0 baseline. The real `crt-cli.exe` Windows cancellation
-replay remains open as [SDK-04](TODO.md#sdk-workflow-beyond-the-first-preview).
+The [Dev SDK ABI gate](docs/guides/sdk_ci.md#abi-gate-against-the-signed-baseline)
+checks candidates against the signed 0.5.0 baseline, and the Linux `libc.so`
+[exports an explicit list](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01).
+The [DNS resolver extension](TODO.md#dns-resolver-extension) is in progress. The
+real `crt-cli.exe` Windows cancellation replay remains open as
+[SDK-04](TODO.md#sdk-workflow-beyond-the-first-preview).
 Broader ABI and loader/device coverage, SQLite/libpng, application deployment
 and Full SDK delivery remain in [Planned](TODO.md#planned). CRT supplies SDK
 policy and fixtures for verified CLI and editor needs; those consumers own
