@@ -12,7 +12,8 @@ native replay. Earlier runtime and device results retain their original
 artifact identities and host scope.
 
 Windows process signals and Toybox `timeout` status reviewed on **2026-12-07**
-at CRT `fde29648`, using the recorded CI and native replays. The published
+at CRT `fde29648`, using the recorded CI and native replays. The DNS resolver
+statement was reviewed on **2026-12-08** at CRT `451047af`. The published
 0.5.0 artifact identities and qualification are unchanged.
 
 ## Released: Development SDK 0.5.0
@@ -507,13 +508,22 @@ statuses, and exceptions are maintained in:
   [PAL acceptance](docs/acceptance/release_qualification.md#windows-descriptor-ownership-and-stdio-block-transfers-2026-11-23)
   and [x64 replay](docs/acceptance/release_qualification.md#native-windowsx64-pal-replay-2026-11-23).
   Those fixture measurements keep their own candidate and host scope.
-- The built-in Linux/Windows DNS resolver supplies synchronous UDP A-record
-  lookup; AAAA queries, TCP fallback, search domains and caching remain open.
-  IPv6 literals and sockets already exist; macOS uses the system resolver.
+- The built-in Linux/Windows DNS resolver queries AAAA and A records in parallel,
+  falls back to TCP for truncated answers and uses the servers the host
+  configures: every `nameserver` in `/etc/resolv.conf` on Linux (with no public
+  fallback, so a system without one cannot resolve names) and the system
+  resolver on Windows; macOS uses the system resolver. Search domains,
+  `options`, caching and `/etc/hosts` are not implemented
+  ([resolver notes](docs/design/dns_resolver.md#not-covered)). The curl port test
+  resolved `example.com` and fetched it over HTTP and HTTPS on Windows/x64
+  ([evidence](HISTORY.md#curl-port-test-resolves-examplecom-on-windows-pal-ext-02));
+  no private-name, failover or IPv6 case ran there, and Windows/arm64 was not run.
 - Windows group `SIGTERM` records a request; it does not guarantee termination
   of a non-CRT native program, which has no receiver. For those programs, use
   `timeout -k` for escalation or `timeout -s KILL` for termination at the
-  deadline. See the [Windows `timeout` scope](docs/design/windows_process_signals.md#toybox-timeout-sig-05).
+  deadline. See the [Windows `timeout` scope](docs/design/windows_process_signals.md#toybox-timeout-sig-05);
+  a console-signal path for such programs is queued as
+  [JOB-02](TODO.md#interactive-job-control-deferred-until-its-an-actual-priority).
 - Interactive POSIX job control remains deferred. The project mksh build does
   not claim full foreground/background stop/resume semantics; see
   [`docs/design/job_control.md`](docs/design/job_control.md).
@@ -629,7 +639,8 @@ The [0.5.0 release queue is closed](HISTORY.md#close-the-dev-sdk-050-release-que
 The [Dev SDK ABI gate](docs/guides/sdk_ci.md#abi-gate-against-the-signed-baseline)
 checks candidates against the signed 0.5.0 baseline, and the Linux `libc.so`
 [exports an explicit list](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01).
-The [DNS resolver extension](TODO.md#dns-resolver-extension) is in progress. The
+Nothing is in progress; the remaining resolver features wait for a consumer
+([PAL-EXT-02](TODO.md#consumer-driven-crtpal-extensions)). The
 real `crt-cli.exe` Windows cancellation replay remains open as
 [SDK-04](TODO.md#sdk-workflow-beyond-the-first-preview).
 Broader ABI and loader/device coverage, SQLite/libpng, application deployment

@@ -13,6 +13,26 @@ substantive update.
 
 ## 2026-12-08
 
+### curl port test resolves `example.com` on Windows (PAL-EXT-02)
+
+The last open DNS check: CI runs neither `port-rebuild-curl` nor `port-test-curl`, and no Windows run had resolved
+a name through libcurl since the resolver moved to `libc/src/dns.c` and Windows began asking its own resolver.
+On Windows 11/x64 (`windows-host-ninja-debug`, `main` at `451047af`), `port-rebuild-curl` succeeded and
+`port-test-curl` passed both tests, each fetching `http://example.com/` and `https://example.com/` by name:
+
+```
+curl_http_roundtrip_test: ok http=200 https=200    (http-roundtrip-static, 0.5 s)
+curl_http_roundtrip_test: ok http=200 https=200    (http-roundtrip-shared, 0.4 s)
+```
+
+`port-rebuild-curl` alone was not enough. The shared install prefix had no `libz.a` and no static mbedTLS
+libraries (only `libz.so` and the DLL import libraries), the zlib and mbedTLS install stamps made the build skip
+them, and `http-roundtrip-static` failed to link. `port-rebuild-zlib`, `port-rebuild-mbedtls` and
+`port-rebuild-curl` together produced them and the test then passed; the cause of the earlier gap was not traced.
+
+One run on one machine with a working network and DNS: no private-name, failover or IPv6 case was exercised, and
+Windows ARM64 was not run. Logs are in `out/curl-windows-20261208/` (not committed).
+
 ### Take DNS servers from the host (PAL-EXT-02)
 
 The built-in resolver used one IPv4 `nameserver` and otherwise `8.8.8.8`, so on
@@ -54,7 +74,7 @@ Hosted CI ([PR #64](https://github.com/webos21/crt/pull/64),
 [run](https://github.com/webos21/crt/actions/runs/47977401292)) passed on all
 five hosts, with `dns_client_test` running on Windows x64/arm64 and Linux
 amd64/arm64. No Windows run resolved a name through libcurl; that check is in
-[TODO](TODO.md#dns-resolver-extension).
+[the later Windows run](#curl-port-test-resolves-examplecom-on-windows-pal-ext-02).
 
 ### Export an explicit symbol list from the Linux libc.so (P1-01)
 

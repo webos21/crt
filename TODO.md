@@ -68,14 +68,7 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
 
-### DNS resolver extension
-
-- [ ] **PAL-EXT-02** AAAA lookups, TCP fallback and
-  [server selection](HISTORY.md#take-dns-servers-from-the-host-pal-ext-02) are
-  done. Still open: on a Windows host, run `port-rebuild-curl` and
-  `port-test-curl` (they reach `example.com` by name; CI runs neither). Linux
-  [search domains, caching and `/etc/hosts`](docs/design/dns_resolver.md#not-covered)
-  wait for a consumer that needs them.
+Nothing is in progress.
 
 ## Planned
 
@@ -132,6 +125,11 @@ Replay basis:
 These are not automatic CLI prerequisites. Require a real consumer and
 targeted regression evidence.
 
+- [ ] **PAL-EXT-02** Extend the built-in DNS resolver only for a concrete consumer: Linux
+  [search domains, `options`, caching and `/etc/hosts`](docs/design/dns_resolver.md#not-covered).
+  AAAA lookups, TCP fallback and host server selection are done, and the curl port test passes on Windows
+  ([evidence](HISTORY.md#curl-port-test-resolves-examplecom-on-windows-pal-ext-02)). A host with a local caching
+  resolver already gets these from it.
 - [ ] **PAL-EXT-03** Extend Windows AF_UNIX only for a concrete consumer: datagrams/abstract
   names, seqpacket MSG_PEEK, framed-stream ancillary messages, additional fd
   kinds, socket dup and CRT-path address reporting. Preserve accepted stream/
