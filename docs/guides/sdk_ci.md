@@ -158,6 +158,16 @@ only in a reviewed commit that cites the release record.
 `sdk-integration` runs the gate on all five hosts and keeps the report as an
 artifact. That workflow is not a required check.
 
+On Linux it then runs
+[`tools/test_dev_sdk_old_consumers.py`](../../tools/test_dev_sdk_old_consumers.py):
+shared C and C++ programs built with the baseline SDK, run with only `libc.so`
+replaced by the candidate's. Rebuilt consumers cannot show that a dropped export
+breaks already built ones.
+
+```bash
+python3 tools/test_dev_sdk_old_consumers.py --baseline <gate output>/baseline/dev --candidate <candidate SDK> --output <new directory>
+```
+
 ## Releasing a Dev SDK (`sdk-release.yml`)
 
 CI success is necessary, never publication authority. The workflow is manual (`workflow_dispatch`) and `dry_run` defaults to **true**.

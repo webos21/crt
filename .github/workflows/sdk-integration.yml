@@ -80,7 +80,7 @@ jobs:
           python -m unittest discover -s tools -p "test_ci_sdk_release.py"
           python -m unittest discover -s tools -p "test_ci_sdk_cli_smoke.py"
           python -m unittest tools.test_sdk_workflows tools.test_crt_port_build_env tools.test_macos_deployment_target
-          python -m unittest tools.test_dev_sdk_abi_gate tools.test_compare_dev_sdk_elf_abi tools.test_compare_dev_sdk_macho_abi tools.test_compare_dev_sdk_pe_abi
+          python -m unittest tools.test_dev_sdk_abi_gate tools.test_compare_dev_sdk_elf_abi tools.test_compare_dev_sdk_macho_abi tools.test_compare_dev_sdk_pe_abi tools.test_dev_sdk_old_consumers_unit
 
   sdk:
     name: sdk (${{ matrix.host }})
@@ -285,6 +285,15 @@ jobs:
           python tools/dev_sdk_abi_gate.py
           --candidate "$RUNNER_TEMP/sdk-extracted/dev"
           --output "$RUNNER_TEMP/sdk-abi"
+
+      - name: Run programs built with the signed baseline SDK against the new libc.so (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: >
+          python tools/test_dev_sdk_old_consumers.py
+          --baseline "$RUNNER_TEMP/sdk-abi/baseline/dev"
+          --candidate "$RUNNER_TEMP/sdk-extracted/dev"
+          --output "$RUNNER_TEMP/sdk-old-consumers"
 
       - name: Summarize the ABI comparison
         if: always()
