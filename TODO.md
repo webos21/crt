@@ -70,19 +70,14 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ### DNS resolver extension
 
-- [ ] **PAL-EXT-02** Extend the Linux/Windows built-in DNS resolver in a
-  separate change. Start with a concrete consumer and check Bionic's
-  `getaddrinfo()` contract. First cover AAAA lookups and TCP fallback for
-  truncated UDP responses. Before adding search domains and caching, define
-  how the resolver uses host DNS settings and avoids sending private names to
-  a public fallback. Verify deterministic resolver cases and the affected
-  consumer on Linux and Windows; keep macOS's system-resolver path unchanged
-  ([network port evidence](docs/porting/porting_status.md#curl)).
-  AAAA, TCP fallback and the Linux checks are
-  [done](HISTORY.md#resolve-aaaa-records-and-truncated-answers-pal-ext-02);
-  Windows verification is open, and
-  [server selection](docs/design/dns_resolver.md#server-selection-and-what-is-missing)
-  comes before search domains or caching.
+- [ ] **PAL-EXT-02** AAAA lookups and TCP fallback are
+  [done](HISTORY.md#resolve-aaaa-records-and-truncated-answers-pal-ext-02).
+  Still open: on a Windows host, run `port-rebuild-curl` and `port-test-curl`
+  (they reach `example.com` by name; CI runs neither). Before adding search
+  domains or caching, fix
+  [server selection](docs/design/dns_resolver.md#server-selection-and-what-is-missing):
+  use the host's DNS settings and do not send private names to a public
+  fallback.
 
 ## Planned
 

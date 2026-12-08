@@ -31,6 +31,12 @@ truncated names against a fake server in an isolated network namespace, and
 fetched `http://example.com/` through the host's DNS. This host has no IPv6
 route, so no live IPv6 connection was made. The curl port was not rebuilt.
 
+Hosted CI ([PR #64](https://github.com/webos21/crt/pull/64),
+[run](https://github.com/webos21/crt/actions/runs/47977401292)) passed on all
+five hosts, with `dns_client_test` running on Windows x64/arm64 and Linux
+amd64/arm64. No Windows run resolved a name through libcurl; that check is in
+[TODO](TODO.md#dns-resolver-extension).
+
 ### Export an explicit symbol list from the Linux libc.so (P1-01)
 
 `CRT_1.0 { global: *; }` made every external name of `libc.so` public, including
