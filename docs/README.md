@@ -24,6 +24,7 @@ Current work is in [TODO](../TODO.md); completed work is in
 
 ## Architecture, ABI boundaries, and policy
 
+- [Built-in DNS Resolver](design/dns_resolver.md)
 - [C++ Runtime](design/cxx_runtime.md)
 - [CRT SDK Development Contract](design/sdk_development_contract.md)
 - [Independent Host Tools Contract](design/host_tools_contract.md)

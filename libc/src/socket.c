@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include <private/crt_atomic.h>
+#include <private/crt_dns.h>
 #include <private/crt_fd_table.h>
 #include <private/crt_seqpacket.h>
 #include <private/crt_tls.h>
@@ -2051,286 +2052,6 @@ static int parse_service(const char* service, in_port_t* port) {
   return 0;
 }
 
-/* --- Minimal DNS client -----------------------------------------------
- * getaddrinfo() previously only handled literal numeric IP addresses
- * (via inet_pton()) -- there was no real hostname resolution at all, a
- * gap invisible until curl (the first port in this project's own queue
- * to actually reach out to a real internet hostname rather than a
- * self-contained local round trip) needed it for real: a direct
- * getaddrinfo("example.com", ...) call returned EAI_NONAME immediately,
- * root-caused by reading this function's own source, not guessed.
- *
- * Scoped deliberately: a single synchronous UDP query for an A (IPv4)
- * record, with a couple of retries and a short timeout -- not the full
- * DNS client a real system resolver is (no AAAA/IPv6, no TCP fallback
- * for truncated responses, no search-domain suffix handling, no
- * caching). Sufficient for curl's own basic HTTP/HTTPS needs, the
- * immediate reason this was needed; a fuller resolver can grow from
- * here if a future port needs more.
- */
-#define CRT_DNS_PORT 53
-#define CRT_DNS_TIMEOUT_SEC 5
-#define CRT_DNS_MAX_RETRIES 2
-#define CRT_DNS_MSG_SIZE 512
-
-/* Finds the first "nameserver X.X.X.X" line in /etc/resolv.conf. Falls
- * back to a public resolver (Google's 8.8.8.8) if the file is missing,
- * unreadable, or has no usable nameserver line -- the real, correct
- * source on Linux/macOS (which both ship a real /etc/resolv.conf this
- * PAL's own open()/read() can read directly, being real POSIX file
- * I/O against the real host filesystem), and a documented, deliberate
- * simplification on Windows (which has no such file at all -- a fuller
- * fix would query the OS's own configured adapter DNS servers via
- * IPHLPAPI's GetNetworkParams(), not attempted this pass since a
- * public resolver already works correctly from any host with a normal
- * internet connection, which is what this PAL's own port-build/fetch
- * machinery already depends on anyway). */
-static void dns_get_nameserver(struct in_addr* out) {
-  int fd;
-  char buf[4096];
-  ssize_t n;
-  size_t total = 0;
-  char* line;
-  char* saveptr = 0;
-
-  out->s_addr = 0;
-  fd = open("/etc/resolv.conf", O_RDONLY);
-  if (fd >= 0) {
-    while (total < sizeof(buf) - 1) {
-      n = read(fd, buf + total, sizeof(buf) - 1 - total);
-      if (n <= 0) {
-        break;
-      }
-      total += (size_t)n;
-    }
-    close(fd);
-    buf[total] = 0;
-
-    line = strtok_r(buf, "\n", &saveptr);
-    while (line != 0) {
-      while (*line == ' ' || *line == '\t') {
-        ++line;
-      }
-      if (strncmp(line, "nameserver", 10) == 0 && (line[10] == ' ' || line[10] == '\t')) {
-        char* p = line + 10;
-        char ipbuf[64];
-        size_t i = 0;
-        while (*p == ' ' || *p == '\t') {
-          ++p;
-        }
-        while (*p != 0 && *p != ' ' && *p != '\t' && *p != '\r' && i < sizeof(ipbuf) - 1) {
-          ipbuf[i++] = *p++;
-        }
-        ipbuf[i] = 0;
-        if (inet_pton(AF_INET, ipbuf, out) == 1) {
-          return;
-        }
-      }
-      line = strtok_r(0, "\n", &saveptr);
-    }
-  }
-  inet_pton(AF_INET, "8.8.8.8", out);
-}
-
-/* Encodes `hostname` as DNS QNAME (length-prefixed labels, root-
- * terminated) plus a QTYPE=A/QCLASS=IN question, appended after a
- * standard 12-byte header with RD (recursion desired) set. */
-static int dns_build_query(unsigned char* buf, size_t buf_size, const char* hostname, uint16_t query_id, size_t* out_len) {
-  size_t pos;
-  const char* p;
-
-  if (buf_size < 12) {
-    return -1;
-  }
-  buf[0] = (unsigned char)(query_id >> 8);
-  buf[1] = (unsigned char)(query_id & 0xffU);
-  buf[2] = 0x01; /* RD */
-  buf[3] = 0x00;
-  buf[4] = 0x00;
-  buf[5] = 0x01; /* QDCOUNT=1 */
-  buf[6] = 0x00;
-  buf[7] = 0x00; /* ANCOUNT=0 */
-  buf[8] = 0x00;
-  buf[9] = 0x00; /* NSCOUNT=0 */
-  buf[10] = 0x00;
-  buf[11] = 0x00; /* ARCOUNT=0 */
-  pos = 12;
-
-  p = hostname;
-  while (*p != 0) {
-    const char* label_start = p;
-    size_t label_len;
-    while (*p != 0 && *p != '.') {
-      ++p;
-    }
-    label_len = (size_t)(p - label_start);
-    if (label_len == 0 || label_len > 63 || pos + 1 + label_len > buf_size) {
-      return -1;
-    }
-    buf[pos++] = (unsigned char)label_len;
-    memcpy(buf + pos, label_start, label_len);
-    pos += label_len;
-    if (*p == '.') {
-      ++p;
-    }
-  }
-  if (pos + 1 > buf_size) {
-    return -1;
-  }
-  buf[pos++] = 0; /* root label */
-  if (pos + 4 > buf_size) {
-    return -1;
-  }
-  buf[pos++] = 0x00;
-  buf[pos++] = 0x01; /* QTYPE=A */
-  buf[pos++] = 0x00;
-  buf[pos++] = 0x01; /* QCLASS=IN */
-  *out_len = pos;
-  return 0;
-}
-
-/* Advances past one DNS NAME field (either a length-prefixed label
- * sequence or a 2-byte compression pointer -- 0xC0 high bits), without
- * following/decoding compression pointers: this resolver only ever
- * needs to skip past NAMEs (the question echoed back, and each answer
- * record's own NAME) to reach the fixed-layout fields after them, never
- * to reconstruct the actual name string. */
-static int dns_skip_name(const unsigned char* buf, size_t buf_len, size_t pos, size_t* out_pos) {
-  while (pos < buf_len) {
-    unsigned char len = buf[pos];
-    if (len == 0) {
-      *out_pos = pos + 1;
-      return 0;
-    }
-    if ((len & 0xc0U) == 0xc0U) {
-      if (pos + 2 > buf_len) {
-        return -1;
-      }
-      *out_pos = pos + 2;
-      return 0;
-    }
-    pos += 1 + (size_t)len;
-  }
-  return -1;
-}
-
-/* Parses a DNS response for the first A-record answer, verifying the
- * query ID echoes back, the response flag is set, and RCODE is 0
- * (success). Only IPv4 (TYPE=A/CLASS=IN, 4-byte RDATA) answers are
- * recognized -- see this DNS client's own top-of-section comment for
- * the deliberate AAAA/IPv6 scoping decision. */
-static int dns_parse_response(const unsigned char* buf, size_t buf_len, uint16_t expected_id, struct in_addr* out) {
-  uint16_t id, flags, qdcount, ancount;
-  size_t pos;
-  int i;
-
-  if (buf_len < 12) {
-    return -1;
-  }
-  id = (uint16_t)((buf[0] << 8) | buf[1]);
-  if (id != expected_id) {
-    return -1;
-  }
-  flags = (uint16_t)((buf[2] << 8) | buf[3]);
-  if ((flags & 0x8000U) == 0 || (flags & 0x000fU) != 0) {
-    return -1; /* not a response, or a nonzero RCODE (real failure) */
-  }
-  qdcount = (uint16_t)((buf[4] << 8) | buf[5]);
-  ancount = (uint16_t)((buf[6] << 8) | buf[7]);
-
-  pos = 12;
-  for (i = 0; i < qdcount; ++i) {
-    if (dns_skip_name(buf, buf_len, pos, &pos) != 0 || pos + 4 > buf_len) {
-      return -1;
-    }
-    pos += 4; /* QTYPE + QCLASS */
-  }
-
-  for (i = 0; i < ancount; ++i) {
-    uint16_t type, cls, rdlength;
-    if (dns_skip_name(buf, buf_len, pos, &pos) != 0 || pos + 10 > buf_len) {
-      return -1;
-    }
-    type = (uint16_t)((buf[pos] << 8) | buf[pos + 1]);
-    cls = (uint16_t)((buf[pos + 2] << 8) | buf[pos + 3]);
-    rdlength = (uint16_t)((buf[pos + 8] << 8) | buf[pos + 9]);
-    pos += 10;
-    if (pos + rdlength > buf_len) {
-      return -1;
-    }
-    if (type == 1 && cls == 1 && rdlength == 4) {
-      memcpy(&out->s_addr, buf + pos, 4);
-      return 0;
-    }
-    pos += rdlength;
-  }
-  return -1;
-}
-
-/* Top-level synchronous resolve: builds a query, sends it over UDP to
- * the configured nameserver, and waits (via select(), so a nameserver
- * that never responds can't hang this function forever the way the
- * very first version of this fix -- discovered live, not planned --
- * would have) up to CRT_DNS_TIMEOUT_SEC per attempt, retrying up to
- * CRT_DNS_MAX_RETRIES times before giving up. */
-static int dns_resolve_hostname(const char* hostname, struct in_addr* out) {
-  struct in_addr nameserver;
-  int sock;
-  struct sockaddr_in server_addr;
-  unsigned char query[CRT_DNS_MSG_SIZE];
-  unsigned char response[CRT_DNS_MSG_SIZE];
-  size_t query_len;
-  uint16_t query_id;
-  int attempt;
-  int result = -1;
-
-  dns_get_nameserver(&nameserver);
-
-  query_id = (uint16_t)(random() & 0xffffL);
-  if (dns_build_query(query, sizeof(query), hostname, query_id, &query_len) != 0) {
-    return -1;
-  }
-
-  sock = socket(AF_INET, SOCK_DGRAM, 0);
-  if (sock < 0) {
-    return -1;
-  }
-
-  memset(&server_addr, 0, sizeof(server_addr));
-  server_addr.sin_family = AF_INET;
-  server_addr.sin_port = htons(CRT_DNS_PORT);
-  server_addr.sin_addr = nameserver;
-
-  for (attempt = 0; attempt < CRT_DNS_MAX_RETRIES && result != 0; ++attempt) {
-    fd_set readfds;
-    struct timeval tv;
-    ssize_t received;
-    int sel;
-
-    if (sendto(sock, query, query_len, 0, (struct sockaddr*)&server_addr, sizeof(server_addr)) < 0) {
-      continue;
-    }
-
-    FD_ZERO(&readfds);
-    FD_SET(sock, &readfds);
-    tv.tv_sec = CRT_DNS_TIMEOUT_SEC;
-    tv.tv_usec = 0;
-    sel = select(sock + 1, &readfds, 0, 0, &tv);
-    if (sel <= 0) {
-      continue; /* timed out or interrupted -- retry */
-    }
-
-    received = recvfrom(sock, response, sizeof(response), 0, 0, 0);
-    if (received < 12) {
-      continue;
-    }
-    result = dns_parse_response(response, (size_t)received, query_id, out);
-  }
-
-  close(sock);
-  return result;
-}
-
 /* One result: a heap addrinfo owning a heap sockaddr, as freeaddrinfo() releases it. */
 static struct addrinfo* new_addrinfo(int family, const void* sockaddr, socklen_t sockaddr_len,
                                      int socktype, int protocol) {
@@ -2355,10 +2076,9 @@ static struct addrinfo* new_addrinfo(int family, const void* sockaddr, socklen_t
  * AF_INET6/sockaddr_in6/option translation at their socket boundary. */
 #define CRT_GETADDRINFO_IPV6 1
 
-#if defined(CRT_TARGET_OS_WINDOWS)
+#if !defined(CRT_TARGET_OS_MACOS)
 /* RFC 6761: "localhost" and "*.localhost" name the loopback interface and are answered without a
- * resolver, so the answer does not depend on the A-record client below (which carries no AAAA query,
- * and on Windows has no hosts file behind it). */
+ * resolver, so they are never sent to a DNS server (the built-in one reads no hosts file). */
 static int is_localhost_name(const char* node) {
   size_t length = strlen(node);
   static const char suffix[] = ".localhost";
@@ -2373,7 +2093,6 @@ static int is_localhost_name(const char* node) {
 }
 #endif
 
-#if defined(CRT_TARGET_OS_MACOS)
 static void addrinfo_append(struct addrinfo** head, struct addrinfo** tail, struct addrinfo* item) {
   if (*head == 0) {
     *head = item;
@@ -2383,6 +2102,7 @@ static void addrinfo_append(struct addrinfo** head, struct addrinfo** tail, stru
   *tail = item;
 }
 
+#if defined(CRT_TARGET_OS_MACOS)
 /* Resolves a host name with the macOS system resolver (libsystem_info) and returns every result
  * of the requested family as Bionic-shaped addrinfo entries. The host names are the only thing
  * taken from the host: families, sockaddr layouts, flags and the port are this libc's. Returns 0
@@ -2522,6 +2242,47 @@ static int parse_ipv6_literal(const char* node, struct in6_addr* addr, uint32_t*
   return 1;
 }
 
+/* Not a literal: ask the built-in resolver (dns.c) and make one entry per address, in its order. */
+static int resolve_with_dns(const char* node, int family, int flags, int socktype, int protocol, in_port_t port,
+                            struct addrinfo** res) {
+  struct crt_dns_address found[2 * CRT_DNS_MAX_ADDRESSES];
+  struct addrinfo* head = 0;
+  struct addrinfo* tail = 0;
+  size_t count = 0;
+  size_t i;
+  int result = __crt_dns_lookup(node, family, flags, found, sizeof(found) / sizeof(found[0]), &count);
+
+  if (result != 0) {
+    return result;
+  }
+  for (i = 0; i < count; ++i) {
+    struct addrinfo* item;
+
+    if (found[i].family == AF_INET) {
+      struct sockaddr_in addr4;
+      memset(&addr4, 0, sizeof(addr4));
+      addr4.sin_family = AF_INET;
+      addr4.sin_port = port;
+      memcpy(&addr4.sin_addr, found[i].bytes, 4);
+      item = new_addrinfo(AF_INET, &addr4, (socklen_t)sizeof(addr4), socktype, protocol);
+    } else {
+      struct sockaddr_in6 addr6;
+      memset(&addr6, 0, sizeof(addr6));
+      addr6.sin6_family = AF_INET6;
+      addr6.sin6_port = port;
+      memcpy(&addr6.sin6_addr, found[i].bytes, 16);
+      item = new_addrinfo(AF_INET6, &addr6, (socklen_t)sizeof(addr6), socktype, protocol);
+    }
+    if (item == 0) {
+      freeaddrinfo(head);
+      return EAI_MEMORY;
+    }
+    addrinfo_append(&head, &tail, item);
+  }
+  *res = head;
+  return 0;
+}
+
 int getaddrinfo(
     const char* node,
     const char* service,
@@ -2606,7 +2367,7 @@ int getaddrinfo(
   if ((flags & AI_NUMERICHOST) != 0) {
     return EAI_NONAME;
   }
-#if defined(CRT_TARGET_OS_WINDOWS)
+#if !defined(CRT_TARGET_OS_MACOS)
   if (is_localhost_name(node)) {
     struct addrinfo* first = 0;
     struct addrinfo* second = 0;
@@ -2639,20 +2400,14 @@ int getaddrinfo(
     return 0;
   }
 #endif
-  /* Not a literal -- a real DNS lookup (the A-record client above) before giving up. It carries no
-   * AAAA query, so an IPv6-only request for a name has nothing to answer with. */
+#if defined(CRT_TARGET_OS_MACOS)
+  /* The built-in resolver is only the fallback here and stays IPv4. */
   if (family == AF_INET6) {
     return EAI_NONAME;
   }
-  if (dns_resolve_hostname(node, &addr4.sin_addr) != 0) {
-    return EAI_NONAME;
-  }
-  item = new_addrinfo(AF_INET, &addr4, (socklen_t)sizeof(addr4), socktype, protocol);
-  if (item == 0) {
-    return EAI_MEMORY;
-  }
-  *res = item;
-  return 0;
+  family = AF_INET;
+#endif
+  return resolve_with_dns(node, family, flags, socktype, protocol, port, res);
 }
 
 void freeaddrinfo(struct addrinfo* res) {
@@ -2671,6 +2426,8 @@ const char* gai_strerror(int errcode) {
       return "Success";
     case EAI_BADFLAGS:
       return "Bad flags";
+    case EAI_NODATA:
+      return "No address associated with hostname";
     case EAI_NONAME:
       return "Name or service not known";
     case EAI_AGAIN:
