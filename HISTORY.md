@@ -13,6 +13,28 @@ substantive update.
 
 ## 2026-12-08
 
+### Keep one CRT in the SDK's executables (LINK-01)
+
+Two SDK executables carried a static libc and also loaded the shared one through
+SDK libraries: `bin/curl` (via `libcurl`) and, in the isolated `04-gfx-media`
+stage, `crtgfx_skia_gpu_window_demo` (via `libcrtgfx_skia`; only macOS had named
+the shared libc there). The [curl recipe](porting/recipes/curl.json) now links
+the tool and its shared round-trip test with the shared runtime, in the build and
+install steps only. The demo links the static bridge on Linux and Windows.
+`verify_dist.py` rejects a Linux or Windows executable that reaches the shared
+libc only through a packaged library
+([boundary rules](docs/design/host_abi_firewall.md)); the macOS audit no longer
+allows `bin/curl`.
+
+Linux/x86_64: the new check reported both executables in SDKs built before the
+change. A rebuilt Development SDK passes it, its `bin/curl` has no `malloc` of
+its own and fetched `http://example.com/`, and both curl round-trip tests passed.
+The stage CMake project, built against a copied in-tree `04-gfx-media` SDK, now
+passes it too, and the demo presented 5 Vulkan frames. macOS and Windows are not
+yet built, and no isolated stage was rebuilt through its driver. The published
+0.5.0 SDKs keep the old `bin/curl`. The uninstalled
+`crtgfx_skia_raster_smoke` stage test still mixes both on Linux and Windows.
+
 ### curl port test resolves `example.com` on Windows (PAL-EXT-02)
 
 The last open DNS check: CI runs neither `port-rebuild-curl` nor `port-test-curl`, and no Windows run had resolved

@@ -164,7 +164,11 @@ Internal `libc.so` names are local, so a process that links `libc.a` into the
 executable and also loads `libc.so` (through a shared SDK library) has two
 private states: public names still resolve to the executable's copy, but code
 running inside `libc.so` now uses its own internals. Linking one CRT per process
-is the supported layout.
+is the supported layout. `tools/verify_dist.py` rejects a Linux or Windows
+executable that reaches the shared libc only through a packaged library, and
+[`tools/audit_macos_bindings.py`](../../tools/audit_macos_bindings.py) rejects
+the Mach-O form. A shared SDK library therefore needs a shared-runtime
+executable (`CRT_RUNTIME_LINKAGE=shared`).
 
 ## Future-boundary acceptance checklist
 
