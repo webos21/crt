@@ -831,9 +831,13 @@ target_compile_definitions(crtgfx_skia_gpu_window_demo PRIVATE
   "CRT_SKIA_FONTS_DIR=\"${CRTGFX_ROOT}/assets/fonts\"")
 target_include_directories(crtgfx_skia_gpu_window_demo PRIVATE
   "${CRTGFX_ROOT}/tests" "${CRTGFX_SKIA_ROOT}")
-target_link_libraries(crtgfx_skia_gpu_window_demo PRIVATE crtgfx_skia_shared)
+# One libc per process: macOS links the shared bridge and the libc it loads. Linux and Windows executables use
+# the static runtime, so they link the static bridge (as the in-tree demo does).
 if(CRT_STAGE_SHARED_LIBC_LINK)
+  target_link_libraries(crtgfx_skia_gpu_window_demo PRIVATE crtgfx_skia_shared)
   target_link_options(crtgfx_skia_gpu_window_demo PRIVATE "${CRT_STAGE_SHARED_LIBC_LINK}")
+else()
+  target_link_libraries(crtgfx_skia_gpu_window_demo PRIVATE crtgfx_skia crtmedia)
 endif()
 
 # Installed, normalized end-to-end bridge acceptance binary. It links both

@@ -3,8 +3,9 @@
 
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from crt_elf import needed_libraries
+from crt_elf import interpreter, needed_libraries
 from crt_pe import imported_libraries
+from crt_pe import is_executable as pe_is_executable
 from crt_macho import MH_MAGIC, MH_MAGIC_64
 from crt_macho import dependencies as macho_dependencies
 from crt_macho import dylib_id as macho_dylib_id
@@ -80,6 +81,43 @@ def _is_target_binary(path: Path, target_os: str) -> bool:
     if target_os == "macos":
         return magic in _MACHO_MAGICS
     return False
+
+
+_SHARED_LIBC = {"linux": "libc.so", "windows": "libc.dll"}
+
+
+def mixed_runtime_executables(dist: Path, target_os: str) -> list[str]:
+    """Executables that load the shared CRT libc through a packaged library without linking it themselves.
+
+    Such an executable carries its own static libc, so the process has two copies of the allocator, the pthread
+    registry and every other libc internal (docs/design/host_abi_firewall.md). macOS is checked by symbol binding
+    instead (tools/audit_macos_bindings.py)."""
+    libc = _SHARED_LIBC.get(target_os)
+    if libc is None:
+        return []
+    normalize = str.lower if target_os == "windows" else str
+    binaries = {path: [normalize(name) for name in binary_dependencies(path, target_os)]
+                for path in dist.rglob("*") if path.is_file() and _is_target_binary(path, target_os)}
+    packaged: dict[str, set[str]] = {}
+    for path, dependencies in binaries.items():
+        packaged.setdefault(normalize(path.name), set()).update(dependencies)
+
+    failures = []
+    for path, direct in binaries.items():
+        executable = pe_is_executable(path) if target_os == "windows" else interpreter(path) is not None
+        if not executable or libc in direct:
+            continue
+        pending = [(name, name) for name in direct]
+        seen = set()
+        while pending:
+            name, through = pending.pop()
+            if name == libc:
+                failures.append(f"{path.relative_to(dist).as_posix()} -> {through}")
+                break
+            if name not in seen:
+                seen.add(name)
+                pending.extend((dependency, through) for dependency in packaged.get(name, ()))
+    return sorted(failures)
 
 
 def validate_binary_dependencies(dist: Path, manifest: dict) -> None:
@@ -167,3 +205,7 @@ def validate_binary_dependencies(dist: Path, manifest: dict) -> None:
                         "@loader_path/@executable_path RPATH (stale after any future move)")
     if failures:
         raise SystemExit("unresolved packaged binary dependencies:\n  " + "\n  ".join(failures))
+    mixed = mixed_runtime_executables(dist, target_os)
+    if mixed:
+        raise SystemExit("executables with a static libc that also load the shared one (link the shared "
+                         "runtime, or only static libraries):\n  " + "\n  ".join(mixed))
