@@ -2959,3 +2959,10 @@ Host: Linux/x86_64, LLVM 21.
 
 Binaries outside the SDK that declared an internal name themselves would no
 longer load. Linux/aarch64 has not run.
+
+**Header-declared exports on the other hosts.** The same check, without the
+export list, covers `libc.dylib` and `libc.dll`. Run on Linux against the signed
+0.5.0 binaries and their CRT headers, it finds no gap among about 890
+declarations on Windows/x64, Windows/arm64 and macOS/arm64; with `libm.dll` in
+place of `libc.dll` it fails. Those two libraries still export their internal
+names ([ABI-01](../../TODO.md#shared-libc-exports-on-macos-and-windows)).

@@ -143,6 +143,17 @@ Replay basis:
   [curl recipe](porting/recipes/curl.json), check the other SDK executables on
   every host for the same layout, and add a distribution check that rejects it.
 
+#### Shared libc exports on macOS and Windows
+
+- [ ] **ABI-01** Export only a public list from `libc.dylib` and `libc.dll`,
+  as [P1-01](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01)
+  did for ELF. The signed 0.5.0 libraries export 190 and 197 `__crt_*` names.
+  Not urgent: Mach-O two-level namespace and PE per-DLL imports keep these names
+  from capturing a host library's references. Survey first which internal names
+  porting shims, upper runtimes and SDK programs link on each host, then build
+  the list from [libc.map.txt](libc/libc.map.txt) plus those, and review the
+  [ABI gate](docs/guides/sdk_ci.md#abi-gate-against-the-signed-baseline) report.
+
 #### Consumer-driven CRT/PAL extensions
 
 These are not automatic CLI prerequisites. Require a real consumer and

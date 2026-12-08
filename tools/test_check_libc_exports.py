@@ -41,6 +41,15 @@ class Check(unittest.TestCase):
         self.assertIn("pselect", found[0])
         self.assertIn("leak", found[1])
 
+    def test_without_a_manifest_only_the_gap_is_reported(self):
+        found = check.problems(None, {"a", "extra"}, {"a", "pselect"}, {"a", "pselect"})
+        self.assertEqual(1, len(found), found)
+        self.assertIn("pselect", found[0])
+
+    def test_names_are_compared_as_c_spells_them(self):
+        self.assertEqual(("_Exit", "__errno", "open"), (check.c_name("__Exit", "macos"),
+                         check.c_name("___errno", "macos"), check.c_name("open@@CRT_1.0", "linux")))
+
     def test_a_matching_library_has_no_problems(self):
         self.assertEqual([], check.problems(["a"], {"a", "CRT_1.0"}, {"a", "sin"}, {"a", "internal"}))
 

@@ -2,7 +2,7 @@
 #
 # Names are listed one by one: a symbol that is not here is local to libc.so, and a listed name that libc does not
 # define fails the link. tools/check_libc_exports.py (CTest) fails when a public header declares something libc.a
-# defines that is not exported. libc.a is not affected.
+# defines that is not exported (it checks that part on macOS and Windows too). libc.a is not affected.
 #
 # Add a name when it is one of:
 #   1. a public (LIBC*, not LIBC_PRIVATE/LIBC_PLATFORM) symbol of Android Bionic's libc/libc.map.txt;

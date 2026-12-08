@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""Check the ELF libc.so export manifest (libc/libc.map.txt) against what was built.
+"""Check what the shared libc (libc.so, libc.dylib or libc.dll) exports against the build.
 
-Two ways the manifest can go wrong, neither of which a static link notices:
+On every host: a function or object that a public header declares and the static libc defines must be exported by the
+shared libc. The two have separate source lists, so a static link does not notice such a gap.
 
-  * a function or object that a public header declares and libc.a defines is missing from libc.so, because it was
-    never added to the manifest (or to the shared library's sources);
-  * libc.so exports a name the manifest does not list.
-
-Names listed in the manifest but not defined already fail the link (--no-undefined-version).
+On Linux, with --manifest: libc.so exports only what the export list libc/libc.map.txt names. Names listed but not
+defined already fail the link (--no-undefined-version).
 """
 
 import argparse
@@ -16,6 +14,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+
+from crt_pe import exported_symbols as pe_exports
 
 VERSION = "CRT_1.0"
 # Header trees that describe other platforms' surfaces rather than this libc.
@@ -48,29 +48,46 @@ def declared_names(tree):
     return names
 
 
-def header_names(cc, include):
+def header_names(cc, include, target=None):
     resource = subprocess.check_output([cc, "-print-resource-dir"], text=True).strip()
-    base = [cc, "-nostdinc", "-isystem", str(include), "-isystem", resource + "/include", "-D_GNU_SOURCE",
+    base = [cc, *(["--target=" + target] if target else []), "-nostdinc", "-isystem", str(include), "-isystem", resource + "/include", "-D_GNU_SOURCE",
             "-std=gnu11", "-fsyntax-only", "-x", "c"]
     headers = sorted(path.relative_to(include).as_posix() for path in include.rglob("*.h")
                      if path.relative_to(include).parts[0] not in SKIPPED_HEADER_DIRS)
     source = "".join("#include <%s>\n" % header for header in headers)
-    done = subprocess.run(base + ["-Xclang", "-ast-dump=json", "-"], input=source, text=True, capture_output=True)
+    done = subprocess.run(base + ["-Xclang", "-ast-dump=json", "-"], input=source, encoding="utf-8",
+                          errors="replace", capture_output=True)
     if done.returncode:
         raise ValueError("the public headers do not compile together:\n" + done.stderr[:4000])
     return declared_names(json.loads(done.stdout))
 
 
-def symbols(nm, *argv):
-    output = subprocess.check_output([nm, "--format=posix", "--defined-only", "--extern-only", *argv], text=True,
-                                     stderr=subprocess.DEVNULL)
-    return {line.split()[0].split("@")[0] for line in output.splitlines() if line and not line.endswith(":")}
+def c_name(symbol, target_os):
+    """The C-level name: without an ELF version, or without the underscore Mach-O puts in front."""
+    if target_os == "macos":
+        return symbol[1:] if symbol.startswith("_") else symbol
+    return symbol.split("@")[0]
+
+
+def nm_names(nm, path, target_os, dynamic=False):
+    options = (["-P", "-g", "-U"] if target_os == "macos" else
+               ["--format=posix", "--defined-only", "--extern-only", *(["--dynamic"] if dynamic else [])])
+    output = subprocess.check_output([nm, *options, str(path)], text=True, stderr=subprocess.DEVNULL)
+    return {c_name(line.split()[0], target_os) for line in output.splitlines() if line and not line.endswith(":")}
+
+
+def shared_exports(nm, path, target_os):
+    # A PE export table needs no external tool, and nm does not list a DLL's exports.
+    return set(pe_exports(path)) if target_os == "windows" else nm_names(nm, path, target_os, dynamic=True)
 
 
 def problems(listed, exported, declared, defined):
     found = []
     for name in sorted(declared & defined - exported):
-        found.append("declared by a public header and defined in libc.a, but not exported by libc.so: " + name)
+        found.append("declared by a public header and defined in the static libc, but not exported by the shared one: "
+                     + name)
+    if listed is None:
+        return found
     for name in sorted(exported - set(listed) - {VERSION}):
         found.append("exported by libc.so but not listed in the manifest: " + name)
     for name in sorted({name for name in listed if listed.count(name) > 1}):
@@ -80,17 +97,31 @@ def problems(listed, exported, declared, defined):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    for name in ("manifest", "libc-so", "libc-a", "include"):
+    parser.add_argument("--target-os", required=True, choices=("linux", "macos", "windows"))
+    for name in ("shared", "static", "include"):
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--manifest", type=Path, help="the Linux export list")
     parser.add_argument("--cc", required=True)
+    parser.add_argument("--target", help="compiler target triple, when the build sets one")
     parser.add_argument("--nm", required=True)
     args = parser.parse_args(argv)
-    listed = manifest_names(args.manifest.read_text(encoding="utf-8"))
-    exported = symbols(args.nm, "--dynamic", str(args.libc_so))
-    found = problems(listed, exported, header_names(args.cc, args.include), symbols(args.nm, str(args.libc_a)))
+    listed = manifest_names(args.manifest.read_text(encoding="utf-8")) if args.manifest else None
+    exported = shared_exports(args.nm, args.shared, args.target_os)
+    declared = header_names(args.cc, args.include, args.target)
+    if args.target_os == "macos":
+        declared = {c_name(name, "macos") for name in declared}  # clang reports the Mach-O spelling
+    defined = nm_names(args.nm, args.static, args.target_os)
+    # An empty side would make the comparison vacuously pass.
+    if not exported or not declared & defined:
+        print("nothing to compare: %d exports, %d declared and defined" % (len(exported), len(declared & defined)),
+              file=sys.stderr)
+        return 1
+    found = problems(listed, exported, declared, defined)
     for line in found:
         print(line, file=sys.stderr)
-    print("libc.so exports %d names, manifest lists %d, %d problems" % (len(exported - {VERSION}), len(listed), len(found)))
+    print("shared libc exports %d names, %d header-declared definitions checked%s, %d problems" % (
+        len(exported - {VERSION}), len(declared & defined),
+        "" if listed is None else ", manifest lists %d" % len(listed), len(found)))
     return 1 if found else 0
 
 

@@ -152,9 +152,11 @@ dependency. `tools/test_build_stage_04_cache.py` carries positive and negative
 fixtures for that rule. The recent fresh native Linux/aarch64 isolated-stage
 acceptance passed this gate and the direct packaged-binary smoke; this
 tranche's Windows/x86_64 re-run of the fresh `04-gfx-media` distribution also
-passes `verify_dist.py`. Exported symbols have their own two checks: on Linux
-`libc.so` exports only the names in
-[`libc/libc.map.txt`](../../libc/libc.map.txt), and the
+passes `verify_dist.py`. Exported symbols have their own checks. On every host
+[`tools/check_libc_exports.py`](../../tools/check_libc_exports.py) fails when a
+header-declared definition of the static libc is missing from the shared one; on
+Linux `libc.so` also exports only the names in
+[`libc/libc.map.txt`](../../libc/libc.map.txt); and the
 [Dev SDK ABI gate](../guides/sdk_ci.md#abi-gate-against-the-signed-baseline)
 compares every library with the signed baseline.
 
