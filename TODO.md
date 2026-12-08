@@ -78,6 +78,11 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
   a public fallback. Verify deterministic resolver cases and the affected
   consumer on Linux and Windows; keep macOS's system-resolver path unchanged
   ([network port evidence](docs/porting/porting_status.md#curl)).
+  AAAA, TCP fallback and the Linux checks are
+  [done](HISTORY.md#resolve-aaaa-records-and-truncated-answers-pal-ext-02);
+  Windows verification is open, and
+  [server selection](docs/design/dns_resolver.md#server-selection-and-what-is-missing)
+  comes before search domains or caching.
 
 ## Planned
 

@@ -35,7 +35,7 @@ int main(void) {
 
   rc = getaddrinfo("example.com", "80", &hints, &result);
   if (rc != 0) {
-    if (rc == EAI_AGAIN || rc == EAI_FAIL || rc == EAI_NONAME || rc == EAI_SYSTEM) {
+    if (rc == EAI_AGAIN || rc == EAI_FAIL || rc == EAI_NONAME || rc == EAI_NODATA || rc == EAI_SYSTEM) {
       return dns_unavailable_ok(rc);
     }
     return fail("unexpected getaddrinfo error");

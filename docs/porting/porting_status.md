@@ -444,7 +444,8 @@ trust material explicitly.
 
 General CRT/PAL work exposed by curl included:
 
-- real `getaddrinfo()` DNS lookup for A records;
+- real `getaddrinfo()` DNS lookup (A and AAAA with TCP fallback since
+  2026-12-08, see the [resolver notes](../design/dns_resolver.md));
 - `fcntl(F_SETFL, O_NONBLOCK)` behavior for Linux/macOS and then Windows
   pipes/sockets;
 - socket macro/type/header gaps such as `AF_UNIX`, `IN6_IS_ADDR_*`, and

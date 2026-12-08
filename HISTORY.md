@@ -13,6 +13,24 @@ substantive update.
 
 ## 2026-12-08
 
+### Resolve AAAA records and truncated answers (PAL-EXT-02)
+
+The built-in resolver asked for one A record over an unconnected UDP socket,
+failed on a truncated reply and reported every failure as `EAI_NONAME`, so an
+IPv6-only name could not be resolved on Linux or Windows. It moved to
+`libc/src/dns.c`: parallel AAAA and A queries returning all addresses, TCP
+fallback, replies matched against the server, ID and question, and Android's
+error codes. `localhost` is now answered locally on Linux too. Behavior, limits
+and the open server-selection problem are in the
+[resolver notes](docs/design/dns_resolver.md).
+
+Linux/x86_64: `dns_client_test` (fake server) passed 30 repeated runs and the
+169 core C-stage tests passed. A program using the unchanged libcurl 8.21.0
+port, linked with the new `libc.a`, resolved dual-stack, AAAA-only and
+truncated names against a fake server in an isolated network namespace, and
+fetched `http://example.com/` through the host's DNS. This host has no IPv6
+route, so no live IPv6 connection was made. The curl port was not rebuilt.
+
 ### Export an explicit symbol list from the Linux libc.so (P1-01)
 
 `CRT_1.0 { global: *; }` made every external name of `libc.so` public, including

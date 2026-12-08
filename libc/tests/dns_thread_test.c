@@ -67,7 +67,8 @@ int main(void) {
 
   if (result.rc != 0) {
     if (result.rc == EAI_AGAIN || result.rc == EAI_FAIL ||
-        result.rc == EAI_NONAME || result.rc == EAI_SYSTEM) {
+        result.rc == EAI_NONAME || result.rc == EAI_NODATA ||
+        result.rc == EAI_SYSTEM) {
       return dns_unavailable_ok(result.rc);
     }
     fprintf(stderr, "dns_thread_test: unexpected getaddrinfo rc=%d %s\n",

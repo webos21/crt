@@ -250,6 +250,15 @@ set_tests_properties(socket_ipv6_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "socket_ipv6_test: (ok|windows)"
 )
 
+# The built-in resolver against an in-process server; macOS asks its system resolver first.
+if(NOT CRT_TARGET_OS STREQUAL "macos")
+  add_crt_test(dns_client_test dns_client_test.c)
+  set_tests_properties(dns_client_test_runs PROPERTIES
+    PASS_REGULAR_EXPRESSION "dns_client_test: ok"
+    TIMEOUT 60
+  )
+endif()
+
 add_crt_test(dns_resolve_test dns_resolve_test.c)
 set_tests_properties(dns_resolve_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "dns_resolve_test: ok"
