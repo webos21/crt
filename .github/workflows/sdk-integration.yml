@@ -254,6 +254,10 @@ jobs:
           --sdk-root "$RUNNER_TEMP/sdk-extracted/dev"
           --output "$RUNNER_TEMP/sdk-external"
 
+      - name: Start the extracted SDK's curl
+        shell: bash
+        run: python tools/test_dev_sdk_programs.py --sdk-root "$RUNNER_TEMP/sdk-extracted/dev"
+
       - name: Record that the consumer smoke was not run (no published CLI Preview for this host)
         if: matrix.cli_preview == 'none'
         shell: bash

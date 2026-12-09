@@ -43,6 +43,12 @@ its static libc imported from. They are listed under `accepted` in
 [`sdk-abi-baselines.json`](.github/ci/sdk-abi-baselines.json); the Linux/arm64 report was not read and is left to the
 next run.
 
+The [next run](https://github.com/webos21/crt/actions/runs/48194702332) passed on all five hosts, Linux/arm64 included.
+The pipeline built curl but never started the packaged program, so it now also runs the extracted `bin/curl --version`
+([`test_dev_sdk_programs.py`](tools/test_dev_sdk_programs.py)). Locally, on the 0.5.0 Linux/x86_64 SDK, it passed and
+failed once `libc.so` or `libcurl.so.4` was removed; the loader replaces a missing libcurl with the host's, so the
+check also compares the reported libcurl.
+
 ### curl port test resolves `example.com` on Windows (PAL-EXT-02)
 
 The last open DNS check: CI runs neither `port-rebuild-curl` nor `port-test-curl`, and no Windows run had resolved

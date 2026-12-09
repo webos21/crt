@@ -50,8 +50,9 @@ change. A red scheduled or path-triggered run is a regression or a changed exter
    published Linux Preview `v0.0.1-preview.20261110.4`, it reproduces the documented pin `983dbcf1...b2c3` and content identity.
 4. **External consumer** (`tools/test_dev_sdk_external.py`) on the *extracted* archive, the shipped bytes, not the build tree: static and
    shared C++ consumers build and run with the producer checkout and original SDK inaccessible (bubblewrap, Seatbelt, restricted token).
-
-5. **Consumer smoke** (`tools/ci_sdk_cli_smoke.py`, S2): the published CLI Preview pinned in `.github/ci/sdk-pins.json` is downloaded; its size,
+5. **Packaged program** (`tools/test_dev_sdk_programs.py`): the extracted `bin/curl --version` starts without library search variables
+   and reports the SDK's own libcurl and mbedTLS. It shows that the program loads, not that a transfer works.
+6. **Consumer smoke** (`tools/ci_sdk_cli_smoke.py`, S2): the published CLI Preview pinned in `.github/ci/sdk-pins.json` is downloaded; its size,
    SHA-256 and the detached publisher signature (RSA-PSS, checked with `openssl`, key fingerprint pinned) must match before it runs. It then
    `sdk install`s the archive just built using the manifest SHA-256 computed from those assets, the installed content identity must equal
    the manifest's, and a C and a C++ project run `new`, `build`, `test`, `run` and a warm rebuild that must reuse the whole cache. The only
