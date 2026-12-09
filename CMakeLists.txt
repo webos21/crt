@@ -11,7 +11,7 @@ set(CRT_STAGE_SOURCE_ROOT "${CMAKE_BINARY_DIR}/stage-sources" CACHE PATH "Genera
 # a clean git tree -- --allow-dirty is only ever added for "development".
 set(CRT_RELEASE_TAG "development" CACHE STRING "Release tag for stage-source recipes, SDK VERSION files and archive names")
 # The git tag of the GitHub release that serves the stage-source assets. It is part of their download URL only. It
-# differs from CRT_RELEASE_TAG for the per-host releases: version v0.5.0, tag v0.5.0+linux.x64.
+# differs from CRT_RELEASE_TAG for the per-host releases: version v0.6.0, tag v0.6.0+linux.x64.
 set(CRT_RELEASE_DOWNLOAD_TAG "" CACHE STRING "Git tag serving the stage-source assets (empty: CRT_RELEASE_TAG)")
 if(CRT_RELEASE_DOWNLOAD_TAG STREQUAL "")
   set(CRT_EFFECTIVE_DOWNLOAD_TAG "${CRT_RELEASE_TAG}")

@@ -28,7 +28,7 @@ on:
         type: string
         required: true
       serial:
-        description: "Serial for this version and host: 1 is v0.5.0+<host>, 2 and up name a replacement build"
+        description: "Serial for this version and host: 1 is v0.6.0+<host>, 2 and up name a replacement build"
         type: string
         required: true
         default: '1'

@@ -82,6 +82,8 @@ completed prerequisites, not new implementation work. Scope is `dev` at
   driver and notes for `v0.6.0`. Review bundled dependency advisories and
   licenses, including the zlib 1.3.1 pin; resolve blockers and record any
   explicitly accepted findings before qualification.
+  Driver, notes and `zlib` 1.4 / `curl` 8.24.0 pins are updated on
+  `release/0.6.0-r06-01`; open until CI and SDK integration pass on all hosts.
 - [ ] **R06-02** Build and qualify the candidate on all five hosts, including
   the minimum supported macOS. Check the signed 0.5.0 ABI comparison, older
   Linux consumers, relocated static/shared C and C++ consumers with the
