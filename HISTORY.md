@@ -35,6 +35,14 @@ yet built, and no isolated stage was rebuilt through its driver. The published
 0.5.0 SDKs keep the old `bin/curl`. The uninstalled
 `crtgfx_skia_raster_smoke` stage test still mixes both on Linux and Windows.
 
+The [first SDK integration run](https://github.com/webos21/crt/actions/runs/48187656526) on this change built and
+verified the Development SDK on all five hosts, so the macOS and Windows builds pass the check. Its ABI gate then
+failed on each against the signed 0.5.0 SDK. A local Linux/x86_64 comparison and the macOS and Windows reports show
+only `bin/curl` differences: the shared CRT libraries it now needs and, on Windows, a dropped system DLL that only
+its static libc imported from. They are listed under `accepted` in
+[`sdk-abi-baselines.json`](.github/ci/sdk-abi-baselines.json); the Linux/arm64 report was not read and is left to the
+next run.
+
 ### curl port test resolves `example.com` on Windows (PAL-EXT-02)
 
 The last open DNS check: CI runs neither `port-rebuild-curl` nor `port-test-curl`, and no Windows run had resolved
