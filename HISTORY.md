@@ -29,6 +29,12 @@ These are listed under `accepted`. On Windows the DLL is named after its version
 zlib import library must be relinked; the Windows entries say so. The PR CI on Windows/x64 failed once in
 `fork_group_kill_test_runs` ("the group is gone", 20 s), which passed on `main` before; it is rerun, not yet explained.
 
+After the accepted entries, [CI](https://github.com/webos21/crt/actions/runs/48274477322) passed on all five hosts (the Windows test did not
+recur) and the [SDK integration rerun](https://github.com/webos21/crt/actions/runs/48274464800) passed on all five hosts and the
+macOS minimum job (its macOS jobs needed a rerun: no runner was available for 15 minutes). PR #67 merged as `18efe628`, the 0.6.0
+candidate commit. Dependency review covered zlib and curl only; the other ports were not reviewed for advisories, and
+`curl-openssl` (not in the Dev SDK) stays at 8.21.0.
+
 ## 2026-12-08
 
 ### Keep one CRT in the SDK's executables (LINK-01)

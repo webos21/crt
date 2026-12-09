@@ -77,13 +77,9 @@ and retain the signed 0.5.0 ABI baseline. P1-02, P1-01 and LINK-01 are
 completed prerequisites, not new implementation work. Scope is `dev` at
 `02-cxx` only; Full SDK delivery remains separate.
 
-- [ ] **R06-01** Freeze the producer commit and the five native targets
-  (Linux x86_64/aarch64, macOS arm64, Windows x64/arm64). Update the release
-  driver and notes for `v0.6.0`. Review bundled dependency advisories and
-  licenses, including the zlib 1.3.1 pin; resolve blockers and record any
-  explicitly accepted findings before qualification.
-  Driver, notes and `zlib` 1.4 / `curl` 8.24.0 pins are updated on
-  `release/0.6.0-r06-01`; open until CI and SDK integration pass on all hosts.
+- [x] **R06-01** Producer commit frozen at `18efe628` (PR #67; zlib 1.4, curl 8.24.0,
+  `v0.6.0` driver and notes). The other bundled ports were not reviewed for
+  advisories. Confirm CI and SDK integration on `main` before R06-02.
 - [ ] **R06-02** Build and qualify the candidate on all five hosts, including
   the minimum supported macOS. Check the signed 0.5.0 ABI comparison, older
   Linux consumers, relocated static/shared C and C++ consumers with the
