@@ -657,42 +657,6 @@
         {"field": "LC_LOAD_DYLIB @rpath/libdl.dylib", "before": null, "after": {"compatibility": "0.0.0", "current": "0.0.0"}},
         {"field": "LC_LOAD_DYLIB @rpath/libm.dylib", "before": null, "after": {"compatibility": "0.0.0", "current": "0.0.0"}}
       ]
-    },
-    {
-      "host": "windows-x86_64",
-      "path": "bin/curl.exe",
-      "kind": "dependency-added",
-      "reason": "LINK-01 (2026-12-09): bin/curl.exe no longer links the static libc beside the libc.dll it already loaded through libcurl. libc.dll ships in the SDK.",
-      "items": [
-        "libc.dll"
-      ]
-    },
-    {
-      "host": "windows-x86_64",
-      "path": "bin/curl.exe",
-      "kind": "dependency-removed",
-      "reason": "LINK-01 (2026-12-09): only the static libc inside bin/curl.exe imported WaitOnAddress and WakeByAddressSingle from this DLL; libc.dll does that work now.",
-      "items": [
-        "api-ms-win-core-synch-l1-2-0.dll"
-      ]
-    },
-    {
-      "host": "windows-aarch64",
-      "path": "bin/curl.exe",
-      "kind": "dependency-added",
-      "reason": "LINK-01 (2026-12-09): bin/curl.exe no longer links the static libc beside the libc.dll it already loaded through libcurl. libc.dll ships in the SDK.",
-      "items": [
-        "libc.dll"
-      ]
-    },
-    {
-      "host": "windows-aarch64",
-      "path": "bin/curl.exe",
-      "kind": "dependency-removed",
-      "reason": "LINK-01 (2026-12-09): only the static libc inside bin/curl.exe imported WaitOnAddress and WakeByAddressSingle from this DLL; libc.dll does that work now.",
-      "items": [
-        "api-ms-win-core-synch-l1-2-0.dll"
-      ]
     }
   ]
 }

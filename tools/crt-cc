@@ -479,6 +479,15 @@ if [ "$target_os" = linux ] && [ "$want_real_linux_sdk" -eq 1 ]; then
   fi
 fi
 
+# GNU Libtool's Windows launcher, .libs/lt-<program>.c: a build-tree helper that stands in for <program>.exe until
+# "libtool --mode=install" replaces it with .libs/<program>.exe. See the windows) case and the linkage choice below.
+is_libtool_wrapper=0
+for arg in "$@"; do
+  case "$arg" in
+    .libs/lt-*.c|*/.libs/lt-*.c) is_libtool_wrapper=1 ;;
+  esac
+done
+
 common_flags="-ffreestanding -fno-builtin -Xclang -fwchar-type=int -ffunction-sections -fdata-sections -nostdinc"
 case "$target_os" in
   macos)
@@ -539,6 +548,11 @@ case "$target_os" in
     ;;
   windows)
     common_flags="$common_flags -DCRT_TARGET_OS_WINDOWS=1"
+    # Libtool recognizes its launcher by a magic string in a variable nothing references. With one section per
+    # variable, /OPT:REF drops it and "make install" installs the launcher in place of the program.
+    if [ "$is_libtool_wrapper" -eq 1 ]; then
+      common_flags="$common_flags -fno-data-sections"
+    fi
     # A stock Windows LLVM install's clang.exe defaults to its own host
     # triple, *-pc-windows-msvc, when no --target is given. That MSVC-
     # compatible predefined-macro set doesn't define __GNUC__ (only
@@ -992,6 +1006,11 @@ if [ "$target_os" = windows ]; then
   # executable imports libc.dll like every DLL of its program instead of embedding a second libc. The C++
   # variable stays a compatibility hint for existing port drivers; the native provider sets the neutral one.
   runtime_linkage="${CRT_RUNTIME_LINKAGE:-${CRT_CXX_RUNTIME_LINKAGE:-static}}"
+  # The libtool launcher runs during the build (--lt-dump-script) and loads no library of the program, so it needs
+  # no libc.dll search path.
+  if [ "$is_libtool_wrapper" -eq 1 ]; then
+    runtime_linkage=static
+  fi
   case "$runtime_linkage" in
     static) rt_c=libc.a; rt_m=libm.a; rt_dl=libdl.a ;;
     shared) rt_c=libc_dll.dll.a; rt_m=libm_dll.dll.a; rt_dl=libdl_dll.dll.a ;;

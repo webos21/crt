@@ -78,8 +78,8 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
   [curl recipe](porting/recipes/curl.json), check the other SDK executables on
   every host for the same layout, and add a distribution check that rejects it.
   [Done on Linux/x86_64](HISTORY.md#keep-one-crt-in-the-sdks-executables-link-01);
-  The check and the ABI gate pass on the five Development SDK builds; open until
-  the packaged `bin/curl` also starts on all five.
+  Linux and macOS pass; open until the Windows SDK installs the real
+  `curl.exe` instead of Libtool's launcher and it starts.
 
 ## Planned
 
