@@ -51,10 +51,21 @@ Windows hosts: `bin/curl.exe` was GNU Libtool's launcher (`lt-curl.c`), not curl
 magic string that nothing references; `crt-cc` compiled one section per variable and linked with `/OPT:REF`, which
 drops it, so `make install` installed the launcher. The earlier Windows results (the one-CRT check, the ABI
 differences and their acceptance, now removed) therefore described the launcher, not curl. The 0.5.0 Windows
-`curl.exe` has the imports of such a launcher and probably does not run; the published asset was not tried.
+`curl.exe` has the imports of such a launcher.
 
 `crt-cc` now compiles the launcher without per-variable sections and links it with the static libc. A mock launcher
 linked for PE on Linux loses the string with the earlier wrapper and keeps it with this one; Windows has not built it.
+
+Windows/x64 then built the Development SDK from `2b1c882a` with the CI settings. `make install` installed curl, and
+`verify_dist.py` and the SDK consumer test passed, but `bin/curl.exe --version` stopped with `0xC0000135` as in the
+[SDK integration run](https://github.com/webos21/crt/actions/runs/48208670169): `bin/libcurl-4.dll` imports the three
+Mbed TLS DLLs, which were only in `lib/`. `build_curl_ports()` now copies them to `bin/` too. With that,
+`curl.exe --version` passed and, given a CA bundle (`--cacert`; the SDK carries none), fetched
+`https://example.com/`. The ABI gate against the signed 0.5.0 SDK reported three differences, all in `bin/curl.exe`
+(`libc.dll` and `libcurl-4.dll` added, the launcher's API set removed); they are listed under `accepted` for both
+Windows hosts, and the gate then passed on Windows/x64. The signed 0.5.0 Windows/x64 `curl.exe` was run too: it is
+the launcher and exits with `FATAL: couldn't find ...curl.exe`. Windows ARM64 was not run locally, and the release
+archive step was not repeated with the uncommitted change (the checks ran on a copy of the built SDK).
 
 ### curl port test resolves `example.com` on Windows (PAL-EXT-02)
 

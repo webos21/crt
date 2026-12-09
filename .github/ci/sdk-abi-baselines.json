@@ -657,6 +657,34 @@
         {"field": "LC_LOAD_DYLIB @rpath/libdl.dylib", "before": null, "after": {"compatibility": "0.0.0", "current": "0.0.0"}},
         {"field": "LC_LOAD_DYLIB @rpath/libm.dylib", "before": null, "after": {"compatibility": "0.0.0", "current": "0.0.0"}}
       ]
+    },
+    {
+      "host": "windows-x86_64",
+      "path": "bin/curl.exe",
+      "kind": "dependency-added",
+      "reason": "LINK-01 (2026-12-09): the 0.5.0 bin/curl.exe is GNU Libtool's build-tree launcher, which does not run. The installed program is now curl, loading the SDK's own libc.dll and libcurl-4.dll.",
+      "items": ["libc.dll", "libcurl-4.dll"]
+    },
+    {
+      "host": "windows-x86_64",
+      "path": "bin/curl.exe",
+      "kind": "dependency-removed",
+      "reason": "LINK-01 (2026-12-09): the 0.5.0 bin/curl.exe is GNU Libtool's build-tree launcher, which does not run. The installed program is now curl, loading the SDK's own libc.dll and libcurl-4.dll.",
+      "items": ["api-ms-win-core-synch-l1-2-0.dll"]
+    },
+    {
+      "host": "windows-aarch64",
+      "path": "bin/curl.exe",
+      "kind": "dependency-added",
+      "reason": "LINK-01 (2026-12-09): the 0.5.0 bin/curl.exe is GNU Libtool's build-tree launcher, which does not run. The installed program is now curl, loading the SDK's own libc.dll and libcurl-4.dll.",
+      "items": ["libc.dll", "libcurl-4.dll"]
+    },
+    {
+      "host": "windows-aarch64",
+      "path": "bin/curl.exe",
+      "kind": "dependency-removed",
+      "reason": "LINK-01 (2026-12-09): the 0.5.0 bin/curl.exe is GNU Libtool's build-tree launcher, which does not run. The installed program is now curl, loading the SDK's own libc.dll and libcurl-4.dll.",
+      "items": ["api-ms-win-core-synch-l1-2-0.dll"]
     }
   ]
 }
