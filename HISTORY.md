@@ -11,6 +11,24 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-09
+
+### Prepare Dev SDK 0.6.0: zlib 1.4, curl 8.24.0 and the release driver (R06-01)
+
+The bundled zlib moves from 1.3.1 to 1.4 (it carries security fixes that 0.5.0 lacks) and curl from 8.21.0 to 8.24.0
+(CVEs published 2026-12-09 affect 8.21.0). The archives' SHA-256 matched between the GitHub release and the upstream
+mirror. `SDK_VERSION`, the release tests, the workflow text, the guides and the trust policy now say `v0.6.0`, and
+[the reviewed notes](docs/releases/release_notes_v0.6.0_dev_sdk.md) are new. A local Linux/x86_64 `crt-dev-release`
+build passed; its `bin/curl --version` reports curl 8.24.0, mbedTLS 3.6.7 and zlib 1.4.
+
+The [first SDK integration run](https://github.com/webos21/crt/actions/runs/48264633937) built and verified the Development SDK
+on all five hosts, and its ABI gate failed on each against the signed 0.5.0 SDK: the static `libcurl.a` (and
+`curl.lib` on Windows) lost 102-103 libcurl-internal names (`Curl_*`, `curlx_*`, `cf_*`; no public `curl_*`), and the
+zlib file `libz.so.1.3.1` (`libz.1.3.1.dylib`) became `libz.so.1.4` (`libz.1.4.dylib`) with the same SONAME and install name.
+These are listed under `accepted`. On Windows the DLL is named after its version, so a program linked against the 0.5.0
+zlib import library must be relinked; the Windows entries say so. The PR CI on Windows/x64 failed once in
+`fork_group_kill_test_runs` ("the group is gone", 20 s), which passed on `main` before; it is rerun, not yet explained.
+
 ## 2026-12-08
 
 ### Keep one CRT in the SDK's executables (LINK-01)

@@ -23,9 +23,9 @@ import ci_sdk_release  # noqa: E402
 import release_signing  # noqa: E402
 
 # Every host builds the same SDK version; its asset names already carry the OS and architecture. Each host is released on its
-# own, under a tag that adds the host to the version: v0.5.0+linux.x64. The version is baked into the SDK and the asset
+# own, under a tag that adds the host to the version: v0.6.0+linux.x64. The version is baked into the SDK and the asset
 # names; the tag is only the GitHub release (and the stage-source download URL, CRT_RELEASE_DOWNLOAD_TAG).
-SDK_VERSION = 'v0.5.0'
+SDK_VERSION = 'v0.6.0'
 # host key -> OS, architecture, hosted runner, and the dotted host label carried by the tag.
 # `msvc_arch` and `llvm_asset` feed .github/actions/sdk-host-tools on Windows and must equal the sdk-integration.yml row of the host
 # (tools/test_sdk_workflows.py); `bootstrap` marks a host that has no published, pinned crt-cli Preview yet (see `smoke_policy`). No host is
@@ -66,7 +66,7 @@ def require_commit(sha):
 
 
 def names(host, serial='1'):
-    """Version, tag and title of one host's release: v0.5.0 under v0.5.0+linux.x64, or .2 and up for another build of it.
+    """Version, tag and title of one host's release: v0.6.0 under v0.6.0+linux.x64, or .2 and up for another build of it.
 
     A published release is never overwritten, so a replacement of the same version takes the next serial."""
     if host not in HOSTS:

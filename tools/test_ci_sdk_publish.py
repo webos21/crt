@@ -84,12 +84,12 @@ class NamingTest(unittest.TestCase):
         for host in publish.HOSTS:
             info = publish.names(host, '3')
             self.assertRegex(info['version'], '^%s$' % ci_sdk_release.VERSION_RE.pattern)
-            self.assertEqual('v0.5.0', info['version'], 'every host builds the same version')
-            self.assertEqual('v0.5.0+%s.3' % publish.HOSTS[host]['label'], info['tag'])
+            self.assertEqual('v0.6.0', info['version'], 'every host builds the same version')
+            self.assertEqual('v0.6.0+%s.3' % publish.HOSTS[host]['label'], info['tag'])
             self.assertRegex(info['tag'], publish.release_signing.TAG.pattern)
             tags.add(info['tag'])
         self.assertEqual(len(publish.HOSTS), len(tags), 'each host has its own tag')
-        self.assertEqual('v0.5.0+linux.x64', publish.names('linux-x64')['tag'])
+        self.assertEqual('v0.6.0+linux.x64', publish.names('linux-x64')['tag'])
         self.assertNotIn('preview', publish.names('linux-x64')['title'].lower())
 
     def test_bad_requests_are_refused(self):
@@ -203,7 +203,7 @@ class CiGateTest(unittest.TestCase):
 
 
 class NotesTest(unittest.TestCase):
-    ARGS = dict(tag='v0.5.0+linux.x64', commit=COMMIT, manifest={'sha256': 'c' * 64, 'size': 1716}, content_sha256='d' * 64,
+    ARGS = dict(tag='v0.6.0+linux.x64', commit=COMMIT, manifest={'sha256': 'c' * 64, 'size': 1716}, content_sha256='d' * 64,
                 assets=[{'name': 'b.tar.xz', 'size': 2, 'sha256': 'e' * 64}, {'name': 'a.json', 'size': 1, 'sha256': 'f' * 64}], target='linux/x86_64')
     TEMPLATE = 'Release {{TAG}} from {{COMMIT}} for {{TARGET}}\npin {{MANIFEST_SHA256}} {{MANIFEST_BYTES}}\ncontent {{CONTENT_SHA256}}\n{{ASSET_TABLE}}\n'
 
@@ -272,7 +272,7 @@ class PublishFlowTest(unittest.TestCase):
         self.run_stage(dry_run=True)
         meta = self.meta()
         self.assertTrue(meta['draft'])
-        self.assertFalse(meta['prerelease'], 'a 0.5.0 SDK release is not a prerelease')
+        self.assertFalse(meta['prerelease'], 'a 0.6.0 SDK release is not a prerelease')
         self.assertEqual(meta['target'], COMMIT)
         self.assertEqual(sorted(meta['assets']), sorted(p.name for p in self.release.iterdir()))
         notes = (self.state / 'releases' / self.info['tag'] / 'NOTES.md').read_text()

@@ -1,8 +1,8 @@
 # Development Preview Trust and Promotion
 
-## Development SDK 0.5.0 trust policy
+## Development SDK 0.5.0 and 0.6.0 trust policy
 
-The `webos21/crt` per-host Dev SDK uses the exact reviewed `v0.5.0+<host>`
+The `webos21/crt` per-host Dev SDK (0.5.0, and 0.6.0 unchanged) uses the exact reviewed `v<version>+<host>`
 tag (with a serial suffix for a replacement), producer commit, manifest
 size and SHA-256, archive digest, compiler policy and installed-content
 identity. Follow the [Dev SDK release procedure](../guides/sdk_ci.md#releasing-a-dev-sdk-sdk-releaseyml).

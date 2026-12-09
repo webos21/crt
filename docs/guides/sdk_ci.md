@@ -176,7 +176,7 @@ CI success is necessary, never publication authority. The workflow is manual (`w
 | Job | Runner | Permission | Does |
 | --- | --- | --- | --- |
 | `plan` | ubuntu-24.04 | read (+ `actions: read`) | refuses the request unless: host/serial are valid, the commit is a full SHA that is an ancestor of `origin/main` and has a successful `CI` run (a docs-only commit, which `ci.yml` does not run for, is covered by its nearest ancestor with a run, provided every commit passed over changed only `*.md` or `docs/**`; `porting/**` counts as code here), no release of that tag exists, the notes are a `docs/releases/*.md` file at that commit that renders, and the `release` environment **has required reviewers** (GitHub auto-creates a missing environment with no approval, so its absence must fail, not pass) |
-| `package` | the host's runner | read | builds exactly that commit with `crt-dev-release` as version `v0.5.0` (`CRT_RELEASE_TAG`), downloaded from the real tag (`CRT_RELEASE_DOWNLOAD_TAG`); `ci_sdk_release.py verify` on the result; uploads the six assets |
+| `package` | the host's runner | read | builds exactly that commit with `crt-dev-release` as version `v0.6.0` (`CRT_RELEASE_TAG`), downloaded from the real tag (`CRT_RELEASE_DOWNLOAD_TAG`); `ci_sdk_release.py verify` on the result; uploads the six assets |
 | `verify` | a fresh runner of the same host | read | downloads the artifact, re-verifies it, and runs the S2 consumer smoke (pinned CLI Preview installs the packaged archive; C and C++ build/test/run, cold and warm); a first host without a published CLI records S2 as `NOT RUN` and runs the source-hidden native consumer of the extracted archive instead |
 | `stage` | ubuntu-24.04 | **write**, behind environment `release` | waits for a reviewer, re-verifies the bytes, creates a draft and verifies the download. Never publishes or overwrites |
 
@@ -186,10 +186,10 @@ and choose a tested commit containing the staging driver.
 
 **Version and tag.** From 0.5.0 the owner publishes per-host releases that are
 not prereleases (decided 2026-11-26). Every host builds the same SDK version,
-`v0.5.0` (`SDK_VERSION` in `tools/ci_sdk_publish.py`); it is in the SDK
+`v0.6.0` (`SDK_VERSION` in `tools/ci_sdk_publish.py`); it is in the SDK
 `VERSION`, manifest and asset names, which already carry OS and architecture.
 Each host has its own git tag and GitHub release, the version plus the host
-label: `v0.5.0+linux.x64`, `v0.5.0+macos.arm64`. Serial 1 has no suffix; a
+label: `v0.6.0+linux.x64`, `v0.6.0+macos.arm64`. Serial 1 has no suffix; a
 replacement build of the same version and host takes `.2` and up, because a
 published release is never overwritten. `+` appears only in the tag and in the
 stage-source download URL, never in an asset name. Releases are created with
@@ -213,8 +213,8 @@ Host keys: `linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64` and
 **Notes** are a reviewed file: copy `docs/releases/sdk_release_notes_template.md` to `docs/releases/release_notes_<tag>.md` in a commit that precedes the release
 commit. The workflow fills `{{TAG}} {{COMMIT}} {{TARGET}} {{MANIFEST_SHA256}} {{MANIFEST_BYTES}} {{CONTENT_SHA256}} {{ASSET_TABLE}}` from the verified bytes; any other token,
 or a template without the pins, stops it.
-Use the reviewed [0.5.0 Dev SDK notes](../releases/release_notes_v0.5.0_dev_sdk.md)
-for the common claims. Review the exact candidate for ABI, source and notice
+Use the reviewed [0.6.0 Dev SDK notes](../releases/release_notes_v0.6.0_dev_sdk.md)
+for the common claims (the [0.5.0 notes](../releases/release_notes_v0.5.0_dev_sdk.md) are the previous release's). Review the exact candidate for ABI, source and notice
 correspondence, and affected native consumer and Host Tools combinations
 before authorizing publication. A rehearsal or an earlier CI SDK does not
 authorize publication of a separately built package.

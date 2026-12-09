@@ -1,17 +1,17 @@
 {
   "schema_version": 1,
   "name": "zlib",
-  "version": "1.3.1",
+  "version": "1.4",
   "source": {
-    "url": "https://zlib.net/fossils/zlib-1.3.1.tar.gz",
+    "url": "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz",
     "mirrors": [
-      "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz"
+      "https://zlib.net/zlib-1.4.tar.gz"
     ],
-    "archive": "zlib-1.3.1.tar.gz",
-    "source_dir": "zlib-1.3.1",
-    "sha256": "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23",
-    "sha1": "f535367b1a11e2f9ac3bec723fb007fbc0d189e5",
-    "md5": "9855b6d802d7fe5b7bd5b196a2271655"
+    "archive": "zlib-1.4.tar.gz",
+    "source_dir": "zlib-1.4",
+    "sha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
+    "sha1": "6bb95b58fb638ec49d921557bf66183baa4c6522",
+    "md5": "5fdf67d2dbb1a155593ef68a32197df6"
   },
   "dependencies": [
     "make"
