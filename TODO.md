@@ -80,12 +80,10 @@ completed prerequisites, not new implementation work. Scope is `dev` at
 - [x] **R06-01** Producer commit frozen at `18efe628` (PR #67; zlib 1.4, curl 8.24.0,
   `v0.6.0` driver and notes). The other bundled ports were not reviewed for
   advisories. Confirm CI and SDK integration on `main` before R06-02.
-- [ ] **R06-02** Build and qualify the candidate on all five hosts, including
-  the minimum supported macOS. Check the signed 0.5.0 ABI comparison, older
-  Linux consumers, relocated static/shared C and C++ consumers with the
-  producer tree hidden, and the packaged `curl` executable's DNS and HTTPS
-  behavior. Check source-asset provenance and common source archive digests
-  across architectures of the same OS.
+- [x] **R06-02** Qualified on all five hosts with `18efe628`: hosted CI and SDK integration,
+  five `dry_run` drafts (serial 90) and the packaged `curl` from the draft bytes. Evidence and
+  limits are in [release qualification](docs/acceptance/release_qualification.md#dev-sdk-060-candidate-qualification-r06-02-2026-12-10).
+  Delete the rehearsal drafts `v0.6.0+<host>.90` before or with R06-03.
 - [ ] **R06-03** Rehearse staging with `dry_run`; verify the actual production
   draft separately. Obtain approval, sign each host's six assets offline,
   and use `finalize-release.yml` to publish those exact bytes. Do not

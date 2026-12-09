@@ -2974,3 +2974,45 @@ reports no incompatible difference (198 accepted on x86_64, 197 on aarch64), and
 four shared C and one shared C++, run with only `libc.so` replaced.
 [CI](https://github.com/webos21/crt/actions/runs/47959651486) of `3189ad45`
 passes on all five hosts, with `crt_libc_exports_runs` passing natively on each.
+
+## Dev SDK 0.6.0 candidate qualification (R06-02, 2026-12-10)
+
+Candidate commit `18efe628` (PR #67: zlib 1.4, curl 8.24.0, `v0.6.0` driver and notes). Scope is `dev` at `02-cxx`.
+
+**Hosted checks.** [CI](https://github.com/webos21/crt/actions/runs/48283514099) and
+[SDK integration](https://github.com/webos21/crt/actions/runs/48283514116) of `18efe628` pass on all five hosts, the
+minimum macOS 15 job and the verifier tests. That covers the ABI gate against the signed 0.5.0 SDK (the zlib and
+libcurl-internal differences are `accepted` with reasons), the older-consumer test on Linux, the relocated C and C++
+consumers, and starting the packaged `bin/curl`. The ABI gate's first run is in
+[HISTORY.md](../../HISTORY.md#prepare-dev-sdk-060-zlib-14-curl-8240-and-the-release-driver-r06-01).
+
+**Staging rehearsals.** `sdk-release.yml` with `dry_run=true`, serial 90, passed `plan`, `package`, `verify` and
+`stage draft` for every host: [linux-x64](https://github.com/webos21/crt/actions/runs/48287412698),
+[linux-arm64](https://github.com/webos21/crt/actions/runs/48294349683),
+[macos-arm64](https://github.com/webos21/crt/actions/runs/48317961568),
+[windows-x64](https://github.com/webos21/crt/actions/runs/48325404728) and
+[windows-arm64](https://github.com/webos21/crt/actions/runs/48423817103). The drafts `v0.6.0+<host>.90` are rehearsals,
+unsigned and not for publication. Within an OS the common source archives are identical across architectures
+(GitHub's digests): Linux `02-cxx` 9125776 bytes and `03-gfx-simple` 841788 bytes, Windows `02-cxx` 9120944 bytes and
+`03-gfx-simple` 136568 bytes; macOS has one architecture.
+
+**Packaged `curl` from the draft bytes** (archive SHA-256 equal to the manifest, `source_commit` `18efe628`; run
+without the producer tree, signatures not checked on drafts). Each host reports `curl 8.24.0 ... mbedTLS/3.6.7
+zlib/1.4`, fetches `http://example.com/` by name (200) and `https://example.com/` with a CA file (200, verify 0).
+
+| Host | Run on | Notes |
+| --- | --- | --- |
+| linux-x64 | the producer's Linux host | also a gzip response with `--compressed`; no CA file: exit 60 |
+| linux-arm64 | Ubuntu 24.04 container on an arm64 Mac | |
+| macos-arm64 | macOS 27.2.1; `minos` 15.0, `@executable_path/../lib` | the host's `/etc/ssl/cert.pem` lacks the roots of the `example.com` chain, so HTTPS passed with the exported system roots; wrong, expired and self-signed certificates are rejected |
+| windows-x64 | Windows 11 x64 (10.0.26100), `PATH` limited to System32 | no CA file and an expired certificate: exit 60 |
+| windows-arm64 | Windows/arm64, SDK in a path with spaces and Korean text | wrong CA, no CA, wrong host name: exit 60; `test_dev_sdk_programs.py` and the static and shared C++ HTTPS/inflate consumers pass |
+
+The SDK carries no CA bundle (the release notes say so). Windows `curl.exe` is now the real program; on the 0.5.0
+Windows SDK it is Libtool's launcher and does not run. The Windows zlib DLL is named `libz.so.1.4`, so programs linked
+against the 0.5.0 import library must be relinked.
+
+**Not done.** Signatures of the drafts (they are unsigned rehearsals); the C-only consumer and the ABI comparison were
+not repeated on the Windows/arm64 host (the hosted runs cover them); the Windows/arm64 consumer test ran with the producer
+checkout on the same machine. The advisory review covered zlib and curl only. The Windows `curl.exe` was not run
+against a local HTTP server, and no host ran the C++ consumer beyond those in the table.
