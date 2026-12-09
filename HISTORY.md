@@ -13,6 +13,60 @@ substantive update.
 
 ## 2026-12-08
 
+### Keep one CRT in the SDK's executables (LINK-01)
+
+Two SDK executables carried a static libc and also loaded the shared one through
+SDK libraries: `bin/curl` (via `libcurl`) and, in the isolated `04-gfx-media`
+stage, `crtgfx_skia_gpu_window_demo` (via `libcrtgfx_skia`; only macOS had named
+the shared libc there). The [curl recipe](porting/recipes/curl.json) now links
+the tool and its shared round-trip test with the shared runtime, in the build and
+install steps only. The demo links the static bridge on Linux and Windows.
+`verify_dist.py` rejects a Linux or Windows executable that reaches the shared
+libc only through a packaged library
+([boundary rules](docs/design/host_abi_firewall.md)); the macOS audit no longer
+allows `bin/curl`.
+
+Linux/x86_64: the new check reported both executables in SDKs built before the
+change. A rebuilt Development SDK passes it, its `bin/curl` has no `malloc` of
+its own and fetched `http://example.com/`, and both curl round-trip tests passed.
+The stage CMake project, built against a copied in-tree `04-gfx-media` SDK, now
+passes it too, and the demo presented 5 Vulkan frames. macOS and Windows are not
+yet built, and no isolated stage was rebuilt through its driver. The published
+0.5.0 SDKs keep the old `bin/curl`. The uninstalled
+`crtgfx_skia_raster_smoke` stage test still mixes both on Linux and Windows.
+
+The [first SDK integration run](https://github.com/webos21/crt/actions/runs/48187656526) on this change built and
+verified the Development SDK on all five hosts. Its ABI gate then failed on each against the signed 0.5.0 SDK, on
+`bin/curl` only. The Linux and macOS differences, the shared CRT libraries `curl` now needs, are listed under
+`accepted` in [`sdk-abi-baselines.json`](.github/ci/sdk-abi-baselines.json), and the
+[next run](https://github.com/webos21/crt/actions/runs/48194702332) passed.
+
+The pipeline built curl but never started the packaged program, so it now also runs the extracted `bin/curl --version`
+([`test_dev_sdk_programs.py`](tools/test_dev_sdk_programs.py)). Locally, on the 0.5.0 Linux/x86_64 SDK, it passed and
+failed once `libc.so` or `libcurl.so.4` was removed; the loader replaces a missing libcurl with the host's, so the
+check also compares the reported libcurl.
+
+Its [first run](https://github.com/webos21/crt/actions/runs/48199831678) passed on Linux and macOS and failed on both
+Windows hosts: `bin/curl.exe` was GNU Libtool's launcher (`lt-curl.c`), not curl. Libtool recognizes the launcher by a
+magic string that nothing references; `crt-cc` compiled one section per variable and linked with `/OPT:REF`, which
+drops it, so `make install` installed the launcher. The earlier Windows results (the one-CRT check, the ABI
+differences and their acceptance, now removed) therefore described the launcher, not curl. The 0.5.0 Windows
+`curl.exe` has the imports of such a launcher.
+
+`crt-cc` now compiles the launcher without per-variable sections and links it with the static libc. A mock launcher
+linked for PE on Linux loses the string with the earlier wrapper and keeps it with this one; Windows has not built it.
+
+Windows/x64 then built the Development SDK from `2b1c882a` with the CI settings. `make install` installed curl, and
+`verify_dist.py` and the SDK consumer test passed, but `bin/curl.exe --version` stopped with `0xC0000135` as in the
+[SDK integration run](https://github.com/webos21/crt/actions/runs/48208670169): `bin/libcurl-4.dll` imports the three
+Mbed TLS DLLs, which were only in `lib/`. `build_curl_ports()` now copies them to `bin/` too. With that,
+`curl.exe --version` passed and, given a CA bundle (`--cacert`; the SDK carries none), fetched
+`https://example.com/`. The ABI gate against the signed 0.5.0 SDK reported three differences, all in `bin/curl.exe`
+(`libc.dll` and `libcurl-4.dll` added, the launcher's API set removed); they are listed under `accepted` for both
+Windows hosts, and the gate then passed on Windows/x64. The signed 0.5.0 Windows/x64 `curl.exe` was run too: it is
+the launcher and exits with `FATAL: couldn't find ...curl.exe`. Windows ARM64 was not run locally, and the release
+archive step was not repeated with the uncommitted change (the checks ran on a copy of the built SDK).
+
 ### curl port test resolves `example.com` on Windows (PAL-EXT-02)
 
 The last open DNS check: CI runs neither `port-rebuild-curl` nor `port-test-curl`, and no Windows run had resolved

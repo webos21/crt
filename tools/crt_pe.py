@@ -78,6 +78,19 @@ def _cstring(data: bytes, offset: int) -> str:
     return data[offset:end].decode("ascii")
 
 
+def is_executable(path: Path) -> bool:
+    """True for a PE image that is not a DLL (IMAGE_FILE_DLL clear)."""
+    with path.open("rb") as stream:
+        header = stream.read(0x40)
+        if len(header) < 0x40 or header[:2] != b"MZ":
+            return False
+        stream.seek(struct.unpack_from("<I", header, 0x3C)[0])
+        coff = stream.read(24)
+    if len(coff) < 24 or coff[:4] != b"PE\0\0":
+        raise ValueError("invalid PE signature")
+    return not struct.unpack_from("<H", coff, 22)[0] & 0x2000
+
+
 def imported_libraries(path: Path) -> list[str]:
     """Return normal and delay-load DLL names, or [] for non-PE files."""
     with path.open("rb") as stream:

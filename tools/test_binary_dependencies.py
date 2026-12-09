@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from crt_binary_dependencies import validate_binary_dependencies
+from crt_binary_dependencies import mixed_runtime_executables, validate_binary_dependencies
 from crt_elf import needed_libraries
 from crt_pe import imported_libraries
 from crt_macho import (
@@ -20,7 +20,7 @@ from crt_macho import (
 from create_stage_source import STAGES, STAGE_VALIDATION_PROJECT_PATHS
 
 
-def write_elf(path: Path, needed: list[str]) -> None:
+def write_elf(path: Path, needed: list[str], executable: bool = False) -> None:
     data = bytearray(768)
     ident = b"\x7fELF" + bytes((2, 1, 1, 0)) + bytes(8)
     struct.pack_into(
@@ -44,17 +44,23 @@ def write_elf(path: Path, needed: list[str]) -> None:
     for index, entry in enumerate(entries):
         struct.pack_into("<QQ", data, 0x100 + index * 16, *entry)
     data[0x200:0x200 + len(strings)] = strings
+    if executable:
+        interp = b"/lib64/ld-linux-x86-64.so.2\0"
+        struct.pack_into("<H", data, 56, 3)
+        struct.pack_into("<IIQQQQQQ", data, 176, 3, 4, 0x280, 0x400280, 0, len(interp), len(interp), 1)
+        data[0x280:0x280 + len(interp)] = interp
     path.write_bytes(data)
 
 
-def write_pe(path: Path, imports: list[str], delay_imports: list[str] | None = None) -> None:
+def write_pe(path: Path, imports: list[str], delay_imports: list[str] | None = None,
+             dll: bool = False) -> None:
     delay_imports = delay_imports or []
     data = bytearray(0x800)
     data[:2] = b"MZ"
     struct.pack_into("<I", data, 0x3C, 0x80)
     data[0x80:0x84] = b"PE\0\0"
     coff = 0x84
-    struct.pack_into("<HHIIIHH", data, coff, 0x8664, 1, 0, 0, 0, 240, 0x22)
+    struct.pack_into("<HHIIIHH", data, coff, 0x8664, 1, 0, 0, 0, 240, 0x2022 if dll else 0x22)
     optional = coff + 20
     struct.pack_into("<H", data, optional, 0x20B)
     struct.pack_into("<Q", data, optional + 24, 0x140000000)
@@ -148,6 +154,33 @@ class BinaryDependencyTests(unittest.TestCase):
                 self.assertTrue(all(any(name == entry or
                     name.startswith(entry.rstrip("/") + "/")
                     for entry in spec["project_paths"]) for name in required))
+
+    def test_static_libc_executable_loading_the_shared_libc_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            dist = Path(temporary)
+            (dist / "bin").mkdir()
+            (dist / "lib").mkdir()
+            write_elf(dist / "lib" / "libc.so", [])
+            write_elf(dist / "lib" / "libz.so.1", ["libc.so"])
+            write_elf(dist / "lib" / "libcurl.so.4", ["libz.so.1"])
+            write_elf(dist / "bin" / "shared", ["libcurl.so.4", "libc.so"], executable=True)
+            write_elf(dist / "bin" / "static", ["libwayland-client.so.0"], executable=True)
+            validate_binary_dependencies(dist, manifest("linux", ["libwayland-client.so.0"]))
+            # curl's former layout: the libc arrives only through the packaged libraries, here two levels down
+            write_elf(dist / "bin" / "curl", ["libcurl.so.4"], executable=True)
+            self.assertEqual(["bin/curl -> libcurl.so.4"], mixed_runtime_executables(dist, "linux"))
+            with self.assertRaisesRegex(SystemExit, "static libc"):
+                validate_binary_dependencies(dist, manifest("linux", ["libwayland-client.so.0"]))
+
+    def test_windows_static_libc_executable_loading_libc_dll_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            dist = Path(temporary)
+            write_pe(dist / "libc.dll", [], dll=True)
+            write_pe(dist / "libcurl.dll", ["LIBC.DLL"], dll=True)
+            write_pe(dist / "shared.exe", ["libcurl.dll", "libc.dll"])
+            self.assertEqual([], mixed_runtime_executables(dist, "windows"))
+            write_pe(dist / "curl.exe", ["LibCurl.dll"])
+            self.assertEqual(["curl.exe -> libcurl.dll"], mixed_runtime_executables(dist, "windows"))
 
     def test_elf_needed_parser_and_classification(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

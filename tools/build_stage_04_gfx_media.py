@@ -761,6 +761,15 @@ def build_curl_ports(asset: Path, source_root: Path, staged: Path, temp_root: Pa
         "--jobs", str(jobs),
         "--port", "curl",
     ], env, asset)
+    if manifest["target"]["os"] == "windows":
+        copy_windows_curl_dlls(staged)
+
+
+def copy_windows_curl_dlls(staged: Path) -> None:
+    """Windows looks for a program's DLLs only beside it and in the system directories. Mbed TLS installs its DLLs
+    in lib/, so bin/curl.exe, through bin/libcurl-4.dll, needs copies in bin/; lib/ keeps the originals."""
+    for name in ("libmbedtls.dll", "libmbedx509.dll", "libmbedcrypto.dll"):
+        shutil.copy2(staged / "lib" / name, staged / "bin" / name)
 
 
 def start_range_http_server(clip: Path):

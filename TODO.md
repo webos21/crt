@@ -68,7 +68,18 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
 
-Nothing is in progress.
+### One CRT per process
+
+- [ ] **LINK-01** Link the Linux SDK's `bin/curl` with one CRT. It contains
+  `libc.a` and also loads `libc.so` through `libcurl.so`, so since
+  [P1-01](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01)
+  the two copies no longer share libc internals
+  ([boundary rules](docs/design/host_abi_firewall.md)). Change the
+  [curl recipe](porting/recipes/curl.json), check the other SDK executables on
+  every host for the same layout, and add a distribution check that rejects it.
+  [Done on Linux/x86_64](HISTORY.md#keep-one-crt-in-the-sdks-executables-link-01);
+  Linux and macOS pass; open until the Windows SDK installs the real
+  `curl.exe` instead of Libtool's launcher and it starts.
 
 ## Planned
 
@@ -98,16 +109,6 @@ Replay basis:
   [SIG-04](docs/design/windows_process_signals.md#process-groups-sig-04)). Decide a console-signal
   path for them (console control events reach the process, but not a per-process mask or handler) and the
   `-k`/`SIGKILL` fallback in `timeout` before changing it.
-
-#### One CRT per process
-
-- [ ] **LINK-01** Link the Linux SDK's `bin/curl` with one CRT. It contains
-  `libc.a` and also loads `libc.so` through `libcurl.so`, so since
-  [P1-01](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01)
-  the two copies no longer share libc internals
-  ([boundary rules](docs/design/host_abi_firewall.md)). Change the
-  [curl recipe](porting/recipes/curl.json), check the other SDK executables on
-  every host for the same layout, and add a distribution check that rejects it.
 
 #### Shared libc exports on macOS and Windows
 

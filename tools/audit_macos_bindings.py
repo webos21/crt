@@ -45,10 +45,7 @@ HOST_BOUNDARY_IMAGES = {
         "API, and crtgfx_now_ms() accepts both clock ids"),
 }
 # executable -> reason it may carry a static libc next to CRT dylibs.
-MIXED_EXECUTABLES = {
-    "bin/curl": "the curl tool links the static libc.a with the shared libcurl/mbedTLS/zlib; 40 rounds of HTTP "
-                "transfers were clean, but it is a latent two-registry link (see the triage record)",
-}
+MIXED_EXECUTABLES = {}
 
 SKIP_PARTS = ("/relink/", "/share/crt/")
 SKIP_SUFFIXES = (".a", ".o", ".h", ".txt", ".json", ".py", ".md", ".cmake", ".c", ".cc", ".cpp")

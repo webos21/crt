@@ -90,7 +90,8 @@ class Decide(unittest.TestCase):
         found = audit.problems([mixed])
         self.assertEqual(1, len(found))
         self.assertIn("two allocator registries", found[0])
-        self.assertEqual([], audit.problems([image("bin/curl", kind="exe", owns_malloc=True, deps=["@rpath/libcurl.4.dylib"])]))
+        self.assertEqual(1, len(audit.problems([image("bin/curl", kind="exe", owns_malloc=True,
+                                                      deps=["@rpath/libcurl.4.dylib"])])))
         # a static program, a shared-libc program, or one that only loads libc++ is fine
         self.assertEqual([], audit.problems([image("bin/a", kind="exe", owns_malloc=True, deps=["/usr/lib/libSystem.B.dylib"])]))
         self.assertEqual([], audit.problems([image("bin/b", kind="exe", owns_malloc=False, deps=["@rpath/libc.dylib", "@rpath/libz.1.dylib"])]))

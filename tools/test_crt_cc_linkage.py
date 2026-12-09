@@ -106,12 +106,12 @@ class WindowsCLinkage(unittest.TestCase):
         self.compiler.write_text('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (Path(sys.executable).as_posix(), script.as_posix()))
         self.compiler.chmod(0o700)
 
-    def invoke(self, hints=None):
+    def invoke(self, hints=None, source="probe.c"):
         env = {k: v for k, v in os.environ.items() if not k.startswith("CRT_")}
         env.update(CRT_SYSROOT=str(self.sdk), CRT_TARGET_OS="windows", CRT_TARGET_ARCH="x86_64",
                    CRT_HOST_CC=str(self.compiler), CAPTURE=str(self.capture))
         env.update(hints or {})
-        result = subprocess.run(["sh", str(WRAPPER), "probe.c", "-o", "program.exe"],
+        result = subprocess.run(["sh", str(WRAPPER), source, "-o", "program.exe"],
                                 env=env, capture_output=True, text=True)
         argv = json.loads(self.capture.read_text()) if self.capture.exists() else []
         return result, [a.replace("\\", "/") for a in argv]
@@ -151,6 +151,17 @@ class WindowsCLinkage(unittest.TestCase):
         self.assertIn("unsupported Windows runtime linkage", result.stderr)
         self.assertEqual(argv, [])
         self.assertFalse((self.root / "program.exe").exists())
+
+    def test_libtool_launcher_keeps_its_magic_string_and_the_static_libc(self):
+        shared = {"CRT_RUNTIME_LINKAGE": "shared"}
+        for source in (".libs/lt-curl.c", "./.libs/lt-curl.c"):
+            result, argv = self.invoke(shared, source)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertGreater(argv.index("-fno-data-sections"), argv.index("-fdata-sections"))
+            self.assertIn("libc.a", self.libs(argv))
+        result, argv = self.invoke(shared, "lt-user.c")
+        self.assertNotIn("-fno-data-sections", argv)
+        self.assertIn("libc_dll.dll.a", self.libs(argv))
 
 
 if __name__ == "__main__":
