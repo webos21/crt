@@ -70,7 +70,44 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
 
-None.
+### Dev SDK 0.6.0 qualification and release
+
+Use the [Dev SDK release workflow](docs/guides/sdk_ci.md#releasing-a-dev-sdk-sdk-releaseyml)
+and retain the signed 0.5.0 ABI baseline. P1-02, P1-01 and LINK-01 are
+completed prerequisites, not new implementation work. Scope is `dev` at
+`02-cxx` only; Full SDK delivery remains separate.
+
+- [ ] **R06-01** Freeze the producer commit and the five native targets
+  (Linux x86_64/aarch64, macOS arm64, Windows x64/arm64). Update the release
+  driver and notes for `v0.6.0`. Review bundled dependency advisories and
+  licenses, including the zlib 1.3.1 pin; resolve blockers and record any
+  explicitly accepted findings before qualification.
+- [ ] **R06-02** Build and qualify the candidate on all five hosts, including
+  the minimum supported macOS. Check the signed 0.5.0 ABI comparison, older
+  Linux consumers, relocated static/shared C and C++ consumers with the
+  producer tree hidden, and the packaged `curl` executable's DNS and HTTPS
+  behavior. Check source-asset provenance and common source archive digests
+  across architectures of the same OS.
+- [ ] **R06-03** Rehearse staging with `dry_run`; verify the actual production
+  draft separately. Obtain approval, sign each host's six assets offline,
+  and use `finalize-release.yml` to publish those exact bytes. Do not
+  overwrite 0.5.0 assets.
+- [ ] **R06-04** Re-download the public assets, verify signatures, digests and
+  manifests, and record the exact SDK and exercised Host Tools combinations
+  in [release qualification](docs/acceptance/release_qualification.md). Hand
+  off verified pins to [crt-cli](https://github.com/webos21/crt-cli/blob/main/TODO.md#dev-sdk-060-adoption)
+  only after public-byte verification.
+
+### Windows CLI cancellation
+
+- [ ] **SDK-04** Prepare the Windows replay tool in `crt-cli` in parallel.
+  After R06-04, use the signed, pinned 0.6.0 Dev SDK to build the real
+  `crt-cli.exe` and verify running-job cancellation and no surviving child
+  processes on Windows x64 and arm64. The published 0.5.0 SDK predates the
+  signal changes, and the [unofficial driver replay](HISTORY.md#unofficial-crt-cli-cancellation-replay-on-a-packaged-sdk-windows-11x64)
+  is not a substitute. Record exact inputs and results in the
+  [CLI compatibility ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#adoption-and-exercised-combinations).
+  This gates the Windows CLI cancellation claim, not Dev SDK publication.
 
 ## Planned
 
@@ -281,15 +318,6 @@ and requires a native replay for each added pair.
   [release qualification](docs/acceptance/release_qualification.md); procedure: [distribution](docs/guides/distribution.md#stage-production).
 - [ ] **SDK-03** Expand the new workflow to additional native pairs before advertising it;
   retain existing five-pair results at their original artifact/source identities.
-- [ ] **SDK-04** Replay `crt-cli` cancellation with the real `crt-cli.exe` on Windows (from SIG-03). Prerequisites,
-  in order: a published Dev SDK that contains the Windows relaunch and signal changes (`v0.5.0`, 2026-12-01,
-  predates them), then a Windows replay tool in `crt-cli` (only `replay_cancellation_linux.py` exists). `crt-cli`
-  refuses an unsigned or unpinned SDK, so a local package cannot stand in. Follow the
-  [SDK contract review](docs/design/sdk_development_contract.md#8-cross-repository-contract-review): promote the
-  producer artifact before the consumer lock moves, and record the exact identities and results in the
-  [CLI compatibility ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#adoption-and-exercised-combinations).
-  The unofficial driver replay on a packaged SDK is the
-  [baseline to compare against](HISTORY.md#unofficial-crt-cli-cancellation-replay-on-a-packaged-sdk-windows-11x64).
 
 ### Porting, Packaging and Host Tools
 
