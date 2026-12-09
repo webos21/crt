@@ -67,6 +67,9 @@ Windows hosts, and the gate then passed on Windows/x64. The signed 0.5.0 Windows
 the launcher and exits with `FATAL: couldn't find ...curl.exe`. Windows ARM64 was not run locally, and the release
 archive step was not repeated with the uncommitted change (the checks ran on a copy of the built SDK).
 
+[SDK integration on `main`](https://github.com/webos21/crt/actions/runs/48232404459) after the merge (PR #66) passed on all
+five hosts and the macOS minimum job, so the Windows `curl.exe` start check and ABI gate pass too. LINK-01 is closed.
+
 ### curl port test resolves `example.com` on Windows (PAL-EXT-02)
 
 The last open DNS check: CI runs neither `port-rebuild-curl` nor `port-test-curl`, and no Windows run had resolved
@@ -141,7 +144,7 @@ export; on macOS and Windows the same test checks that part for `libc.dylib` and
 `libc.dll`. The 198 removed names are listed in the ABI gate's `accepted` entries.
 `sdk-integration` now also runs programs built with the baseline SDK against the
 new `libc.so` on both Linux architectures, which rebuilt consumers cannot cover.
-Open follow-ups: [LINK-01 and ABI-01](TODO.md#one-crt-per-process).
+Open follow-ups: ABI-01 ([LINK-01 is done](#keep-one-crt-in-the-sdks-executables-link-01)).
 [Evidence and limits](docs/acceptance/release_qualification.md#libcso-export-manifest-p1-01-2026-12-08).
 
 ## 2026-12-07

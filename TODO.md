@@ -61,6 +61,8 @@ under an active tranche only to make its execution order legible.
 
 [Completed the Windows process signals and Toybox `timeout` queue (SIG-03 to SIG-05) and the atomic signal waits](HISTORY.md#closed-queue-windows-process-signals-and-toybox-timeout-sig-03-to-sig-05).
 
+[Completed one CRT in the SDK's executables (LINK-01)](HISTORY.md#keep-one-crt-in-the-sdks-executables-link-01).
+
 [Completed Windows child signal reporting (SIG-01, SIG-02) and the SIG-04 Windows/arm64 replay](HISTORY.md#windows-sigchld-reports-the-child-and-kill-errors-follow-the-target-sig-01-sig-02-sig-04).
 
 Task IDs are scoped to their topic heading. Refer to the repository and topic
@@ -68,18 +70,7 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
 
-### One CRT per process
-
-- [ ] **LINK-01** Link the Linux SDK's `bin/curl` with one CRT. It contains
-  `libc.a` and also loads `libc.so` through `libcurl.so`, so since
-  [P1-01](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01)
-  the two copies no longer share libc internals
-  ([boundary rules](docs/design/host_abi_firewall.md)). Change the
-  [curl recipe](porting/recipes/curl.json), check the other SDK executables on
-  every host for the same layout, and add a distribution check that rejects it.
-  [Done on Linux/x86_64](HISTORY.md#keep-one-crt-in-the-sdks-executables-link-01);
-  Linux and macOS pass; open until the Windows SDK installs the real
-  `curl.exe` instead of Libtool's launcher and it starts.
+None.
 
 ## Planned
 
