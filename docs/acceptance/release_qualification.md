@@ -3016,3 +3016,44 @@ against the 0.5.0 import library must be relinked.
 not repeated on the Windows/arm64 host (the hosted runs cover them); the Windows/arm64 consumer test ran with the producer
 checkout on the same machine. The advisory review covered zlib and curl only. The Windows `curl.exe` was not run
 against a local HTTP server, and no host ran the C++ consumer beyond those in the table.
+
+## Dev SDK 0.6.0 public releases (R06-03, R06-04, 2026-12-10)
+
+Per-host releases `v0.6.0+<host>`, non-prerelease, tags pointing directly at `18efe628a15da038da3ed28c91944693001b223f`.
+The owner signed the six payloads of each host offline; each finalizer run took the receipt of the staging run.
+
+| Host | Staging run | Finalizer run | Manifest bytes, SHA-256 | Installed SDK content SHA-256 |
+| --- | --- | --- | --- | --- |
+| linux-x86_64 | [48435583786](https://github.com/webos21/crt/actions/runs/48435583786) | [48455647951](https://github.com/webos21/crt/actions/runs/48455647951) | 1550, `f3f314fbbccacb8cc0d43d163c776bbe07ed7bb8e56bd98bad747d852c97cab0` | `7c6ee50d6d2ea9005830d4a45a1311ed6230ee2e46b93f893479e40088ab3ad3` |
+| linux-aarch64 | [48437504676](https://github.com/webos21/crt/actions/runs/48437504676) | [48455926871](https://github.com/webos21/crt/actions/runs/48455926871) | 1555, `c95766dafa4ecb45b71a45c449c22fb28bf3a7f3dc0d934aaebfc855cabf483d` | `eaa0f9a61d8fe542aac80f8b42cf660d47631c74b930b067b5e5b422272498a0` |
+| macos-aarch64 | [48440729845](https://github.com/webos21/crt/actions/runs/48440729845) | [48456383136](https://github.com/webos21/crt/actions/runs/48456383136) | 1553, `ceee657d83e2fe8ea1ce1dea0b0aa5c80d3ce69d7a45c04f92b8e6be0720268a` | `0a60afc9e65b0ab7e1d953ebfb247b7e4eccf435ea23b6f1b5eeaea89dd7ff32` |
+| windows-x86_64 | [48444362741](https://github.com/webos21/crt/actions/runs/48444362741) | [48456624774](https://github.com/webos21/crt/actions/runs/48456624774) | 1611, `5615fb8124f6ba8079e2fe76b4fa38405acaeb653bd6ed8553fe40bd8795a824` | `51dcee3de97b73ecb314d3ff0b15baee7599de7dc005ce84adce60fc27da4461` |
+| windows-aarch64 | [48447401469](https://github.com/webos21/crt/actions/runs/48447401469) | [48456825382](https://github.com/webos21/crt/actions/runs/48456825382) | 1616, `90b01b5ee5e8cb85e53bbce770dd8428dfc34866bae68fbaf1a577150e7d2fd1` | `6edf33f78239f4333a4a3c93a9737e8898421a936cb2eb142d2ad68addb5becf` |
+
+| Host | Archive | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| linux-x86_64 | `crt-v0.6.0-linux-x86_64-dev.tar.xz` | 7665952 | `7f9fe53e67b3c390a00b8fd08df932b9de2b4d279f3bc724622c1e686a714fea` |
+| linux-aarch64 | `crt-v0.6.0-linux-aarch64-dev.tar.xz` | 7609236 | `96807af594c0421998f6801e161e81021bb822dd66ab5580ff7bc54c7fb8786e` |
+| macos-aarch64 | `crt-v0.6.0-macos-aarch64-dev.tar.xz` | 6164096 | `d3b0035573662978ba679a3f9245377201245b7982144b50a698997ee63c8dc4` |
+| windows-x86_64 | `crt-v0.6.0-windows-x86_64-dev.zip` | 76605446 | `305f164dab8a4da40148ef25030075bfc9dfb4fbee62a70d3bf6ace8a75c81d0` |
+| windows-aarch64 | `crt-v0.6.0-windows-aarch64-dev.zip` | 73206821 | `b4f8ec5f7e6d6e1fcc6bf03e398bae3b37b656eb4e82312e810df27bcc6e2da6` |
+
+**Public-byte verification.** All 60 assets were downloaded without authentication into a fresh directory. Each matched
+GitHub's size and digest; all 30 payload signatures verified with the key whose SPKI fingerprint is
+`59218576956e493476bc36f7385d8e01a03ff9b92946a531b013ad3937d43fa2`; every `SHA256SUMS` matched; every manifest names
+`18efe628` and `v0.6.0` and has the digest the staging run's verification reported. The public linux-x86_64 `bin/curl`
+reports curl 8.24.0, mbedTLS 3.6.7, zlib 1.4 and fetched `http://` and `https://example.com/` (host CA file). The
+`curl` checks on the other hosts ran on the [rehearsal drafts](#dev-sdk-060-candidate-qualification-r06-02-2026-12-10),
+not on these archives.
+
+**Exercised combinations** (consumer smoke of the production staging runs: the published CLI installed the archive and
+built, tested and ran C and C++, cold and warm): linux-x86_64 CLI `v0.1.0-preview.20261116.linux-x86_64.1`,
+linux-aarch64 `v0.1.0-preview.20261116.linux-arm64.1`, macos-aarch64 `v0.1.0-preview.20261117.macos-arm64.1`,
+windows-x86_64 `v0.1.0-preview.20261117.windows-x86_64.1`, windows-aarch64 `v0.1.0-preview.20261118.windows-arm64.1`
+(the pins in [`sdk-pins.json`](../../.github/ci/sdk-pins.json)). The Host Tools and port replay recorded for 0.5.0 was
+not repeated for 0.6.0.
+
+**Incident.** The first linux-x86_64 finalizer run
+([48455237150](https://github.com/webos21/crt/actions/runs/48455237150)) refused: saving the signed drafts in the web
+editor had turned the notes' line endings into CRLF on all five, as in 0.5.0. The approved LF bodies were restored by
+release ID, sending the original tag, commit and title; asset IDs were unchanged and the finalizer then passed.

@@ -11,6 +11,17 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-10
+
+### Release Dev SDK 0.6.0 (R06-02 to R06-04)
+
+Candidate `18efe628` was qualified on all five hosts (hosted CI and SDK integration, five rehearsal drafts, the packaged
+`curl` on each), staged, signed offline by the owner and published as `v0.6.0+<host>`. The 60 public assets were then
+downloaded without authentication and verified. Saving the signed drafts in the web editor had turned the notes' line
+endings into CRLF, which the finalizer refused; the LF bodies were restored.
+[Pins, runs and limits](docs/acceptance/release_qualification.md#dev-sdk-060-public-releases-r06-03-r06-04-2026-12-10).
+Open: Windows CLI cancellation (SDK-04), adoption in `crt-cli`, no advisory review beyond zlib and curl.
+
 ## 2026-12-09
 
 ### Prepare Dev SDK 0.6.0: zlib 1.4, curl 8.24.0 and the release driver (R06-01)

@@ -61,6 +61,8 @@ under an active tranche only to make its execution order legible.
 
 [Completed the Windows process signals and Toybox `timeout` queue (SIG-03 to SIG-05) and the atomic signal waits](HISTORY.md#closed-queue-windows-process-signals-and-toybox-timeout-sig-03-to-sig-05).
 
+[Completed Dev SDK 0.6.0 release (R06-01 to R06-04)](HISTORY.md#release-dev-sdk-060-r06-02-to-r06-04).
+
 [Completed one CRT in the SDK's executables (LINK-01)](HISTORY.md#keep-one-crt-in-the-sdks-executables-link-01).
 
 [Completed Windows child signal reporting (SIG-01, SIG-02) and the SIG-04 Windows/arm64 replay](HISTORY.md#windows-sigchld-reports-the-child-and-kill-errors-follow-the-target-sig-01-sig-02-sig-04).
@@ -69,30 +71,6 @@ Task IDs are scoped to their topic heading. Refer to the repository and topic
 when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
-
-### Dev SDK 0.6.0 qualification and release
-
-Use the [Dev SDK release workflow](docs/guides/sdk_ci.md#releasing-a-dev-sdk-sdk-releaseyml)
-and retain the signed 0.5.0 ABI baseline. P1-02, P1-01 and LINK-01 are
-completed prerequisites, not new implementation work. Scope is `dev` at
-`02-cxx` only; Full SDK delivery remains separate.
-
-- [x] **R06-01** Producer commit frozen at `18efe628` (PR #67; zlib 1.4, curl 8.24.0,
-  `v0.6.0` driver and notes). The other bundled ports were not reviewed for
-  advisories. Confirm CI and SDK integration on `main` before R06-02.
-- [x] **R06-02** Qualified on all five hosts with `18efe628`: hosted CI and SDK integration,
-  five `dry_run` drafts (serial 90) and the packaged `curl` from the draft bytes. Evidence and
-  limits are in [release qualification](docs/acceptance/release_qualification.md#dev-sdk-060-candidate-qualification-r06-02-2026-12-10).
-  Delete the rehearsal drafts `v0.6.0+<host>.90` before or with R06-03.
-- [ ] **R06-03** Rehearse staging with `dry_run`; verify the actual production
-  draft separately. Obtain approval, sign each host's six assets offline,
-  and use `finalize-release.yml` to publish those exact bytes. Do not
-  overwrite 0.5.0 assets.
-- [ ] **R06-04** Re-download the public assets, verify signatures, digests and
-  manifests, and record the exact SDK and exercised Host Tools combinations
-  in [release qualification](docs/acceptance/release_qualification.md). Hand
-  off verified pins to [crt-cli](https://github.com/webos21/crt-cli/blob/main/TODO.md#dev-sdk-060-adoption)
-  only after public-byte verification.
 
 ### Windows CLI cancellation
 

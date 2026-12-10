@@ -102,7 +102,9 @@ receipt and cannot be finalized; delete the rehearsal draft or use a new tag.
    stage-source archives, manifest and checksums; for the CLI it means the
    archive and checksums. Use the format above and verify with the public key.
    Archive signatures keep their existing names and consumer contract.
-3. Upload each `<asset>.sig` to the same draft. Do not replace payload bytes,
+3. Upload each `<asset>.sig` to the same draft with `gh release upload`. Do not
+   upload through the web editor: saving a draft there turns the notes' line
+   endings into CRLF and the finalizer refuses it. Do not replace payload bytes,
    edit the draft or attach the internal staging receipt. Dispatch
    `finalize-release.yml` on `main` with the **stage workflow run ID** and
    approve the separate `release` deployment after checking the plan summary.
