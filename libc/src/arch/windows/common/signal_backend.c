@@ -44,12 +44,14 @@
  * SIGCHLD synchronously delivers an already-pending instance, matching real delivery on the way back
  * from the unblocking sigprocmask() on Linux/macOS (see docs/design/signal_delivery.md's "pselect() Atomicity",
  * which libc/src/poll.c's pselect() depends on). __crt_sys_poll()'s blocking loop makes the same check
- * on every iteration. Console control events (Ctrl-C) remain unbridged. */
+ * on every iteration. The console bridge below queues Ctrl-C for CRT threads. */
 
 #define CRT_WINAPI
 typedef unsigned long DWORD;
 typedef int BOOL;
 typedef void* HANDLE;
+typedef BOOL(CRT_WINAPI* console_handler_fn)(DWORD event);
+__declspec(dllimport) BOOL CRT_WINAPI SetConsoleCtrlHandler(console_handler_fn handler, BOOL add);
 
 #define SIGNAL_MAX 32
 #define STATUS_BREAKPOINT_CODE 0x80000003UL
@@ -423,10 +425,18 @@ void __crt_windows_signal_detach_current(void) {
 #endif
 }
 
+#if defined(CRT_SIGNAL_INJECT)
+static BOOL CRT_WINAPI console_interrupt(DWORD event);
+#endif
+
 void __crt_windows_signal_attach_initial(void) {
   __crt_windows_signal_attach_current();
   initial_state = current_state();
   initial_thread_id = GetCurrentThreadId();
+#if defined(CRT_SIGNAL_INJECT)
+  /* Windows keeps the inherited Ctrl-C ignore flag. Register a callback without changing it. */
+  (void)SetConsoleCtrlHandler(console_interrupt, 1);
+#endif
 }
 
 /* In a fork child the only thread is the one that called fork(): the other threads' handles do not
@@ -1174,6 +1184,55 @@ static void wake_pump(void) {
     SwitchToThread(); /* another thread is still creating it */
   }
   SetEvent(pump_event);
+}
+
+/* Windows invokes this on a system-created thread. Queue SIGINT without running a CRT handler
+ * on that thread. Prefer the initial thread when it accepts SIGINT. If all threads mask it,
+ * keep it pending on the initial thread until that thread unmasks it. The default disposition
+ * keeps the Windows console action, and unrelated console events reach the next handler. */
+static BOOL CRT_WINAPI console_interrupt(DWORD event) {
+  crt_signal_state* target = 0;
+  crt_signal_state* blocked = 0;
+  unsigned long bit = bit_of(SIGINT);
+  int disposition;
+  int i;
+
+  if (event != 0 /* CTRL_C_EVENT */ || __atomic_load_n(&inject_exiting, __ATOMIC_SEQ_CST) != 0) {
+    return 0;
+  }
+  disposition = __crt_signal_disposition(SIGINT);
+  if (disposition != CRT_SIGNAL_CAUGHT) {
+    return disposition == CRT_SIGNAL_IGNORED;
+  }
+  registry_acquire();
+  for (i = 0; i < REGISTRY_SLOTS; ++i) {
+    crt_signal_state* state = registry_slots[i];
+
+    if (state == 0 || __atomic_load_n(&state->alive, __ATOMIC_ACQUIRE) == 0) {
+      continue;
+    }
+    if ((state->mask & bit) == 0) {
+      if (target == 0 || state == initial_state) {
+        target = state;
+      }
+    } else if (blocked == 0 || state == initial_state) {
+      blocked = state;
+    }
+  }
+  if (target == 0) {
+    target = blocked;
+  }
+  if (target != 0) {
+    __atomic_fetch_or(&target->pending, bit, __ATOMIC_SEQ_CST);
+    if (target->wake_event != 0) {
+      SetEvent(target->wake_event);
+    }
+  }
+  registry_release();
+  if (target != 0) {
+    wake_pump();
+  }
+  return 1;
 }
 
 /* No CRT thread is left: the pump must not be what keeps the process alive. */
