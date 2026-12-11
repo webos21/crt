@@ -74,12 +74,12 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ### Host Tools 0.6.0 release
 
-- [ ] **HT06-01** Assemble from the signed public Dev SDK 0.6.0 and qualify
-  the independent bundle on all five native hosts. On both Windows
-  architectures, verify that the relocated shell catches `SIGTERM` from
-  bundled Toybox `timeout`, rather than ending only on `SIGKILL`.
+- [x] **HT06-01** Qualify the bundles from the signed public Dev SDK 0.6.0.
+  [All five hosts passed](docs/acceptance/host_tools_acceptance.md#host-tools-060-candidates-2026-12-11),
+  including cooperative `SIGTERM` in the relocated shell on Windows x64 and arm64.
 - [ ] **HT06-02** Stage the verified archives and metadata, sign offline,
-  publish and verify the public bytes. Only then hand the pins to `crt-cli`
+  publish and verify the public bytes. The five verified drafts await offline
+  signatures. Only then hand the pins to `crt-cli`
   for native port and cancellation replay. See the
   [Host Tools release procedure](docs/guides/sdk_ci.md#releasing-host-tools-060).
 
