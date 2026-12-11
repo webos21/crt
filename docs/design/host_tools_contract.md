@@ -97,17 +97,24 @@ adapters remain D3; this increment does not implement a recipe engine.
 
 ## Public Preview releases (adopted 2026-11-16, Linux/x86_64 first)
 
-A bundle can be published as a **host-tools Preview** from `webos21/crt` without changing format 1.
+The original host-tools bundles were published as GitHub Previews. The five
+0.6.0 host releases use the same format 1 and are regular releases, not
+GitHub prereleases. The repository's `Latest` remains the Dev SDK release;
+consumers pin the exact host-tools tag and digests.
 
-- **Input.** The bundle is assembled from a published native **Dev SDK Preview** (stage `02-cxx`), not from a separate `01-c` SDK. The
+- **Input.** The bundle is assembled from a published native **Dev SDK** (stage `02-cxx`), not from a separate `01-c` SDK. For 0.6.0
+  the hosted producer verifies the pinned manifest and archive signatures before extraction. The
   assembler does not restrict the SDK's stage: it checks the execution host, the four tool images, the alias dispatchers, the private
   runtime closure, the notices and the adopted `make` recipe/notice pin. The release record binds the SDK's release-manifest SHA-256,
   archive digest and content identity. Building the bundle needs the SDK; running it does not.
 - **Promotion label.** `promotion: preview` is written with `create_host_tools.py --promotion preview`; `local-only` stays the default.
+  The label is a bundle-format compatibility value and does not set GitHub's
+  prerelease flag. Regular 0.6.0 releases retain the signed label unchanged.
   `verify_bundle` accepts only these two values. A consumer pins the manifest SHA-256 and the archive digest and treats those digests as
   the trust anchor. The evidence for a promotion is the release record and acceptance entry, not the string. A CLI that predates `preview`
   accepts only `local-only` and rejects a preview bundle before any job starts; it must be updated to use one.
-- **Version and tag.** The bundle version is independent of the SDK: `v0.1.0-hosttools.<yyyymmdd>.<os>-<arch>.<n>`, which is also the git
+- **Version and tag.** The bundle version is independent of the SDK, even when the base version matches. The 0.6.0 series uses
+  `v0.6.0-hosttools.<yyyymmdd>.<os>-<arch>.<n>` (the earlier series used `v0.1.0-hosttools...`), which is also the git
   tag and the manifest's `version`. A new version is made when a tool, the runtime closure, an alias set or this contract changes, not for
   every SDK Preview; the input SDK stays recorded in the release record.
 - **Assets** (`tools/create_host_tools_release.py pack`, written into a new directory): `crt-<version>.tar.xz` (one top-level
@@ -120,7 +127,7 @@ A bundle can be published as a **host-tools Preview** from `webos21/crt` without
   into a new directory, rejects foreign/special/escaping members and non-deterministic metadata, and re-verifies the extracted bundle's
   inventory, native images and execute bits. Native replay on each host is `tools/replay_host_tools_<os>.py`. The manual
   `.github/workflows/host-tools.yml` runs the whole sequence on `ubuntu-26.04`, `ubuntu-26.04-arm`, `macos-15`, `windows-2022` and `windows-11-arm`
-  (selectable with its `hosts` input) from the Dev SDK Previews pinned in `.github/ci/host-tools-sdk-pins.json` (`tools/ci_host_tools_release.py`;
+  (selectable with its `hosts` input) from the public Dev SDKs pinned in `.github/ci/host-tools-sdk-pins.json` (`tools/ci_host_tools_release.py`;
   Windows SDKs are zips, the others tar.xz) and uploads the candidate; it publishes nothing. The host `<os>-<arch>` values are `linux-x86_64`, `linux-aarch64`,
   `macos-aarch64`, `windows-x86_64` and `windows-aarch64`. On Windows the extracted archive's execute bit cannot be checked from file modes: executability is the `.exe` name and the native
   image that `verify_bundle` validates.

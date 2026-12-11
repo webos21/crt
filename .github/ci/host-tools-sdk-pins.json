@@ -1,36 +1,36 @@
 {
   "format": 0,
-  "note": "Published Dev SDK Previews the independent host-tools bundle is assembled from. The release manifest SHA-256 is the pin; the archive digest comes from that manifest. A change here is a reviewed change.",
+  "note": "Signed public Dev SDK 0.6.0 inputs. Manifest digests come from the public release qualification record. The manifest and archive must both verify with the pinned publisher key.",
   "hosts": {
     "linux-x86_64": {
       "repository": "webos21/crt",
-      "sdk_tag": "v0.0.1-preview.20261110.4",
+      "sdk_tag": "v0.6.0+linux.x64",
       "release_manifest": "release-manifest-dev-linux-x86_64.json",
-      "release_manifest_sha256": "983dbcf143b1fe227bf519f07ec153ce5baf50e190382222995770affe43b2c3"
+      "release_manifest_sha256": "f3f314fbbccacb8cc0d43d163c776bbe07ed7bb8e56bd98bad747d852c97cab0"
     },
     "linux-aarch64": {
       "repository": "webos21/crt",
-      "sdk_tag": "v0.0.1-preview.20261110.linux.arm64.2",
+      "sdk_tag": "v0.6.0+linux.arm64",
       "release_manifest": "release-manifest-dev-linux-aarch64.json",
-      "release_manifest_sha256": "ba77b26edfa0413df5e8c17309506d7ae6ecf134ae7e9908e3742bc562067be3"
+      "release_manifest_sha256": "c95766dafa4ecb45b71a45c449c22fb28bf3a7f3dc0d934aaebfc855cabf483d"
     },
     "macos-aarch64": {
       "repository": "webos21/crt",
-      "sdk_tag": "v0.0.1-preview.20261110.macos.1",
+      "sdk_tag": "v0.6.0+macos.arm64",
       "release_manifest": "release-manifest-dev-macos-aarch64.json",
-      "release_manifest_sha256": "0981110c84e5d24a903dbd3965dbe92eb2fe405edfa89804e3086dfeb75983de"
+      "release_manifest_sha256": "ceee657d83e2fe8ea1ce1dea0b0aa5c80d3ce69d7a45c04f92b8e6be0720268a"
     },
     "windows-x86_64": {
       "repository": "webos21/crt",
-      "sdk_tag": "v0.0.1-preview.20261110.windows.1",
+      "sdk_tag": "v0.6.0+windows.x64",
       "release_manifest": "release-manifest-dev-windows-x86_64.json",
-      "release_manifest_sha256": "b0fca4c81d29b8eee28e0d9fb7d6e26950b094a8be4f2c091e43922366a46976"
+      "release_manifest_sha256": "5615fb8124f6ba8079e2fe76b4fa38405acaeb653bd6ed8553fe40bd8795a824"
     },
     "windows-aarch64": {
       "repository": "webos21/crt",
-      "sdk_tag": "v0.0.1-preview.20261118.windows.arm64.1",
+      "sdk_tag": "v0.6.0+windows.arm64",
       "release_manifest": "release-manifest-dev-windows-aarch64.json",
-      "release_manifest_sha256": "354ab45f94540877dda619d7613937a8caff413ad64fc4aa3f1b88c0a3fceecc"
+      "release_manifest_sha256": "90b01b5ee5e8cb85e53bbce770dd8428dfc34866bae68fbaf1a577150e7d2fd1"
     }
   }
 }

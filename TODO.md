@@ -72,6 +72,18 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
 
+### Host Tools 0.6.0 release
+
+- [x] **HT06-01** Qualify the bundles from the signed public Dev SDK 0.6.0.
+  [All five hosts passed](docs/acceptance/host_tools_acceptance.md#host-tools-060-candidates-2026-12-11),
+  including cooperative `SIGTERM` in the relocated shell on Windows x64 and arm64.
+- [x] **HT06-02** Sign, publish and verify all five regular Host Tools releases
+  while retaining the Dev SDK as `Latest`.
+  [Public-byte verification](docs/acceptance/host_tools_acceptance.md#host-tools-060-publication-2026-12-11).
+- [ ] **HT06-03** Promote the verified public pins in `crt-cli` and replay
+  native ports and Windows CLI cancellation with the published bundles.
+  Console Ctrl-C remains separate under SDK-04.
+
 ### Windows CLI cancellation
 
 - [ ] **SDK-04** Prepare the Windows replay tool in `crt-cli` in parallel.

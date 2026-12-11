@@ -43,8 +43,10 @@ Verify each file you rely on with its detached signature and the independently
 trusted [publisher key](docs/security/publisher_signing.md). An archive
 signature does not cover the manifest, toolchain policy or source archives.
 
-[Signed Host Tools](docs/acceptance/host_tools_acceptance.md#host-qualification-closure-2026-11-20)
-are separate downloads for source ports. The signed
+[Signed Host Tools 0.6.0](docs/acceptance/host_tools_acceptance.md#host-tools-060-publication-2026-12-11)
+are separate regular releases for the five hosts. Select the exact host tag
+instead of the repository's `Latest` release, which is a Dev SDK. See the
+[consumer follow-up](TODO.md#host-tools-060-release) for CLI pin adoption. The signed
 [CRT for VS Code 0.5.0 VSIX](https://github.com/webos21/crt-vscode/releases/tag/v0.5.0)
 is also separate. Its installed replay used Dev SDK 0.5.0 on Linux/x86_64,
 macOS/arm64 and Windows/x64, not 0.6.0.

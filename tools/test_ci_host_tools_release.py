@@ -5,6 +5,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 sys.path.insert(0, str(Path(__file__).parent))
 import ci_host_tools_release as driver
@@ -12,11 +13,11 @@ import ci_host_tools_release as driver
 
 class Driver(unittest.TestCase):
     def test_version_has_the_host_in_it_and_is_validated(self):
-        self.assertEqual('v0.1.0-hosttools.20261116.linux-aarch64.1', driver.version_for('linux-aarch64', '20261116', '1'))
-        self.assertEqual('v0.1.0-hosttools.20261119.macos-aarch64.2', driver.version_for('macos-aarch64', '20261119', '2'))
-        self.assertEqual('v0.1.0-hosttools.20261119.windows-x86_64.1', driver.version_for('windows-x86_64', '20261119', '1'))
-        self.assertEqual('v0.1.0-hosttools.20261119.windows-aarch64.1', driver.version_for('windows-aarch64', '20261119', '1'))
-        for date, revision in (('2026-11-16', '1'), ('20261116', 'x'), ('20261116', '')):
+        self.assertEqual('v0.6.0-hosttools.20261211.linux-aarch64.1', driver.version_for('linux-aarch64', '20261211', '1'))
+        self.assertEqual('v0.6.0-hosttools.20261211.macos-aarch64.2', driver.version_for('macos-aarch64', '20261211', '2'))
+        self.assertEqual('v0.6.0-hosttools.20261211.windows-x86_64.1', driver.version_for('windows-x86_64', '20261211', '1'))
+        self.assertEqual('v0.6.0-hosttools.20261211.windows-aarch64.1', driver.version_for('windows-aarch64', '20261211', '1'))
+        for date, revision in (('2026-12-11', '1'), ('20261211', 'x'), ('20261211', ''), ('20261211', '0')):
             with self.assertRaises(ValueError):
                 driver.version_for('linux-x86_64', date, revision)
         for key in ('linux-riscv64', 'macos-x86_64', 'windows-riscv64', 'x86_64'):
@@ -26,10 +27,25 @@ class Driver(unittest.TestCase):
     def test_repository_pins_exist_for_every_host(self):
         for key in driver.HOSTS:
             entry = driver.pin_for(key)
-            self.assertTrue(entry['sdk_tag'].startswith('v0.0.1-preview.'), key)
             os_name, arch = key.split('-', 1)
+            label = {'x86_64': 'x64', 'aarch64': 'arm64'}[arch]
+            self.assertEqual(entry['sdk_tag'], f'{driver.RELEASE_VERSION}+{os_name}.{label}')
             self.assertIn(os_name, entry['release_manifest'])
             self.assertIn(arch, entry['release_manifest'])
+
+    def test_download_requires_and_verifies_a_detached_signature(self):
+        entry = driver.pin_for('macos-aarch64')
+        name = entry['release_manifest']
+        dest = Path('download')
+        with patch.object(driver, 'run') as run, patch.object(driver.release_signing, 'verify_signatures') as verify:
+            self.assertEqual(dest / name, driver.download_signed_asset(entry, dest, name))
+            self.assertEqual(run.call_args.args[0][-4:], ['-p', name, '-p', name + '.sig'])
+            verify.assert_called_once_with(dest, [name], driver.PUBLISHER_KEY)
+            verify.side_effect = driver.release_signing.SigningError('bad signature')
+            with self.assertRaises(driver.release_signing.SigningError):
+                driver.download_signed_asset(entry, dest, name)
+            with self.assertRaises(ValueError):
+                driver.download_signed_asset(entry, dest, '../escape')
 
     def test_an_unpinned_or_malformed_host_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -863,3 +863,50 @@ the original deadlines when replayed from the public archive. The earlier 31/32 
 The Windows/x64 local private-DLL gate passed with actual shared CRT DLLs, adjacent closure and collision checks. This qualifies
 the exact local bundle. The public static bundle, Windows/arm64 private-DLL behavior and any all-shared release retain their own
 artifact scope. [Native private-DLL record](#windowsx64-private-dll-closure-replay-2026-11-20).
+
+## Host Tools 0.6.0 candidates (2026-12-11)
+
+[Producer run 48709704123](https://github.com/webos21/crt/actions/runs/48709704123) assembled and replayed all five bundles from
+clean assembler `03010530da5e53a905d0afebc0d8c07fdcd6aed5`. On each host it verified the pinned manifest and archive signatures of
+[Dev SDK 0.6.0](release_qualification.md#dev-sdk-060-public-releases-r06-03-r06-04-2026-12-10), producer `18efe628`, before extraction.
+
+| Host | Native checks | Archive bytes | Archive SHA-256 |
+| --- | ---: | ---: | --- |
+| Linux/x86_64 | 16/16 | 629704 | `1c21942fa6a878ebfb7f068a4fe7add5e72cdbf27767a74a6c0a1b79bf52cdb9` |
+| Linux/aarch64 | 16/16 | 592000 | `1b9cf2af2d02b8cef86553a29b466cd0b785c8ed74888af08f3b96e72d31ade9` |
+| macOS/arm64 | 18/18 | 587908 | `4e0f9f781e7225f5afa1f78282da95a8d8ae3891cfdd15a3dc42133a7105ceb3` |
+| Windows/x64 | 19/19 | 802396 | `11a3cd55f03ac4378563230ab584f38f89e2d90aa2c8c30a4c4f1613287d7ab6` |
+| Windows/arm64 | 19/19 | 716772 | `4e60235d5c57ec506aa797cb28b3deeea06d39ee3d4e383813bbe12c59ece4b1` |
+
+Both Windows bundles ran from a relocated path with a space and Hangul. Toybox `timeout` sent cooperative `SIGTERM` to
+the bundled shell, which printed the trap marker and returned 7. An escalated `SIGKILL` cannot satisfy this test.
+Console Ctrl-C and a `crt-cli` cancellation replay with these bundles remain outside this producer result.
+
+The three payloads for each `v0.6.0-hosttools.20261211.<host>.1` draft (archive, checksum file, release record) were
+downloaded back and matched the workflow artifacts byte for byte. They were then signed and published as recorded below.
+
+## Host Tools 0.6.0 publication (2026-12-11)
+
+All five drafts carried valid offline publisher signatures for all three payloads before publication. Saving the drafts
+converted four line endings in each release note to CRLF. The notes matched the original once normalized to LF; restoring
+only the body left the verified tag target and asset IDs, sizes and SHA-256 digests unchanged. The Windows checksum files
+retained their original signed bytes.
+
+| Public release | GitHub release ID |
+| --- | ---: |
+| [Linux/x86_64](https://github.com/webos21/crt/releases/tag/v0.6.0-hosttools.20261211.linux-x86_64.1) | 477656046 |
+| [Linux/aarch64](https://github.com/webos21/crt/releases/tag/v0.6.0-hosttools.20261211.linux-aarch64.1) | 477656096 |
+| [macOS/arm64](https://github.com/webos21/crt/releases/tag/v0.6.0-hosttools.20261211.macos-aarch64.1) | 477656148 |
+| [Windows/x64](https://github.com/webos21/crt/releases/tag/v0.6.0-hosttools.20261211.windows-x86_64.1) | 477656205 |
+| [Windows/arm64](https://github.com/webos21/crt/releases/tag/v0.6.0-hosttools.20261211.windows-aarch64.1) | 477656265 |
+
+Each tag points directly to assembler `03010530da5e53a905d0afebc0d8c07fdcd6aed5`. All 30 public assets were downloaded
+without authentication and matched the verified draft inventories. All 15 RSA-PSS signatures on the public payloads
+verified with the [pinned publisher key](../security/publisher_signing.md#the-publisher-key). The release record's
+`not_verified` value remains the original packaging observation; this separate verification did not edit the record.
+The five Host Tools releases were initially published as prereleases and later converted to regular releases by clearing
+the GitHub prerelease flag. GitHub temporarily selected the first converted bundle as `Latest` despite `make_latest=false`;
+the original Dev SDK `v0.6.0+windows.x64` selection was restored and verified after the last change. All five tag targets,
+release notes, asset IDs, sizes and SHA-256 digests were unchanged by the conversion. All 30 assets were re-downloaded
+anonymously and the 15 signatures verified again. The signed bundle-format `promotion: preview` field is unchanged.
+CLI pin promotion and consumer replay remain open; this result does not qualify console Ctrl-C.
