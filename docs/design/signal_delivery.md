@@ -413,12 +413,26 @@ through `sigsuspend()`, no second delivery of the same exit, two children, the
 `timeout`-style handler with `siglongjmp()`, the default action not interrupting
 `poll()`, and `raise(SIGCHLD)` self-delivery including a blocked one.
 
-Apart from `SIGCHLD` and the thread-directed delivery above, signals are
-software `signal_actions[]` bookkeeping delivered within this process.
-Console control events (Ctrl-C/Ctrl-Break) and structured exception
-handling are a distinct, real Win32 mechanism that could eventually be
-bridged into the same `signal_actions[]`/`raise()` dispatch the same
-general way, but that is separate future work, not part of this fix.
+### Windows console Ctrl-C
+
+At startup, CRT registers a `SetConsoleCtrlHandler` callback for
+`CTRL_C_EVENT`. With a caught `SIGINT`, the callback queues the signal and
+wakes the existing signal pump. The pump delivers it on a CRT thread.
+The initial thread is preferred when it accepts `SIGINT`. If every thread
+masks it, the initial live thread retains the pending signal until it
+unmasks it. An ignored disposition absorbs the event. The default
+disposition and inherited Windows console ignore flag retain their OS
+behavior. `CTRL_BREAK_EVENT` and console close continue through the Windows
+handler chain. These registration and inheritance rules follow the
+[Windows console API](https://learn.microsoft.com/en-us/windows/console/setconsolectrlhandler).
+
+A foreground CLI can record `SIGINT` and send `SIGTERM` through the existing
+owned group channel to detached CRT children. Native children that do not
+cooperate are subject to the existing bounded group cleanup. The channel
+layout and supported cross-process signal remain as documented below.
+This bridge covers a process launched in its console. Changing console
+attachment resets the Windows handler list, so reattachment needs its own
+registration and verification.
 
 **Verification status:** confirmed on a real Windows host -- see "Windows
 Verification" below. (Originally landed code-review-verified only, via
@@ -595,18 +609,6 @@ longer special-cases Windows at all.
 
 ## Next Steps
 
-- **Decided** (not yet implemented -- see `docs/design/job_control.md`'s
-  "Interactive Job Control" section for the full design): bridge
-  `SetConsoleCtrlHandler` (`CTRL_C_EVENT`/`CTRL_BREAK_EVENT`, both mapped to
-  `SIGINT`) into `signal_actions[]`/`raise()`, following this file's own
-  `SIGCHLD` pattern -- an atomic pending-flag set from the handler thread,
-  actual dispatch on the main thread at the same `pselect()`/`select()`/
-  `poll()` checkpoints `SIGCHLD` already uses, not synchronous dispatch from
-  the handler thread itself. Vectored exception handling (`SIGSEGV`/
-  `SIGFPE`/`SIGILL`) stays a separate, not-yet-decided question -- unlike
-  console control events, it has no natural fit with this project's
-  `MKSH_NOPROSPECTOFWORK`-disabled interactive-job-control motivation, so it
-  wasn't decided alongside the console-event bridge above.
 - Consider whether other blocking CRT calls beyond `pselect()`/`select()`/
   `poll()` need the same "was it already pending" generation check, or
   whether real `EINTR` propagation from the underlying syscalls already

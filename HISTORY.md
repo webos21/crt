@@ -11,6 +11,19 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-11
+
+### Bridge Windows console Ctrl-C to CRT signal delivery (SDK-04)
+
+Producer `1382161d` registers a Windows console callback that queues `SIGINT` on a CRT thread. The signal pump
+delivers caught signals and the console keeps its OS default action for the default disposition. The CLI uses
+its existing owned Windows group channel to relay `SIGTERM`, then reaps the processes before reporting exit 130.
+Local native x64 signal and owned-spawn regression tests pass 4/4. Clean [SDK Integration 48768403460](https://github.com/webos21/crt/actions/runs/48768403460)
+builds and verifies the candidate SDKs on both Windows hosts. The CLI's native console gate fails on the public
+0.6.0 inputs and passes 4/4 for both candidates. It observes children and grandchildren before the event, records
+zero owned survivors and verifies rerun. [Consumer results and identities](https://github.com/webos21/crt-cli/blob/e2e382005b3e1ff36236f8dd0732205d04360b72/docs/acceptance/ci_acceptance.md#windows-console-ctrl-c-candidate-cli06-01-2026-12-11).
+Public SDK promotion and CLI release-package verification are follow-up gates.
+
 ## 2026-12-10
 
 ### Release Dev SDK 0.6.0 (R06-02 to R06-04)
