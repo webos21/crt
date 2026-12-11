@@ -82,6 +82,11 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
   is not a substitute. Record exact inputs and results in the
   [CLI compatibility ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#adoption-and-exercised-combinations).
   This gates the Windows CLI cancellation claim, not Dev SDK publication.
+  Replayed with the signed, pinned `v0.6.0` SDK on both hosts: `SIGTERM` from a CRT parent passes 36/36 with no
+  surviving job processes on [Windows x64](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/lifecycle_acceptance.md#windowsx64-dev-sdk-060-replay-2026-12-10) and
+  [Windows arm64](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/lifecycle_acceptance.md#windowsarm64-dev-sdk-060-replay-2026-12-11)
+  ([ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#dev-sdk-060-adoption-exercised-combinations-d7-02-2026-12-10)). Console Ctrl-C leaves the job running on both,
+  so no Windows cancellation is advertised until the CLI or CRT handles it, or the claim is limited to programmatic `SIGTERM`.
 
 ## Planned
 
