@@ -883,6 +883,30 @@ the bundled shell, which printed the trap marker and returned 7. An escalated `S
 Console Ctrl-C and a `crt-cli` cancellation replay with these bundles remain outside this producer result.
 
 The three payloads for each `v0.6.0-hosttools.20261211.<host>.1` draft (archive, checksum file, release record) were
-downloaded back and matched the workflow artifacts byte for byte. All five drafts await offline signatures;
-none is public and no `crt-cli` pin has moved. Follow the
-[Host Tools release procedure](../guides/sdk_ci.md#releasing-host-tools-060).
+downloaded back and matched the workflow artifacts byte for byte. They were then signed and published as recorded below.
+
+## Host Tools 0.6.0 publication (2026-12-11)
+
+All five drafts carried valid offline publisher signatures for all three payloads before publication. Saving the drafts
+converted four line endings in each release note to CRLF. The notes matched the original once normalized to LF; restoring
+only the body left the verified tag target and asset IDs, sizes and SHA-256 digests unchanged. The Windows checksum files
+retained their original signed bytes.
+
+| Public release | GitHub release ID |
+| --- | ---: |
+| [Linux/x86_64](https://github.com/webos21/crt/releases/tag/v0.6.0-hosttools.20261211.linux-x86_64.1) | 477656046 |
+| [Linux/aarch64](https://github.com/webos21/crt/releases/tag/v0.6.0-hosttools.20261211.linux-aarch64.1) | 477656096 |
+| [macOS/arm64](https://github.com/webos21/crt/releases/tag/v0.6.0-hosttools.20261211.macos-aarch64.1) | 477656148 |
+| [Windows/x64](https://github.com/webos21/crt/releases/tag/v0.6.0-hosttools.20261211.windows-x86_64.1) | 477656205 |
+| [Windows/arm64](https://github.com/webos21/crt/releases/tag/v0.6.0-hosttools.20261211.windows-aarch64.1) | 477656265 |
+
+Each tag points directly to assembler `03010530da5e53a905d0afebc0d8c07fdcd6aed5`. All 30 public assets were downloaded
+without authentication and matched the verified draft inventories. All 15 RSA-PSS signatures on the public payloads
+verified with the [pinned publisher key](../security/publisher_signing.md#the-publisher-key). The release record's
+`not_verified` value remains the original packaging observation; this separate verification did not edit the record.
+The five Host Tools releases were initially published as prereleases and later converted to regular releases by clearing
+the GitHub prerelease flag. GitHub temporarily selected the first converted bundle as `Latest` despite `make_latest=false`;
+the original Dev SDK `v0.6.0+windows.x64` selection was restored and verified after the last change. All five tag targets,
+release notes, asset IDs, sizes and SHA-256 digests were unchanged by the conversion. All 30 assets were re-downloaded
+anonymously and the 15 signatures verified again. The signed bundle-format `promotion: preview` field is unchanged.
+CLI pin promotion and consumer replay remain open; this result does not qualify console Ctrl-C.

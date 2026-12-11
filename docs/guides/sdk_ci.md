@@ -241,9 +241,12 @@ record as a draft for each host using the bundle's
 `v0.6.0-hosttools.<yyyymmdd>.<os>-<arch>.<n>` tag and the exact assembler
 commit. Sign all three payload files offline and verify their detached
 signatures with the [publisher key](../security/publisher_signing.md) before
-making any draft public. The Host Tools producer workflow does not upload to
-GitHub Releases or issue a `finalize-release.yml` receipt. Re-download and
-verify each public payload before changing any CLI pin; retain the old bundles.
+publishing each bundle as a regular release (`prerelease=false`). Do not set a
+Host Tools release as the repository's `Latest`; check that the Dev SDK remains
+selected afterward, even when the update uses `make_latest=false`. The Host
+Tools workflow does not upload to GitHub Releases or issue a
+`finalize-release.yml` receipt. Re-download and verify each public payload
+before changing any CLI pin; retain the old bundles.
 
 ## First-host bootstrap (a host without a published CLI)
 
