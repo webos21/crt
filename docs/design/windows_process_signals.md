@@ -47,7 +47,9 @@ Groups belong to SIG-04 and enabling `timeout` to SIG-05.
    is created inside a [kill-on-close job](windows_fork_emulation.md#the-waiter-and-the-program-end-together-2026-12-03)
    only the waiter holds. The programs it starts stay out of that job. `crt-cli` cancellation, which uses an
    owned group, has an [unofficial driver replay on an unmodified SDK package](../../HISTORY.md#unofficial-crt-cli-cancellation-replay-on-a-packaged-sdk-windows-11x64).
-   Replay with the actual `crt-cli.exe` remains open as [SDK-04](../../TODO.md#sdk-workflow-beyond-the-first-preview).
+   Later replays of `crt-cli.exe` built against the signed Dev SDK 0.6.0 passed
+   programmatic `SIGTERM` on both Windows architectures. Console Ctrl-C is still
+   open as [SDK-04](../../TODO.md#windows-cli-cancellation).
 4. **Ignored dispositions** (done), following Bionic's spawn rules: `SIG_IGN` is kept, caught handlers become
    default, `POSIX_SPAWN_SETSIGDEF` overrides an inherited ignore, and the state survives `execve()`, further
    generations and the relaunch.

@@ -20,7 +20,9 @@ Candidate `18efe628` was qualified on all five hosts (hosted CI and SDK integrat
 downloaded without authentication and verified. Saving the signed drafts in the web editor had turned the notes' line
 endings into CRLF, which the finalizer refused; the LF bodies were restored.
 [Pins, runs and limits](docs/acceptance/release_qualification.md#dev-sdk-060-public-releases-r06-03-r06-04-2026-12-10).
-Open: Windows CLI cancellation (SDK-04), adoption in `crt-cli`, no advisory review beyond zlib and curl.
+At publication, CLI adoption and Windows cancellation were still open. See the later
+[CLI adoption record](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#dev-sdk-060-adoption-exercised-combinations-d7-02-2026-12-10)
+and [SDK-04](TODO.md#windows-cli-cancellation). The advisory review covered zlib and curl only.
 
 ## 2026-12-09
 
@@ -207,7 +209,7 @@ are public exports of the Linux `libc.so`.
 The ordered outline that `TODO.md` carried while this work was In Progress,
 moved here when the CRT/PAL scope closed (2026-12-07). The actual Windows
 `crt-cli.exe` replay was deferred, not passed, and remains open as
-[SDK-04](TODO.md#sdk-workflow-beyond-the-first-preview). Group `SIGTERM` for
+[SDK-04](TODO.md#windows-cli-cancellation). Group `SIGTERM` for
 non-CRT native programs remains open as [JOB-02](TODO.md#interactive-job-control-deferred-until-its-an-actual-priority).
 
 #### Atomic signal waits on Linux and macOS

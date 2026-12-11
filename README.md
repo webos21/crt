@@ -17,25 +17,28 @@ The primary target is a Linux-kernel embedded product: set-top boxes, Raspberry-
 > through CRT-owned APIs. See [STATUS](STATUS.md) for accepted host/device scope,
 > limitations and the Web runtime's embedding/security boundary.
 
-## Download Development SDK 0.5.0
+## Download Development SDK 0.6.0
 
-The signed **Development SDK 0.5.0** is a regular GitHub release for each of
+The signed **Development SDK 0.6.0** is a regular GitHub release for each of
 the five native host targets below. It includes the `dev` profile at
 `02-cxx` for C and C++ development, not the graphics, media, UI or Web SDK
 stages. The SDK does not bundle a compiler or an OS SDK.
 
 | Host | Development SDK release |
 | --- | --- |
-| Linux/x86_64 | [`v0.5.0+linux.x64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Blinux.x64) |
-| Linux/aarch64 | [`v0.5.0+linux.arm64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Blinux.arm64) |
-| macOS/arm64 (15.0 or later) | [`v0.5.0+macos.arm64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Bmacos.arm64) |
-| Windows/x64 | [`v0.5.0+windows.x64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Bwindows.x64) |
-| Windows/arm64 | [`v0.5.0+windows.arm64`](https://github.com/webos21/crt/releases/tag/v0.5.0%2Bwindows.arm64) |
+| Linux/x86_64 | [`v0.6.0+linux.x64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Blinux.x64) |
+| Linux/aarch64 | [`v0.6.0+linux.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Blinux.arm64) |
+| macOS/arm64 (15.0 or later) | [`v0.6.0+macos.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bmacos.arm64) |
+| Windows/x64 | [`v0.6.0+windows.x64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bwindows.x64) |
+| Windows/arm64 | [`v0.6.0+windows.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bwindows.arm64) |
 
-Use the matching [CRT-CLI 0.5.0](https://github.com/webos21/crt-cli#download-crt-cli-050)
-and its [installation example](https://github.com/webos21/crt-cli#try-the-local-workflow).
+Use the published [CRT-CLI 0.5.0](https://github.com/webos21/crt-cli#download-crt-cli-050)
+for the C/C++ workflow. `port build zlib` with this SDK requires a CLI built
+from source with the zlib 1.4 adapter. See the
+[tested combinations](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#dev-sdk-060-adoption-exercised-combinations-d7-02-2026-12-10)
+and the [installation example](https://github.com/webos21/crt-cli#try-the-local-workflow).
 Use the exact host tag and the manifest digest from the
-[release qualification records](docs/acceptance/release_qualification.md#dev-sdk-050-public-releases-and-cli-handoff-2026-12-01).
+[release qualification records](docs/acceptance/release_qualification.md#dev-sdk-060-public-releases-r06-03-r06-04-2026-12-10).
 Verify each file you rely on with its detached signature and the independently
 trusted [publisher key](docs/security/publisher_signing.md). An archive
 signature does not cover the manifest, toolchain policy or source archives.
@@ -43,13 +46,14 @@ signature does not cover the manifest, toolchain policy or source archives.
 [Signed Host Tools](docs/acceptance/host_tools_acceptance.md#host-qualification-closure-2026-11-20)
 are separate downloads for source ports. The signed
 [CRT for VS Code 0.5.0 VSIX](https://github.com/webos21/crt-vscode/releases/tag/v0.5.0)
-is also separate; its installed workflow was verified on Linux/x86_64,
-macOS/arm64 and Windows/x64.
+is also separate. Its installed replay used Dev SDK 0.5.0 on Linux/x86_64,
+macOS/arm64 and Windows/x64, not 0.6.0.
 
-The Windows process-signal changes, Toybox `timeout` enablement and the DNS
-resolver changes (AAAA, TCP fallback, host server selection) in `main` landed
-after Dev SDK 0.5.0. See the [current CRT/PAL baseline](STATUS.md#crtpal)
-for the supported scope and the separate Windows CLI cancellation follow-up.
+0.6.0 includes zlib 1.4, curl 8.24.0, the host-aware DNS resolver, and the
+Windows process-signal and Toybox `timeout` changes. This does not add Windows
+console Ctrl-C cancellation to the released CLI. See [STATUS](STATUS.md)
+for the verified scope. [The signed 0.5.0 releases](docs/acceptance/release_qualification.md#dev-sdk-050-public-releases-and-cli-handoff-2026-12-01)
+remain available for pinned projects.
 
 [Documentation](docs/README.md) ·
 [Roadmap](docs/design/runtime_roadmap.md) ·
@@ -754,7 +758,7 @@ Metal and required system frameworks come from the platform SDK.
 ## Using A Distribution
 
 For the public Dev SDK, start with the
-[0.5.0 downloads](#download-development-sdk-050) above. To use a stage
+[0.6.0 downloads](#download-development-sdk-060) above. To use a stage
 built from this checkout directly, provide an external toolchain:
 
 ```sh
@@ -980,7 +984,7 @@ Runtime/application layers:
 Build/distribution:
 
 - [Distribution stages](docs/guides/distribution.md)
-- [Dev SDK 0.5.0 release evidence](docs/acceptance/release_qualification.md#dev-sdk-050-public-releases-and-cli-handoff-2026-12-01)
+- [Dev SDK 0.6.0 release evidence](docs/acceptance/release_qualification.md#dev-sdk-060-public-releases-r06-03-r06-04-2026-12-10)
 - [Preview and Full SDK release scope](docs/guides/release_preview.md)
 - [Sysroot porting](docs/porting/sysroot_ports.md)
 - [C++ runtime](docs/design/cxx_runtime.md)
@@ -990,7 +994,7 @@ Build/distribution:
 
 ## Project Status
 
-The signed Dev SDK 0.5.0 is released, but CRT remains pre-1.0 and does not
+The signed Dev SDK 0.6.0 is released, but CRT remains pre-1.0 and does not
 claim universal platform or device support. The owning
 [acceptance documents](docs/README.md#acceptance-contracts-and-measured-evidence)
 record measured scope and limitations. [TODO](TODO.md) tracks active and planned

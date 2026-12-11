@@ -5,45 +5,35 @@ does not repeat the implementation diary in [`HISTORY.md`](HISTORY.md), the
 open work queue in [`TODO.md`](TODO.md), or the per-port matrix in
 [`docs/porting/porting_status.md`](docs/porting/porting_status.md).
 
-Release and developer-workflow status reviewed on **2026-12-02** at
-CRT `9ab11eda`, CRT-CLI `f5e466c` and `crt-vscode` `fd9eb30`, with the
-0.5.0 closeout records. This is a review of existing evidence, not a new
-native replay. Earlier runtime and device results retain their original
-artifact identities and host scope.
+Dev SDK release and CLI replay status reviewed on **2026-12-11** at CRT
+`b3580719` and CRT-CLI `354dfe0`. This is a review of recorded evidence, not a
+new native replay. Earlier results retain their original artifact and host scope.
 
-Windows process signals and Toybox `timeout` status reviewed on **2026-12-07**
-at CRT `fde29648`, using the recorded CI and native replays. The DNS resolver
-statement was reviewed on **2026-12-08** at CRT `451047af`. The published
-0.5.0 artifact identities and qualification are unchanged.
+## Released: Development SDK 0.6.0
 
-## Released: Development SDK 0.5.0
-
-- **Dev SDK 0.5.0 (2026-12-01).** The five signed GitHub releases cover
+- **Dev SDK 0.6.0 (2026-12-10).** The five signed GitHub releases cover
   Linux/x86_64, Linux/aarch64, macOS/arm64, Windows/x64 and Windows/arm64.
-  All are from producer `9164d0f`. The five releases contain 30 payloads and
-  30 detached signatures, verified after public download. Use the
-  [exact host downloads](README.md#download-development-sdk-050) and the
-  [public release identities](docs/acceptance/release_qualification.md#dev-sdk-050-public-releases-and-cli-handoff-2026-12-01).
-- **Qualification.** Production jobs passed the static/shared runtime
-  consumer; separate verification built, tested and ran C/C++ projects with
-  the exact archives. Released SDK and retained signed Host Tools
-  combinations were checked for notices, source provenance and the zlib
-  1.3.1 workflow. D6-01 and D7-02 are closed for the recorded scope.
-  [Release closeout](docs/acceptance/release_qualification.md#dev-sdk-050-production-runtime-and-compatibility-closeout-2026-12-02).
-- **Related releases (2026-12-02).** The separately signed
-  [CRT-CLI 0.5.0](https://github.com/webos21/crt-cli#download-crt-cli-050)
-  uses the public SDK on the same five host pairs. The signed
-  [CRT for VS Code 0.5.0 VSIX](https://github.com/webos21/crt-vscode/releases/tag/v0.5.0)
-  has installed-workflow evidence on Linux/x86_64, macOS/arm64 and Windows/x64.
-  The [CLI compatibility ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#adoption-and-exercised-combinations)
-  owns the exact combinations and tooling.
-- **Release limits.** This release is `dev` at stage `02-cxx`, not Full,
-  and does not bundle the compiler or OS SDK. macOS requires 15.0 or newer;
-  the Linux/aarch64 production replay used Ubuntu 26.04 and does not certify
-  older loaders or other devices. zlib remains at 1.3.1 without the 1.4
-  security fixes. Publisher signatures are per-file and are not platform code
-  signing or notarization.
-  [Release notes](docs/releases/release_notes_v0.5.0_dev_sdk.md).
+  All are from producer `18efe628`; the 30 payloads and their 30 signatures
+  were verified after public download. See the [host downloads](README.md#download-development-sdk-060)
+  and [release identities](docs/acceptance/release_qualification.md#dev-sdk-060-public-releases-r06-03-r06-04-2026-12-10).
+- **Qualification.** The candidate passed the five-host ABI gate against
+  signed 0.5.0, the Linux old-consumer replay and the minimum macOS 15 job.
+  The production archives passed native C/C++ project workflows. Packaged
+  `curl` DNS and HTTPS were exercised on all five rehearsal drafts and on the
+  Linux/x86_64 public archive; the other public archives were not rerun for
+  that specific check. [Candidate evidence](docs/acceptance/release_qualification.md#dev-sdk-060-candidate-qualification-r06-02-2026-12-10).
+- **Consumer scope.** Published CLI 0.5.0 passes C/C++ workflows with SDK
+  0.6.0 on all five hosts. The zlib 1.4 port suites passed with a source-built
+  CLI and signed Host Tools; published CLI 0.5.0 rejects the new port recipe.
+  The released VSIX 0.5.0 retains its installed evidence with SDK 0.5.0.
+  See the [CLI compatibility ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#dev-sdk-060-adoption-exercised-combinations-d7-02-2026-12-10).
+- **Release limits.** `dev` at `02-cxx`, not Full; external compiler and OS SDK
+  required. macOS requires 15.0 or later. zlib 1.4 and curl 8.24.0 were reviewed
+  for advisories, not the rest of the bundled ports. Windows consumers linked
+  against the 0.5.0 zlib import library must relink for the renamed DLL.
+  Publisher signatures are per-file, not platform code signing or notarization.
+  [Release notes](docs/releases/release_notes_v0.6.0_dev_sdk.md) ·
+  [Previous 0.5.0 closeout](docs/acceptance/release_qualification.md#dev-sdk-050-production-runtime-and-compatibility-closeout-2026-12-02).
 
 ## Current Baseline
 
@@ -66,12 +56,13 @@ statement was reviewed on **2026-12-08** at CRT `451047af`. The published
 - The rootfs contains the project-built mksh and audited toybox applets. The
   same shell/toolchain environment is used by porting tests rather than
   silently falling back to the host libc or shell.
-- **After Dev SDK 0.5.0:** Windows child exit reporting and cooperative
-  `SIGTERM` for owned CRT children and groups are implemented. Toybox `timeout`
-  is enabled and its behavior passed core CI on all five host pairs. This is
-  source verification; the local Windows/x64 package replay ran a driver built
-  from `crt-cli` code, not the actual CLI executable.
-  [Signal closeout and replay evidence](HISTORY.md#closed-queue-windows-process-signals-and-toybox-timeout-sig-03-to-sig-05).
+- Dev SDK 0.6.0 includes Windows child exit reporting, cooperative `SIGTERM`
+  for owned CRT children and groups, and Toybox `timeout`. A real CLI built
+  from source against the signed SDK passed programmatic cancellation on both
+  Windows architectures. Console Ctrl-C still ends the CLI without canceling
+  its job. This is not evidence for the published CLI 0.5.0.
+  [Signal closeout](HISTORY.md#closed-queue-windows-process-signals-and-toybox-timeout-sig-03-to-sig-05) ·
+  [CLI replay scope](TODO.md#windows-cli-cancellation).
 - The imported LLVM runtime path builds libc++abi and libc++ on all three
   hosts, plus project-owned libunwind on Linux and Windows. macOS deliberately
   uses libSystem's unwinder. Static and shared C++ smoke tests, including RTTI
@@ -377,7 +368,7 @@ x64/arm64) from rehearsal releases of committed CRT trees, with a self-built
 SDK-only CLI; every record is in
 [SDK split acceptance](docs/acceptance/sdk_split_acceptance.md) and the CLI's
 `docs/acceptance/sdk_install_acceptance.md`. Those rehearsals remain separate
-from the [public 0.5.0 release](#released-development-sdk-050). SDK updates,
+from the [public Dev SDK releases](#released-development-sdk-060). SDK updates,
 CLI self-upgrade and Full-stage installation are not part of this release.
 
 The CLI supports native `dev` selection, installation-time receipt pins,
@@ -396,8 +387,8 @@ DLLs, collision controls and recovery. The public Windows host-tools bundles use
 [Hosted integration](https://github.com/webos21/crt-cli/blob/ec498ce842d109b4e55edb54c60b05a045afdbc8/docs/acceptance/ci_acceptance.md#windowsarm64-hosted-integration-expansion-2026-11-20) · [ARM64 public D1 replay](https://github.com/webos21/crt-cli/blob/ec498ce842d109b4e55edb54c60b05a045afdbc8/docs/acceptance/host_environment_acceptance.md#windowsarm64-d1-public-preview-replay-2026-11-20) ·
 [Producer host-tools acceptance](docs/acceptance/host_tools_acceptance.md#host-qualification-closure-2026-11-20).
 
-The [public 0.5.0 Dev SDK and CLI](#released-development-sdk-050) supersede
-the old Preview downloads for the stated release scope. The Preview results
+The [public Dev SDK 0.6.0 and CLI 0.5.0](#released-development-sdk-060) are
+separately versioned releases. The Preview results
 remain useful as [historical qualification](docs/acceptance/release_qualification.md#sign-before-publishing-qualification-2026-11-25)
 and as the signed comparison baselines in the production ABI reviews.
 
@@ -406,7 +397,7 @@ compile policies, and the PAL descriptor and path-stream fixes. The
 [C++ policy](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L812-L819)
 keeps the POSIX/Bionic header persona private to CRT's port shims and
 preserves the Windows libc++ filesystem types. Earlier native fixture results
-remain tied to their candidate identities; CLI pins now select the production
+remain tied to their candidate identities; CLI CI now pins the public 0.6.0
 SDK on the five host pairs.
 
 **Release state.** The old `v0.4.0-preview.1` GitHub binary release was withdrawn;
@@ -417,7 +408,7 @@ still prevent publication. Existing development SDKs keep their recorded
 candidate decisions; new artifacts must embed the approval and pass current
 release checks. The [local assembly rehearsal](docs/acceptance/release_qualification.md)
 records the clean frozen producer, native Dev/Full collectors and separate ARM
-cross scope at WebKit 2.54.2; the public 0.5.0 release is Dev-only. The later
+cross scope at WebKit 2.54.2; the public 0.6.0 release is Dev-only. The later
 [Tranche 1.7 selection](docs/acceptance/release_qualification.md#common-source-candidate-selection-2026-11-02)
 repairs cache validation and selects new canonical Linux 02/03 source candidates;
 older variants remain historical. Neither that selection nor later D2 rehearsal
@@ -635,14 +626,13 @@ statuses, and exceptions are maintained in:
 
 ## Next Priorities
 
-The [0.5.0 release queue is closed](HISTORY.md#close-the-dev-sdk-050-release-queue).
+The [0.6.0 release queue is closed](HISTORY.md#release-dev-sdk-060-r06-02-to-r06-04).
 The [Dev SDK ABI gate](docs/guides/sdk_ci.md#abi-gate-against-the-signed-baseline)
 checks candidates against the signed 0.5.0 baseline, and the Linux `libc.so`
 [exports an explicit list](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01).
-Nothing is in progress; the remaining resolver features wait for a consumer
-([PAL-EXT-02](TODO.md#consumer-driven-crtpal-extensions)). The
-real `crt-cli.exe` Windows cancellation replay remains open as
-[SDK-04](TODO.md#sdk-workflow-beyond-the-first-preview).
+The Windows console Ctrl-C follow-up remains open as
+[SDK-04](TODO.md#windows-cli-cancellation). Remaining resolver features wait
+for a consumer ([PAL-EXT-02](TODO.md#consumer-driven-crtpal-extensions)).
 Broader ABI and loader/device coverage, SQLite/libpng, application deployment
 and Full SDK delivery remain in [Planned](TODO.md#planned). CRT supplies SDK
 policy and fixtures for verified CLI and editor needs; those consumers own
