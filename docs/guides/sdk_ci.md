@@ -200,7 +200,7 @@ The first `dry_run` checks draft creation and authenticated download by the
 `+` tag. The first publication checks the public download URL and the CLI's
 redirect policy. Follow the [rehearsal record](../acceptance/release_qualification.md#linuxx86_64-dev-sdk-050-release-rehearsal-2026-11-30)
 for the steps already exercised. The [Preview trust policy](../design/dev_preview_trust.md)
-has a [0.5.0 section](../design/dev_preview_trust.md#development-sdk-050-trust-policy)
+has a [0.5.0 and 0.6.0 section](../design/dev_preview_trust.md#development-sdk-050-and-060-trust-policy)
 for these releases. Reserve serial 1 for the first publication, and use a
 separate unused serial for each rehearsal. Approve and finish one draft
 job before starting the next host's rehearsal: the draft jobs share the
