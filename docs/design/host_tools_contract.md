@@ -99,7 +99,8 @@ adapters remain D3; this increment does not implement a recipe engine.
 
 A bundle can be published as a **host-tools Preview** from `webos21/crt` without changing format 1.
 
-- **Input.** The bundle is assembled from a published native **Dev SDK Preview** (stage `02-cxx`), not from a separate `01-c` SDK. The
+- **Input.** The bundle is assembled from a published native **Dev SDK** (stage `02-cxx`), not from a separate `01-c` SDK. For 0.6.0
+  the hosted producer verifies the pinned manifest and archive signatures before extraction. The
   assembler does not restrict the SDK's stage: it checks the execution host, the four tool images, the alias dispatchers, the private
   runtime closure, the notices and the adopted `make` recipe/notice pin. The release record binds the SDK's release-manifest SHA-256,
   archive digest and content identity. Building the bundle needs the SDK; running it does not.
@@ -107,7 +108,8 @@ A bundle can be published as a **host-tools Preview** from `webos21/crt` without
   `verify_bundle` accepts only these two values. A consumer pins the manifest SHA-256 and the archive digest and treats those digests as
   the trust anchor. The evidence for a promotion is the release record and acceptance entry, not the string. A CLI that predates `preview`
   accepts only `local-only` and rejects a preview bundle before any job starts; it must be updated to use one.
-- **Version and tag.** The bundle version is independent of the SDK: `v0.1.0-hosttools.<yyyymmdd>.<os>-<arch>.<n>`, which is also the git
+- **Version and tag.** The bundle version is independent of the SDK, even when the base version matches. The 0.6.0 series uses
+  `v0.6.0-hosttools.<yyyymmdd>.<os>-<arch>.<n>` (the earlier series used `v0.1.0-hosttools...`), which is also the git
   tag and the manifest's `version`. A new version is made when a tool, the runtime closure, an alias set or this contract changes, not for
   every SDK Preview; the input SDK stays recorded in the release record.
 - **Assets** (`tools/create_host_tools_release.py pack`, written into a new directory): `crt-<version>.tar.xz` (one top-level

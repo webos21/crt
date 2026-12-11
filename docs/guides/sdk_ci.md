@@ -226,6 +226,25 @@ Staging and finalization each require approval in the main-only `release`
 environment. Consumer pin promotion follows independent public-byte verification.
 
 
+## Releasing Host Tools 0.6.0
+
+Run `host-tools.yml` on the reviewed producer commit for all five native hosts.
+It uses the signed public Dev SDK 0.6.0 pins in
+[`host-tools-sdk-pins.json`](../../.github/ci/host-tools-sdk-pins.json). The
+Windows replay also requires the packaged `timeout` to deliver `SIGTERM` to a
+relocated `mksh`: the trap must run and exit 7 rather than rely on `SIGKILL`.
+This does not qualify console Ctrl-C or a new CLI artifact.
+
+After the matrix passes, verify the archive, checksums, release record and
+native replay against the run. Stage the archive, checksum file and release
+record as a draft for each host using the bundle's
+`v0.6.0-hosttools.<yyyymmdd>.<os>-<arch>.<n>` tag and the exact assembler
+commit. Sign all three payload files offline and verify their detached
+signatures with the [publisher key](../security/publisher_signing.md) before
+making any draft public. The Host Tools producer workflow does not upload to
+GitHub Releases or issue a `finalize-release.yml` receipt. Re-download and
+verify each public payload before changing any CLI pin; retain the old bundles.
+
 ## First-host bootstrap (a host without a published CLI)
 
 The normal gate has a circle on a host's very first Preview: the CRT release check needs a published, signed crt-cli for that host to install the

@@ -72,6 +72,17 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
 
+### Host Tools 0.6.0 release
+
+- [ ] **HT06-01** Assemble from the signed public Dev SDK 0.6.0 and qualify
+  the independent bundle on all five native hosts. On both Windows
+  architectures, verify that the relocated shell catches `SIGTERM` from
+  bundled Toybox `timeout`, rather than ending only on `SIGKILL`.
+- [ ] **HT06-02** Stage the verified archives and metadata, sign offline,
+  publish and verify the public bytes. Only then hand the pins to `crt-cli`
+  for native port and cancellation replay. See the
+  [Host Tools release procedure](docs/guides/sdk_ci.md#releasing-host-tools-060).
+
 ### Windows CLI cancellation
 
 - [ ] **SDK-04** Prepare the Windows replay tool in `crt-cli` in parallel.

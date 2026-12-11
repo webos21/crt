@@ -1,7 +1,7 @@
 name: Host tools
 
 # Assembles, packs, verifies and natively replays the independent CRT host-tools bundle for each native host (Linux x86_64 and
-# aarch64, macOS/arm64, Windows x64 and arm64) from the pinned public Dev SDK Preview (.github/ci/host-tools-sdk-pins.json). Manual only: a bundle release is a deliberate, versioned act.
+# aarch64, macOS/arm64, Windows x64 and arm64) from the pinned, signed public Dev SDK (.github/ci/host-tools-sdk-pins.json).
 # It publishes nothing; the artifacts are reviewed, then released by a maintainer. A rehearsal with a dirty tree is impossible
 # here (the checkout is clean), so a green run is a release-candidate result for exactly this commit.
 
@@ -98,12 +98,26 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bwrap --unshare-all --ro-bind / / true
 
+      - name: Locate OpenSSL for publisher signature verification (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command openssl -ErrorAction SilentlyContinue)) {
+            $gitRoot = Split-Path (Split-Path (Get-Command git.exe).Source)
+            $bin = Join-Path $gitRoot 'usr/bin'
+            & (Join-Path $bin 'openssl.exe') version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $bin >> $env:GITHUB_PATH
+          }
+
       - name: Assemble, pack, verify and replay the bundle
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_DATE: ${{ inputs.date }}
+          RELEASE_REVISION: ${{ inputs.revision }}
         run: >
           python tools/ci_host_tools_release.py
-          --date "${{ inputs.date }}" --revision "${{ inputs.revision }}"
+          --date "$RELEASE_DATE" --revision "$RELEASE_REVISION"
           --work "$RUNNER_TEMP/host-tools"
 
       - name: Keep the release candidate and its evidence
