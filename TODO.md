@@ -98,7 +98,9 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
   surviving job processes on [Windows x64](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/lifecycle_acceptance.md#windowsx64-dev-sdk-060-replay-2026-12-10) and
   [Windows arm64](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/lifecycle_acceptance.md#windowsarm64-dev-sdk-060-replay-2026-12-11)
   ([ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#dev-sdk-060-adoption-exercised-combinations-d7-02-2026-12-10)). Console Ctrl-C leaves the job running on both,
-  so no Windows cancellation is advertised until the CLI or CRT handles it, or the claim is limited to programmatic `SIGTERM`.
+  with the public SDK 0.6.0. The corrected CRT/CLI candidates pass the
+  [console Ctrl-C test on x64 and arm64](https://github.com/webos21/crt-cli/blob/e2e382005b3e1ff36236f8dd0732205d04360b72/docs/acceptance/ci_acceptance.md#windows-console-ctrl-c-candidate-cli06-01-2026-12-11).
+  Publish and adopt corrected signed SDK pins and verify the CLI release package before advertising support.
 
 ## Planned
 
