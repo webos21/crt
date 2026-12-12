@@ -13,6 +13,12 @@ substantive update.
 
 ## 2026-12-12
 
+### Publish the corrected Windows x64 Dev SDK
+
+Publish `v0.6.0+windows.x64.2` from CRT `3d051f66`. Verify all 12 unauthenticated public downloads, six publisher
+signatures and the installed SDK content. This completes the two producer replacements for the Windows console fix.
+[Release and verification record](docs/acceptance/release_qualification.md#windows-x64-console-ctrl-c-dev-sdk-replacement-2026-12-12).
+
 ### Publish the corrected Windows ARM64 Dev SDK
 
 Publish `v0.6.0+windows.arm64.2` from CRT `3d051f66` with the console Ctrl-C fix. After the owner signed all six payloads

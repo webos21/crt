@@ -3092,3 +3092,32 @@ verification. Installed content SHA-256 is `777b0f1cbfb8f8a7fff2ae028c3b8d89b966
 The [CLI cancellation replay](https://github.com/webos21/crt-cli/actions/runs/48920733831) exercised the corrected
 candidate SDK on both Windows architectures. The first ARM64 zlib rerun hang remains open in the
 [consumer acceptance record](https://github.com/webos21/crt-cli/blob/e8f0564a52af9c1529b8f8995c6b88f8bc615981/docs/acceptance/ci_acceptance.md#windows-console-ctrl-c-candidate-cli06-01-2026-12-11).
+
+## Windows x64 console Ctrl-C Dev SDK replacement (2026-12-12)
+
+[`v0.6.0+windows.x64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bwindows.x64.2)
+is the Windows/x86_64 Dev SDK replacement for the console Ctrl-C fix. Its tag points to
+`3d051f66e499b5d87d2c493d10a5165353a767c0`, the same producer commit as the ARM64 replacement.
+The SDK is `v0.6.0`, profile `dev` at stage `02-cxx`.
+
+[Staging run 48937579901](https://github.com/webos21/crt/actions/runs/48937579901) installed the exact package with the
+publisher-verified CLI `v0.1.0-preview.20261117.windows-x86_64.1` on a native x64 Windows runner. Both C and C++
+projects built, tested and ran. Each cold build executed three actions and each warm build reused all three.
+The owner approved staging and signed the six files offline. The 40 CRLF line endings in the draft notes were
+restored to LF. The restored body SHA-256 `b2a4c80d0bdf2c098d1211c8430ad554c1160fbcea97c261da30d54b448e5bab`
+matched the stage receipt. [Finalization run 48941218902](https://github.com/webos21/crt/actions/runs/48941218902)
+passed the separate approval and published the draft.
+
+An unauthenticated download of all 12 files matched the signed draft. All six detached RSA-PSS signatures verified
+against publisher SPKI SHA-256 `59218576956e493476bc36f7385d8e01a03ff9b92946a531b013ad3937d43fa2`.
+The manifest, checksum file, archive, contract and extracted SDK passed `tools/ci_sdk_release.py` after publication.
+Installed content SHA-256 is `0f6e1a9c8fc4ebd256aaa2db30fe3840b4acb32e404bc265dbb2a80215035bf0`.
+
+| Payload | Bytes | Payload SHA-256 | Detached signature SHA-256 (256 bytes) |
+| --- | ---: | --- | --- |
+| `crt-v0.6.0-windows-02-cxx-source.tar.xz` | 9133792 | `d0effc49f9a6a550bbf10bd122a73c4bcbf69221e13bf44d5224e91883db8db2` | `f4104a5a7b9a1128cb09dc2e66c689995702b8d84181ba48cc46d1d8b72ba9c8` |
+| `crt-v0.6.0-windows-03-gfx-simple-source.tar.xz` | 136596 | `1898773878c2cf88137da1e369925ad704f9855da2c471b017de73b02ecc7b15` | `5d3151a1092ecbda1902b61e191dba8a5eb730dc7ea2ad1f3e4b34aa68e17f11` |
+| `crt-v0.6.0-windows-x86_64-dev-toolchain.json` | 441127 | `ea6d978c6f9496d17fcda746a1729caf372879399c5befa3b88fb794ae6565ac` | `d1168187ba003707a4aeb056b0df0d2b5db58a56ebc9616801f01ecd931df564` |
+| `crt-v0.6.0-windows-x86_64-dev.zip` | 76669219 | `007f8eff6173b48dd211ef9580a7d79503c887d8047ac4507d26bf2f6723ec6c` | `f8209be58d3159673f3e1d8dc2ea0f308a3404a0a33eeefc1688a47549d5afb2` |
+| `release-manifest-dev-windows-x86_64.json` | 1611 | `4b5d33b217795f0a4f9aa8e806680d3247242dabb4b2b82b1677e0b4549c8988` | `47b7e9263f05fce0bacb51c43dca302fa0ed51510f66c4c36ef2dd13c3525c37` |
+| `SHA256SUMS-dev-windows-x86_64` | 434 | `41c9615679e6688574276190f37fd668227052073e34e522763c3eb408f8cc3d` | `fb79cb9a4e04dd69d2a59c56687a1d6c68e5e1ac617fb3569f5d4575a09a480a` |
