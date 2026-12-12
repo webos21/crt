@@ -3057,3 +3057,38 @@ not repeated for 0.6.0.
 ([48455237150](https://github.com/webos21/crt/actions/runs/48455237150)) refused: saving the signed drafts in the web
 editor had turned the notes' line endings into CRLF on all five, as in 0.5.0. The approved LF bodies were restored by
 release ID, sending the original tag, commit and title; asset IDs were unchanged and the finalizer then passed.
+
+## Windows ARM64 console Ctrl-C Dev SDK replacement (2026-12-12)
+
+[`v0.6.0+windows.arm64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bwindows.arm64.2)
+is the Windows/aarch64 Dev SDK replacement for the console Ctrl-C fix. Its tag points to
+`3d051f66e499b5d87d2c493d10a5165353a767c0` (CRT [#71](https://github.com/webos21/crt/pull/71)).
+Version `v0.6.0`, profile `dev` and stage `02-cxx` identify the package.
+
+[Staging run 48922249903](https://github.com/webos21/crt/actions/runs/48922249903) verified the exact package
+with the publisher-verified CLI `v0.1.0-preview.20261118.windows-arm64.1` on native Windows ARM64. The CLI
+installed the SDK and built, tested and ran C and C++ projects. Each cold build executed three actions and
+each warm build reused all three. The owner approved the draft and signed the six payloads offline.
+After upload, 40 CRLF line endings in the notes were restored to LF by release ID. The restored body SHA-256
+`a487e2fb070625f0bc39b7a5967128e3d43be26aeed61b78f4f08064d1de9490` matched the stage receipt.
+[Finalization run 48937329338](https://github.com/webos21/crt/actions/runs/48937329338) passed the separate
+`release` approval and published the draft.
+
+A fresh unauthenticated download of all 12 files matched the signed draft and public asset inventory.
+Each detached RSA-PSS signature was verified with publisher SPKI SHA-256
+`59218576956e493476bc36f7385d8e01a03ff9b92946a531b013ad3937d43fa2`.
+The manifest, checksum file, archive, contract, and recomputed installed content passed `tools/ci_sdk_release.py`
+verification. Installed content SHA-256 is `777b0f1cbfb8f8a7fff2ae028c3b8d89b9669ddbbf7722c7a9ee51f3161aa352`.
+
+| Payload | Bytes | Payload SHA-256 | Detached signature SHA-256 (256 bytes) |
+| --- | ---: | --- | --- |
+| `crt-v0.6.0-windows-02-cxx-source.tar.xz` | 9133792 | `d0effc49f9a6a550bbf10bd122a73c4bcbf69221e13bf44d5224e91883db8db2` | `3a5383c0a3bb20cff01cefce7b1da81ce8d811d796f60b34fdd4c2f0228dd337` |
+| `crt-v0.6.0-windows-03-gfx-simple-source.tar.xz` | 136596 | `1898773878c2cf88137da1e369925ad704f9855da2c471b017de73b02ecc7b15` | `7cb92ee139289e5f0328abbc83c601f505413a420fee8ac49e15f245d235768e` |
+| `crt-v0.6.0-windows-aarch64-dev-toolchain.json` | 441934 | `313e6f2cd417092fcfa05544208a675a83b42c26bce11823104ee77a41b8ea20` | `d9f323d727a195f25ec831e1cc1ebebcabc3f9b7e9948e736391ce38b40838ba` |
+| `crt-v0.6.0-windows-aarch64-dev.zip` | 73262261 | `235fce0d2290d17753693e6c3a998e5a2fb5185816d86e2b216a2ccc703e9bec` | `b3059a4286c5e8be32bee028a45879771d17a734dc9a71599ca5638882ca8f11` |
+| `release-manifest-dev-windows-aarch64.json` | 1616 | `2830e2caef8741519324e9ebd6e4200cb749797c77ee23c0f0713efe09a6c854` | `b6f38017cc4d1ad0f3fc62c4f45812d380e533f5dfcca2503e462f0813bad159` |
+| `SHA256SUMS-dev-windows-aarch64` | 436 | `ed75d947c75e15bead0e9e92cd1ca3943678ff7581c4b38e169c3e6cea99fcf3` | `877daf80e7e377c77933cc7c4ea3c1944aaa2168c1a48218a6dba2a1190f4e17` |
+
+The [CLI cancellation replay](https://github.com/webos21/crt-cli/actions/runs/48920733831) exercised the corrected
+candidate SDK on both Windows architectures. The first ARM64 zlib rerun hang remains open in the
+[consumer acceptance record](https://github.com/webos21/crt-cli/blob/e8f0564a52af9c1529b8f8995c6b88f8bc615981/docs/acceptance/ci_acceptance.md#windows-console-ctrl-c-candidate-cli06-01-2026-12-11).
