@@ -12,6 +12,8 @@ import ci_sdk_cli_smoke as smoke
 ROOT = Path(__file__).resolve().parent.parent
 PINS = json.loads((ROOT / '.github/ci/sdk-pins.json').read_text(encoding='utf-8'))
 OPENSSL = shutil.which('openssl')
+CLI_TAG_HOSTS = {'linux-aarch64': 'linux.arm64', 'linux-x86_64': 'linux.x64', 'macos-aarch64': 'macos.arm64',
+                 'windows-aarch64': 'windows.arm64', 'windows-x86_64': 'windows.x64'}
 
 
 class PinFileTest(unittest.TestCase):
@@ -22,8 +24,8 @@ class PinFileTest(unittest.TestCase):
             self.assertRegex(pin['signature']['sha256'], r'^[0-9a-f]{64}$', host)
             self.assertEqual(pin['signature']['size'], 256, host)
             self.assertEqual(pin['signature']['name'], pin['asset'] + '.sig', host)
-            self.assertRegex(pin['release'], r'^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9.]+[A-Za-z0-9._-]*$', host)
-            self.assertNotIn('latest', pin['release'])
+            # An exact production release tag of crt-cli for this host, never a moving name.
+            self.assertRegex(pin['release'], r'^v[0-9]+\.[0-9]+\.[0-9]+\+%s$' % re.escape(CLI_TAG_HOSTS[host]), host)
 
     def test_the_pinned_key_fingerprint_belongs_to_the_committed_key(self):
         if not OPENSSL:
