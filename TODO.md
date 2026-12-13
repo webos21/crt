@@ -80,13 +80,14 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 - [x] **HT06-02** Sign, publish and verify all five regular Host Tools releases
   while retaining the Dev SDK as `Latest`.
   [Public-byte verification](docs/acceptance/host_tools_acceptance.md#host-tools-060-publication-2026-12-11).
-- [ ] **HT06-03** Promote the verified public pins in `crt-cli` and replay
+- [x] **HT06-03** Promote the verified public pins in `crt-cli` and replay
   native ports and Windows CLI cancellation with the published bundles.
   Console Ctrl-C remains separate under SDK-04.
+  [Published CLI 0.6.0 replay](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/ci_acceptance.md#cli-060-signed-publication-and-public-replay-cli06-05-2026-12-13).
 
 ### Windows CLI cancellation
 
-- [ ] **SDK-04** Prepare the Windows replay tool in `crt-cli` in parallel.
+- [x] **SDK-04** Prepare the Windows replay tool in `crt-cli` in parallel.
   After R06-04, use the signed, pinned 0.6.0 Dev SDK to build the real
   `crt-cli.exe` and verify running-job cancellation and no surviving child
   processes on Windows x64 and arm64. The published 0.5.0 SDK predates the
@@ -101,6 +102,9 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
   with the public SDK 0.6.0. The corrected CRT/CLI candidates pass the
   [console Ctrl-C test on x64 and arm64](https://github.com/webos21/crt-cli/blob/e2e382005b3e1ff36236f8dd0732205d04360b72/docs/acceptance/ci_acceptance.md#windows-console-ctrl-c-candidate-cli06-01-2026-12-11).
   Publish and adopt corrected signed SDK pins and verify the CLI release package before advertising support.
+  Done with CLI 0.6.0 and the `.2` SDKs: both public Windows packages pass the
+  [public replay including console Ctrl-C](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/ci_acceptance.md#cli-060-signed-publication-and-public-replay-cli06-05-2026-12-13). Windows arm64 first failed on an unexplained
+  zlib rebuild hang and passed a second run; `crt-cli` TODO tracks it.
 
 ## Planned
 

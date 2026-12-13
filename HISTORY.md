@@ -11,6 +11,15 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-13
+
+### Replay the published CLI 0.6.0 and smoke new SDKs with it (SDK-04, HT06-03)
+
+`crt-cli` published signed 0.6.0 archives for five hosts; their public replays build zlib 1.4 with the pinned SDKs and
+Host Tools, and both Windows packages cancel running jobs on console Ctrl-C. Windows arm64 once hung for 900 s on the
+zlib rebuild after cancellation and passed a second run; the cause is open. SDK CI's CLI smoke pins move to these
+archives. [Publication and replay record](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/ci_acceptance.md#cli-060-signed-publication-and-public-replay-cli06-05-2026-12-13).
+
 ## 2026-12-12
 
 ### Publish the corrected Windows x64 Dev SDK
