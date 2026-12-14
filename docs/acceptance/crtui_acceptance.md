@@ -163,8 +163,9 @@ archives are preserved under `out/full-sdk-lvgl-package-linux/previous-crtui/`.
   the CRTUI adapter. The Linux native Wayland GPU window binds the pinned
   `text-input-v3` protocol. Direct static Linux consumers linking the host
   Wayland library use the existing `-Wl,--exclude-libs,ALL` boundary.
-  The legacy Wayland window, macOS and Windows IME adapters remain open.
-  The Linux desktop replay and embedded fallback are recorded below.
+  The legacy Wayland window and Windows IME adapters remain open.
+  The Linux desktop replay, embedded fallback and macOS adapter are recorded
+  below.
 
 Linux x64 passed all 9 in-tree tests and all 9 tests from an extracted
 `05-ui` source archive with the updated packaged in-tree `04-gfx-media`
@@ -236,6 +237,52 @@ consumer rebuilt from its headers and archive and passed the CJK pixel
 checks with host font discovery disabled. The isolated Linux `05-ui`
 source archive has SHA-256
 `e4d70bb329aadf7924857893a36c71fffa93c4ab61fd6eecaee9708556bf8c89`.
+
+### macOS arm64 replay and system IME (2026-12-14)
+
+The first macOS replay of the expanded surface failed to build or package.
+Four fixes closed it:
+
+- Stock Xcode has no `llvm-objcopy` or `llvm-ranlib`.
+  `tools/namespace_crtui_lvgl.py` renames Mach-O symbols itself and uses
+  the Xcode `ranlib`; ELF and COFF keep the LLVM tools.
+- `<stdlib.h>` includes `<alloca.h>`, as Bionic's does (ThorVG needs it).
+- The macOS 27.2 SDK's Metal headers fail
+  `-Wunguarded-availability-new`; that warning is off for the Metal import.
+- The new `strnlen()` call is a listed `libcrtgfx.dylib` host binding.
+
+The adapter (`libcrtgfx/src/arch/macos/window_cocoa_ime.c`) makes the window's
+content view an `NSTextInputClient` behind
+`crtgfx_window_set_text_input()`. Unlike the Linux adapter, the Apple Korean
+2-set input method composes without preedit: it inserts real text and rewrites
+it, so the application receives commits with `delete_before`. The adapter's
+document therefore includes every inserted character at once, or the input
+method abandons the first syllable.
+
+Results on this host:
+
+- The in-tree `crtui` tests (10) and the `crtgfx` window, synthetic input and
+  text input tests (3) passed. The core suite ran 166 tests without a failure
+  after the header change, before the adapter was added.
+- `05-ui` packaged and verified. Its extracted archive passed distribution,
+  binding and LVGL privacy checks, and separate C renderer and C++17 vector
+  consumers built and ran. Its source archive passed 9/9 tests in an isolated
+  build with `ui-basic` and the window demo presenting 30 frames. As on Linux,
+  the predecessor was the packaged in-tree `04-gfx-media` SDK; the entry
+  point's check for an isolated predecessor was skipped by a local driver.
+- The isolated `03-gfx-simple` source archive passed 3/3. Its verification
+  had also failed on unmodified `cea458d1` because of an absolute RPATH, which
+  the entry point now removes before verifying.
+- A probe built from the packaged SDK posted keyboard events to its own
+  window with the system Korean 2-set input method selected. The text input
+  ended with `한글 하` and rendered it: composition from the first key,
+  Backspace inside a syllable, Return delivered after its commit, and ordinary
+  ABC typing afterwards.
+
+No person typed in that replay. Japanese and Chinese input methods and the
+placement of a candidate window were not exercised. Logs are under
+`out/full-sdk-lvgl-macos-20261214/`. The `05-ui` source archive SHA-256 is
+`c9c4fdd67cefe95a70acb3ec06e3e338a56ef2474e8e29b01f7178a06c9f3de1`.
 
 ## Tranches and gates
 

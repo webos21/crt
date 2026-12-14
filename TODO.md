@@ -90,14 +90,13 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
   the renderer's private namespace.
   - [x] **SDK-02.1a** Implement in-memory GIF, SVG and Lottie playback and
     redistribution notices. Linux x64 exercised decode and playback.
-  - [ ] **SDK-02.1b** Finish native IME. Linux x64 GNOME/IBus Hangul
-    composition and embedded CJK fallback passed. Implement and replay the
-    macOS and Windows IME adapters.
-    [Desktop IME and CJK evidence](docs/acceptance/crtui_acceptance.md#desktop-ime-and-cjk-fallback-linux-x64).
+  - [ ] **SDK-02.1b** Implement and replay the Windows IME adapter. Linux x64
+    and macOS arm64 passed.
+    [macOS evidence](docs/acceptance/crtui_acceptance.md#macos-arm64-replay-and-system-ime-2026-12-14).
   - [x] **SDK-02.1c** Add a CRT-owned depth-tested software mesh renderer
     and verify geometry and UI composition on Linux x64.
-  - [ ] **SDK-02.1d** Replay the expanded `05-ui` contract with installed SDKs.
-    Linux x64 passed. Replay macOS arm64 and Windows x64.
+  - [ ] **SDK-02.1d** Replay the expanded `05-ui` contract with installed SDKs
+    on Windows x64. Linux x64 and macOS arm64 passed.
     [Advanced feature evidence](docs/acceptance/crtui_acceptance.md#advanced-assets-ime-and-mesh-rendering-sdk-021).
 - [ ] **SDK-02.2** Refresh the WebKit pin to the verified stable candidate.
   Qualify cumulative `06-web` source/license evidence, worker and runtime
