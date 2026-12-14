@@ -107,6 +107,7 @@ STAGES = {
             "libcrtgfx/src/wayland_weston_internal.h",
             "libcrtgfx/tests/window_smoke_test.c",
             "libcrtgfx/tests/synthetic_event_test.c",
+            "libcrtgfx/tests/macos_text_input_test.c",
             "libcrtgfx/tools/window_demo.c",
             "examples/README.md",
             "examples/gfx-simple/CMakeLists.txt",
@@ -118,6 +119,8 @@ STAGES = {
             ),
             "macos": (
                 "libcrtgfx/src/arch/macos/window_cocoa.c",
+                "libcrtgfx/src/arch/macos/window_cocoa_ime.c",
+                "libcrtgfx/src/arch/macos/window_cocoa_ime.h",
                 "libcrtgfx/src/arch/macos/window_cocoa_gpu.h",
             ),
             "linux": (

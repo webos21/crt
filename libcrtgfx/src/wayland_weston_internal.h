@@ -88,7 +88,7 @@ void crtgfx_weston_toplevel_note_event(crtgfx_weston_toplevel* toplevel, const c
 int crtgfx_host_window_create(const crtgfx_window_desc* desc, crtgfx_weston_toplevel* toplevel);
 void crtgfx_host_window_destroy(crtgfx_host_window* host);
 int crtgfx_host_window_show(crtgfx_host_window* host);
-#if defined(CRT_TARGET_OS_LINUX)
+#if defined(CRT_TARGET_OS_LINUX) || defined(CRT_TARGET_OS_MACOS)
 int crtgfx_host_window_set_text_input(crtgfx_host_window* host, const crtgfx_text_input_state* state);
 #endif
 int crtgfx_host_window_dispatch(uint32_t timeout_ms);

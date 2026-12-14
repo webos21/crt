@@ -390,6 +390,7 @@ elseif(CRT_TARGET_OS STREQUAL "macos")
   # by source path, not by which target consumes it.
   set_source_files_properties(
     src/arch/macos/window_cocoa.c
+    src/arch/macos/window_cocoa_ime.c
     src/arch/macos/gpu_metal.c
     PROPERTIES
     COMPILE_OPTIONS "-Wno-cast-function-type-mismatch;-Wno-unknown-warning-option"
@@ -1335,6 +1336,33 @@ set_tests_properties(crtgfx_synthetic_event_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "crtgfx_synthetic_event: ok"
 )
 set_property(GLOBAL APPEND PROPERTY CRT_REGISTERED_TESTS crtgfx_synthetic_event_runs)
+
+if(CRT_TARGET_OS STREQUAL "macos")
+  # The NSTextInputClient adapter, driven without an input method. Same shape
+  # as crtgfx_synthetic_event above.
+  add_executable(crtgfx_macos_text_input
+    ${CRT_STARTUP_OBJECTS}
+    tests/macos_text_input_test.c
+  )
+  target_link_libraries(crtgfx_macos_text_input PRIVATE crt_build_flags c crtgfx_window)
+  target_include_directories(crtgfx_macos_text_input PRIVATE
+    "${CMAKE_SOURCE_DIR}/libc/include"
+  )
+  target_link_libraries(crtgfx_macos_text_input PRIVATE crt_compiler_rt_builtins)
+  target_link_options(crtgfx_macos_text_input PRIVATE
+    -nostdlib -nostartfiles -nodefaultlibs -Wl,-e,_start -Wl,-dead_strip)
+  target_link_libraries(crtgfx_macos_text_input PRIVATE System)
+  set_source_files_properties(tests/macos_text_input_test.c PROPERTIES
+    COMPILE_OPTIONS "-Wno-cast-function-type-mismatch;-Wno-unknown-warning-option")
+  crt_link_startup_end_objects(crtgfx_macos_text_input)
+  add_dependencies(crtgfx_macos_text_input c crt1)
+  add_test(NAME crtgfx_macos_text_input_runs COMMAND crtgfx_macos_text_input)
+  set_tests_properties(crtgfx_macos_text_input_runs PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    PASS_REGULAR_EXPRESSION "crtgfx_macos_text_input: ok"
+  )
+  set_property(GLOBAL APPEND PROPERTY CRT_REGISTERED_TESTS crtgfx_macos_text_input_runs)
+endif()
 
 # crtgfx_gpu_test: real coverage for crtgfx/gpu.h (TODO.md's upper-runtime
 # roadmap "Fix the common GPU resource contract" step) -- argument

@@ -331,6 +331,7 @@ extern void* memcpy(void* dst, const void* src, unsigned long size);
 
 #include "wayland_weston_internal.h"
 #include "window_cocoa_gpu.h"
+#include "window_cocoa_ime.h"
 
 #define CRTGFX_NSWINDOW_STYLE_TITLED 1u
 #define CRTGFX_NSWINDOW_STYLE_CLOSABLE 2u
@@ -803,8 +804,10 @@ static void crtgfx_delegate_window_did_become_key(id self, SEL _cmd, id notifica
 static void crtgfx_delegate_window_did_resign_key(id self, SEL _cmd, id notification) {
   crtgfx_weston_toplevel* toplevel;
   (void)_cmd;
-  (void)notification;
+
   toplevel = (crtgfx_weston_toplevel*)crtgfx_delegate_toplevel(self);
+  crtgfx_cocoa_ime_focus_lost(crtgfx_msgsend_op(
+      crtgfx_msgsend_op(notification, sel_registerName("object")), sel_registerName("contentView")));
   crtgfx_weston_toplevel_note_focus(toplevel, 0);
 }
 
@@ -956,12 +959,21 @@ int crtgfx_host_window_create(const crtgfx_window_desc* desc, crtgfx_weston_topl
   title = crtgfx_msgsend_string_with_utf8(objc_getClass("NSString"), desc->title);
   crtgfx_msgsend_void_id(window, sel_registerName("setTitle:"), title);
 
-  content_view = crtgfx_msgsend_op(window, sel_registerName("contentView"));
+  content_view = (id)crtgfx_cocoa_ime_view_create(toplevel, rect.size.width, rect.size.height);
+  if (content_view == 0) {
+    crtgfx_msgsend_void(window, sel_registerName("release"));
+    free(host);
+    return CRTGFX_ERROR_HOST;
+  }
+  crtgfx_msgsend_void_id(window, sel_registerName("setContentView:"), content_view);
+  crtgfx_msgsend_void(content_view, sel_registerName("release")); /* the window retains it */
+  crtgfx_msgsend_void_id(window, sel_registerName("makeFirstResponder:"), content_view);
   crtgfx_msgsend_void_bool(content_view, sel_registerName("setWantsLayer:"), 1);
   if ((desc->flags & CRTGFX_WINDOW_GPU_PRESENTATION) != 0) {
     layer = crtgfx_msgsend_class_op(objc_getClass("CAMetalLayer"), sel_registerName("alloc"));
     layer = crtgfx_msgsend_op(layer, sel_registerName("init"));
     if (layer == 0) {
+      crtgfx_cocoa_ime_view_detach(content_view);
       crtgfx_msgsend_void(window, sel_registerName("release"));
       free(host);
       return CRTGFX_ERROR_UNSUPPORTED;
@@ -1004,6 +1016,7 @@ void crtgfx_host_window_destroy(crtgfx_host_window* host) {
     link = &(*link)->next;
   }
   if (host->window != 0) {
+    crtgfx_cocoa_ime_view_detach(crtgfx_msgsend_op(host->window, sel_registerName("contentView")));
     crtgfx_msgsend_void_id(host->window, sel_registerName("setDelegate:"), 0);
     crtgfx_msgsend_void(host->window, sel_registerName("close"));
     crtgfx_msgsend_void(host->window, sel_registerName("release"));
@@ -1044,12 +1057,54 @@ static uint32_t crtgfx_cocoa_query_modifiers(NSUInteger flags) {
 }
 
 static void crtgfx_cocoa_queue_key_event(
-    struct crtgfx_host_window* host, crtgfx_event_type type, uint32_t keycode, uint32_t modifiers) {
+    crtgfx_weston_toplevel* toplevel, crtgfx_event_type type, uint32_t keycode, uint32_t modifiers) {
   crtgfx_event event = {0};
   event.type = type;
   event.data.key.keycode = keycode;
   event.data.key.modifiers = modifiers;
-  crtgfx_weston_toplevel_note_event(host->toplevel, &event);
+  crtgfx_weston_toplevel_note_event(toplevel, &event);
+}
+
+void crtgfx_cocoa_queue_key_down(crtgfx_weston_toplevel* toplevel, void* ns_event) {
+  id event = (id)ns_event;
+  uint32_t evdev_keycode =
+      crtgfx_cocoa_keycode_to_evdev(crtgfx_msgsend_ushort(event, sel_registerName("keyCode")));
+  if (evdev_keycode != 0u) {
+    crtgfx_cocoa_queue_key_event(
+        toplevel, CRTGFX_EVENT_KEY_DOWN, evdev_keycode,
+        crtgfx_cocoa_query_modifiers(crtgfx_msgsend_uint(event, sel_registerName("modifierFlags"))));
+  }
+  {
+    /* -characters already hands back real, composed UTF-8-encodable
+     * text (correct out of the box for dead keys/non-Latin layouts,
+     * matching crtgfx/window.h's own CRTGFX_EVENT_TEXT design) --
+     * -UTF8String converts it, no hand-rolled UTF-8 encoder needed
+     * here the way window_win32.c's WM_CHAR path needs one (Win32
+     * hands back raw UTF-16 code units instead). Skipped for C0
+     * control codes (0x00-0x1f) and DEL (0x7f): -characters still
+     * returns those for Return/Tab/Backspace/Escape/Ctrl+letter key
+     * presses, but those are already fully reported as real KEY_DOWN/
+     * KEY_UP above -- surfacing e.g. Backspace *again* here as a
+     * one-byte "text" event would be a real duplicate/
+     * misrepresentation, the same reasoning window_win32.c's own
+     * WM_CHAR handler documents. */
+    id characters = crtgfx_msgsend_op(event, sel_registerName("characters"));
+    const char* utf8 = crtgfx_msgsend_utf8string(characters);
+    if (utf8 != 0 && utf8[0] != 0 && (unsigned char)utf8[0] >= 0x20u &&
+        (unsigned char)utf8[0] != 0x7fu) {
+      crtgfx_event text_event = {0};
+      unsigned int i; /* not size_t -- this file deliberately has no
+                        * <stddef.h>/libc include at all, see its own
+                        * top comment; unsigned (not int) to avoid a
+                        * signed/unsigned comparison warning against
+                        * sizeof(...)'s own size_t result below */
+      text_event.type = CRTGFX_EVENT_TEXT;
+      for (i = 0; i < sizeof(text_event.data.text.utf8) - 1u && utf8[i] != 0; ++i) {
+        text_event.data.text.utf8[i] = utf8[i];
+      }
+      crtgfx_weston_toplevel_note_event(toplevel, &text_event);
+    }
+  }
 }
 
 /* Real, standard Keyboard/mouse input (added 2026-08-25, see this file's
@@ -1073,44 +1128,21 @@ static void crtgfx_cocoa_handle_event(struct crtgfx_host_window* host, id event)
   modifier_flags = crtgfx_msgsend_uint(event, sel_registerName("modifierFlags"));
 
   if (type == CRTGFX_NSEVENT_KEYDOWN || type == CRTGFX_NSEVENT_KEYUP) {
-    unsigned short keycode = crtgfx_msgsend_ushort(event, sel_registerName("keyCode"));
-    uint32_t evdev_keycode = crtgfx_cocoa_keycode_to_evdev(keycode);
-    uint32_t modifiers = crtgfx_cocoa_query_modifiers(modifier_flags);
-
-    if (evdev_keycode != 0u) {
-      crtgfx_cocoa_queue_key_event(
-          host, (type == CRTGFX_NSEVENT_KEYDOWN) ? CRTGFX_EVENT_KEY_DOWN : CRTGFX_EVENT_KEY_UP,
-          evdev_keycode, modifiers);
-    }
     if (type == CRTGFX_NSEVENT_KEYDOWN) {
-      /* -characters already hands back real, composed UTF-8-encodable
-       * text (correct out of the box for dead keys/non-Latin layouts,
-       * matching crtgfx/window.h's own CRTGFX_EVENT_TEXT design) --
-       * -UTF8String converts it, no hand-rolled UTF-8 encoder needed
-       * here the way window_win32.c's WM_CHAR path needs one (Win32
-       * hands back raw UTF-16 code units instead). Skipped for C0
-       * control codes (0x00-0x1f) and DEL (0x7f): -characters still
-       * returns those for Return/Tab/Backspace/Escape/Ctrl+letter key
-       * presses, but those are already fully reported as real KEY_DOWN/
-       * KEY_UP above -- surfacing e.g. Backspace *again* here as a
-       * one-byte "text" event would be a real duplicate/
-       * misrepresentation, the same reasoning window_win32.c's own
-       * WM_CHAR handler documents. */
-      id characters = crtgfx_msgsend_op(event, sel_registerName("characters"));
-      const char* utf8 = crtgfx_msgsend_utf8string(characters);
-      if (utf8 != 0 && utf8[0] != 0 && (unsigned char)utf8[0] >= 0x20u &&
-          (unsigned char)utf8[0] != 0x7fu) {
-        crtgfx_event text_event = {0};
-        unsigned int i; /* not size_t -- this file deliberately has no
-                          * <stddef.h>/libc include at all, see its own
-                          * top comment; unsigned (not int) to avoid a
-                          * signed/unsigned comparison warning against
-                          * sizeof(...)'s own size_t result below */
-        text_event.type = CRTGFX_EVENT_TEXT;
-        for (i = 0; i < sizeof(text_event.data.text.utf8) - 1u && utf8[i] != 0; ++i) {
-          text_event.data.text.utf8[i] = utf8[i];
-        }
-        crtgfx_weston_toplevel_note_event(host->toplevel, &text_event);
+      /* With an editor active the content view's -keyDown: offers the key to
+       * the system input method first and reports what is left of it. */
+      if (crtgfx_cocoa_ime_owns_key(
+              crtgfx_msgsend_op(host->window, sel_registerName("contentView")), modifier_flags)) {
+        return;
+      }
+      crtgfx_cocoa_queue_key_down(host->toplevel, event);
+    } else {
+      uint32_t evdev_keycode =
+          crtgfx_cocoa_keycode_to_evdev(crtgfx_msgsend_ushort(event, sel_registerName("keyCode")));
+      if (evdev_keycode != 0u) {
+        crtgfx_cocoa_queue_key_event(
+            host->toplevel, CRTGFX_EVENT_KEY_UP, evdev_keycode,
+            crtgfx_cocoa_query_modifiers(modifier_flags));
       }
     }
     return;
@@ -1147,7 +1179,7 @@ static void crtgfx_cocoa_handle_event(struct crtgfx_host_window* host, id event)
     if (evdev_keycode != 0u && relevant_bit != 0u) {
       int now_down = (modifier_flags & relevant_bit) != 0u;
       crtgfx_cocoa_queue_key_event(
-          host, now_down ? CRTGFX_EVENT_KEY_DOWN : CRTGFX_EVENT_KEY_UP, evdev_keycode,
+          host->toplevel, now_down ? CRTGFX_EVENT_KEY_DOWN : CRTGFX_EVENT_KEY_UP, evdev_keycode,
           crtgfx_cocoa_query_modifiers(modifier_flags));
     }
     host->last_modifier_flags = modifier_flags;
@@ -1246,6 +1278,14 @@ static long crtgfx_now_ms(void) {
     ts.tv_nsec = 0;
   }
   return (long)ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
+
+int crtgfx_host_window_set_text_input(crtgfx_host_window* host, const crtgfx_text_input_state* state) {
+  if (host == 0 || host->window == 0) {
+    return CRTGFX_ERROR_INVALID_ARGUMENT;
+  }
+  return crtgfx_cocoa_ime_set_text_input(
+      crtgfx_msgsend_op(host->window, sel_registerName("contentView")), state);
 }
 
 int crtgfx_host_window_dispatch(uint32_t timeout_ms) {
