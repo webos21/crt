@@ -19,14 +19,22 @@ typedef struct crtui_render_item {
   int enabled; /* effective: false if this widget or any ancestor is disabled */
   const char* text; /* borrowed, may be NULL */
   int32_t value, min_value, max_value;
+  int32_t variant;
+  const void* content;
+  const int16_t* chart_points; /* borrowed from the model during rendering */
+  size_t chart_count;
   int focused; /* this widget holds the context focus */
   int pressed; /* a pointer press is in progress on this widget */
   crtui_style style;         /* the widget's style overrides (mask says which) */
   const char* placeholder;   /* TextInput, borrowed, may be NULL */
   int32_t caret;             /* TextInput: caret as a byte offset */
+  const char* preedit;
+  int32_t preedit_cursor_begin, preedit_cursor_end;
   const uint8_t* image_pixels; /* Image: BGRA8888 straight alpha, tightly packed, borrowed */
   int32_t image_width, image_height;
 } crtui_render_item;
+
+enum { CRTUI_QR_MIN_SIZE = 48, CRTUI_IMAGE_MAX_SIDE = 4096, CRTUI_MAX_TEXT_INPUT = 1024 };
 
 typedef struct crtui_lvgl_backend crtui_lvgl_backend;
 
@@ -46,3 +54,8 @@ crtui_result crtui_lvgl_render_plane(
     uint32_t z_begin, uint32_t z_end, int transparent, void* pixels, size_t stride_bytes);
 
 void crtui_lvgl_backend_destroy(crtui_lvgl_backend* backend);
+
+crtui_result crtui_decode_png(
+    const void* bytes, size_t size, uint8_t** out_pixels, int32_t* out_width, int32_t* out_height);
+crtui_result crtui_decode_jpeg(
+    const void* bytes, size_t size, uint8_t** out_pixels, int32_t* out_width, int32_t* out_height);

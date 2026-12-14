@@ -39,6 +39,7 @@ typedef struct crtgfx_weston_toplevel {
   crtgfx_event event_queue[CRTGFX_EVENT_QUEUE_CAPACITY];
   uint32_t event_queue_head;
   uint32_t event_queue_count;
+  const crtgfx_text_edit* polled_text_edit;
 } crtgfx_weston_toplevel;
 
 struct crtgfx_window {
@@ -87,6 +88,9 @@ void crtgfx_weston_toplevel_note_event(crtgfx_weston_toplevel* toplevel, const c
 int crtgfx_host_window_create(const crtgfx_window_desc* desc, crtgfx_weston_toplevel* toplevel);
 void crtgfx_host_window_destroy(crtgfx_host_window* host);
 int crtgfx_host_window_show(crtgfx_host_window* host);
+#if defined(CRT_TARGET_OS_LINUX)
+int crtgfx_host_window_set_text_input(crtgfx_host_window* host, const crtgfx_text_input_state* state);
+#endif
 int crtgfx_host_window_dispatch(uint32_t timeout_ms);
 int crtgfx_host_window_get_size(crtgfx_host_window* host, uint32_t* out_width, uint32_t* out_height);
 /* damage_rects/damage_rect_count: added 2026-08-30 -- see crtgfx/

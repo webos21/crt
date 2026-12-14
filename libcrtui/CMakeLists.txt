@@ -23,11 +23,17 @@ if(CRTUI_ENABLE_LVGL)
   foreach(crtui_lvgl_relative IN LISTS CRTUI_LVGL_SOURCE_LIST)
     list(APPEND CRTUI_LVGL_FETCH_OUTPUTS "${CRTUI_LVGL_ROOT}/${crtui_lvgl_relative}")
   endforeach()
+  set(CRTUI_VECTOR_FETCH_OUTPUTS)
+  if(CRT_USE_IMPORTED_LIBCXX)
+    foreach(relative IN LISTS CRTUI_LVGL_VECTOR_SOURCE_LIST)
+      list(APPEND CRTUI_VECTOR_FETCH_OUTPUTS "${CRTUI_LVGL_ROOT}/${relative}")
+    endforeach()
+  endif()
   list(APPEND CRTUI_LVGL_FETCH_OUTPUTS "${CRTUI_LVGL_ROOT}/include/lvgl/lvgl.h")
 endif()
 if(Python3_Interpreter_FOUND)
   add_custom_target(crtui-lvgl-fetch
-    BYPRODUCTS ${CRTUI_LVGL_FETCH_OUTPUTS}
+    BYPRODUCTS ${CRTUI_LVGL_FETCH_OUTPUTS} ${CRTUI_VECTOR_FETCH_OUTPUTS}
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/fetch_lvgl.py"
       --recipe "${CRTUI_LVGL_RECIPE}" --dest "${CRTUI_LVGL_FETCH_DIR}"
       --cache "${CRTUI_LVGL_FETCH_DIR}/.downloads"
@@ -43,6 +49,9 @@ if(CRTUI_ENABLE_LVGL)
   list(REMOVE_ITEM CRTUI_LVGL_SOURCES "${CRTUI_LVGL_ROOT}/include/lvgl/lvgl.h")
   set_source_files_properties(${CRTUI_LVGL_SOURCES} PROPERTIES GENERATED TRUE)
   set(CRTUI_LVGL_PRIVATE_SOURCES ${CRTUI_LVGL_BACKEND_SOURCES})
+  include(cmake/crtui_cjk_font.cmake)
+  crtui_cjk_font_source(CRTUI_CJK_FONT_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}" "${Python3_EXECUTABLE}")
+
   # Third-party code: no warnings-as-errors, LVGL reads only crtui's lv_conf.h.
   set(CRTUI_LVGL_COMPILE_OPTIONS -w -DLV_CONF_INCLUDE_SIMPLE=1 -fvisibility=hidden)
   if(CRT_TARGET_OS STREQUAL "windows")
@@ -56,7 +65,7 @@ if(CRTUI_ENABLE_LVGL)
   )
   set_source_files_properties(${CRTUI_LVGL_PRIVATE_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-DLV_CONF_INCLUDE_SIMPLE=1"
-    INCLUDE_DIRECTORIES "${CRTUI_LVGL_ROOT}/include;${CMAKE_CURRENT_SOURCE_DIR}/src/lvgl_conf"
+    INCLUDE_DIRECTORIES "${CRTUI_LVGL_ROOT}/include;${CRTUI_LVGL_ROOT}/src;${CMAKE_CURRENT_SOURCE_DIR}/src/lvgl_conf"
   )
 endif()
 
@@ -64,6 +73,7 @@ add_library(crtui STATIC
   ${CRTUI_CORE_SOURCES}
   ${CRTUI_LVGL_SOURCES}
   ${CRTUI_LVGL_PRIVATE_SOURCES}
+  ${CRTUI_CJK_FONT_SOURCE}
 )
 if(CRTUI_ENABLE_LVGL)
   target_compile_definitions(crtui PRIVATE CRTUI_HAVE_LVGL=1)
@@ -86,10 +96,21 @@ set_target_properties(crtui PROPERTIES
   ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 )
 
+if(CRTUI_ENABLE_LVGL)
+  if(NOT TARGET crtui-lvgl-fetch)
+    message(FATAL_ERROR "CRTUI_ENABLE_LVGL requires Python 3")
+  endif()
+  get_filename_component(crtui_llvm_bin "${CMAKE_C_COMPILER}" DIRECTORY)
+  include(cmake/namespace_lvgl.cmake)
+  crtui_namespace_lvgl(crtui "${Python3_EXECUTABLE}" "${crtui_llvm_bin}"
+    "${CMAKE_SOURCE_DIR}/tools/namespace_crtui_lvgl.py")
+endif()
+
 add_library(crtui_shared SHARED
   ${CRTUI_CORE_SOURCES}
   ${CRTUI_LVGL_SOURCES}
   ${CRTUI_LVGL_PRIVATE_SOURCES}
+  ${CRTUI_CJK_FONT_SOURCE}
 )
 if(CRTUI_ENABLE_LVGL AND TARGET crtui-lvgl-fetch)
   add_dependencies(crtui crtui-lvgl-fetch)
@@ -145,10 +166,46 @@ install(DIRECTORY include/ DESTINATION include
   PATTERN ".gitkeep" EXCLUDE
 )
 if(CRTUI_ENABLE_LVGL)
-  install(FILES "${CRTUI_LVGL_ROOT}/LICENCE.txt"
-    DESTINATION share/licenses/lvgl COMPONENT crt-ui)
-  install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lvgl/recipe.json"
-    DESTINATION share/crt/dependencies/lvgl COMPONENT crt-ui)
+  include(cmake/install_lvgl_notices.cmake)
+endif()
+
+if(CRTUI_ENABLE_LVGL AND CRT_USE_IMPORTED_LIBCXX)
+  include(cmake/crtui_vector.cmake)
+  crtui_add_vector("${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(crtui_vector PRIVATE crt_build_flags)
+  target_compile_options(crtui_vector PRIVATE
+    "$<$<COMPILE_LANGUAGE:CXX>:-nostdinc;-nostdinc++;-fno-exceptions;-fno-rtti>"
+    "$<$<COMPILE_LANGUAGE:CXX>:-isystem${CRT_LIBCXX_SYSROOT}/include/c++/v1>"
+    "$<$<COMPILE_LANGUAGE:CXX>:-isystem${CRT_CXX_RESOURCE_DIR}/include>"
+    "$<$<COMPILE_LANGUAGE:CXX>:-isystem${CMAKE_SOURCE_DIR}/libc/include>"
+    "$<$<COMPILE_LANGUAGE:CXX>:-isystem${CMAKE_SOURCE_DIR}/include>")
+  if(CRT_TARGET_OS STREQUAL "windows")
+    target_compile_definitions(crtui_vector PRIVATE _NO_CRT_STDIO_INLINE)
+    target_compile_options(crtui_vector PRIVATE
+      "$<$<COMPILE_LANGUAGE:CXX>:-fno-threadsafe-statics;-fdwarf-exceptions>")
+  endif()
+  set(vector_runtime "${CRT_LIBCXX_SYSROOT}/lib/libc++.a" "${CRT_LIBCXX_SYSROOT}/lib/libc++abi.a")
+  if(NOT CRT_TARGET_OS STREQUAL "macos")
+    list(APPEND vector_runtime "${CRT_LIBCXX_SYSROOT}/lib/libunwind.a")
+  endif()
+  if(CRT_TARGET_OS STREQUAL "linux")
+    target_link_libraries(crtui_vector INTERFACE "-Wl,--start-group" ${vector_runtime} c m dl "-Wl,--end-group")
+  else()
+    target_link_libraries(crtui_vector INTERFACE ${vector_runtime} c m dl)
+  endif()
+  if(CRT_TARGET_OS STREQUAL "windows")
+    target_compile_options(crtui_vector PRIVATE -U_WIN32 -U_WIN32_WCE -U__WIN32__ -UWIN32 -U__MINGW32__)
+  endif()
+  add_dependencies(crtui_vector crtui-lvgl-fetch crt-libcxx-sysroot)
+  set_target_properties(crtui_vector PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+  crtui_namespace_lvgl(crtui_vector "${Python3_EXECUTABLE}" "${crtui_llvm_bin}"
+    "${CMAKE_SOURCE_DIR}/tools/namespace_crtui_lvgl.py" --required-symbol tvg_engine_init)
+  install(TARGETS crtui_vector ARCHIVE DESTINATION lib COMPONENT crt-ui)
+  add_crt_cxx_test(crtui_vector_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/vector_test.cc")
+  target_link_libraries(crtui_vector_test PRIVATE crtui_vector m)
+  set_tests_properties(crtui_vector_test_runs PROPERTIES
+    PASS_REGULAR_EXPRESSION "crtui_vector_test: ok" TIMEOUT 120)
+
 endif()
 
 # Tranche 5B: keep Skia/GPU out of plain libcrtui. This optional companion
@@ -614,11 +671,16 @@ endif()
 # llvm-nm/llvm-readobj from the compiler's LLVM directory.
 if(CRTUI_ENABLE_LVGL AND Python3_Interpreter_FOUND)
   get_filename_component(CRTUI_LLVM_BIN "${CMAKE_C_COMPILER}" DIRECTORY)
+  set(crtui_vector_audit)
+  if(TARGET crtui_vector)
+    set(crtui_vector_audit --vector "$<TARGET_FILE:crtui_vector>")
+  endif()
   add_test(NAME crtui_privacy_test_runs COMMAND
     "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/check_crtui_privacy.py"
       --llvm-bin "${CRTUI_LLVM_BIN}"
       --headers "${CMAKE_CURRENT_SOURCE_DIR}/include"
       --shared "$<TARGET_FILE:crtui_shared>"
+      --static "$<TARGET_FILE:crtui>" ${crtui_vector_audit}
       --object "$<TARGET_OBJECTS:crtui_window_demo>"
       --example-source "${CMAKE_CURRENT_SOURCE_DIR}/tools/window_demo.c"
   )

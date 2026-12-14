@@ -366,13 +366,26 @@ def validate_ui_stage(dist: Path, manifest: dict, redistributed: dict, suffix: s
     for relative in ("main.c", "CMakeLists.txt"):
         sample = (dist / "examples" / "ui-basic" / relative).read_text(encoding="utf-8")
         code = re.sub(r"/\*.*?\*/", "", sample, flags=re.DOTALL)
-        if re.search(r"lv_[a-z0-9_]+|LV_[A-Z0-9_]+|#\s*include\s*[<\"][^>\"]*lvgl", code, re.IGNORECASE):
+        if re.search(r"\blv_[a-z0-9_]+|\bLV_[A-Z0-9_]+|#\s*include\s*[<\"][^>\"]*lvgl", code, re.IGNORECASE):
             raise SystemExit(f"examples/ui-basic/{relative} references LVGL; it must use crtui/crtgfx only")
     require_any(dist / "lib", ("libcrtui.a",), "static crtui")
     require_any(dist / "lib", ("*crtui*dll*", "libcrtui.so*", "libcrtui.dylib"), "shared crtui")
-    for leaked in ("lvgl", "lvgl.h", "lv_conf.h"):
-        if (dist / "include" / leaked).exists():
-            raise SystemExit(f"LVGL header leaked into the public SDK: include/{leaked}")
+    for leaked in ("include/lvgl", "include/lvgl.h", "include/lv_conf.h", "include/crtgfx/lvgl.h",
+                   "examples/lvgl-basic"):
+        if (dist / leaked).exists():
+            raise SystemExit(f"LVGL payload leaked into the public SDK: {leaked}")
+    for directory in ("lib", "bin"):
+        for leaked in sorted((dist / directory).glob("*lvgl*")):
+            raise SystemExit(f"LVGL library leaked into the public SDK: {leaked.relative_to(dist)}")
+    lvgl = redistributed.get("lvgl")
+    if lvgl is not None and any(lvgl.get(key) for key in ("headers", "link_artifacts", "runtime_artifacts")):
+        raise SystemExit("lvgl must be declared as a private crtui dependency")
+    if (dist / "include/crtui/vector.h").is_file():
+        require(dist / "lib/libcrtui_vector.a")
+        require(dist / "share/licenses/lvgl/thorvg/LICENSE.txt")
+        require(dist / "share/licenses/lvgl/gif/LICENSE")
+    if (dist / "lib/libcrtui_skia_media.a").is_file():
+        require(dist / "include/crtgfx/skia_media.h")
     # The ordinary in-tree package installs crtui/skia*.h unconditionally but
     # the companion libraries only when Skia/FFmpeg are enabled, so nothing is
     # required of them here; the isolated option-ON stage requires them.
@@ -387,10 +400,6 @@ def validate_ui_stage(dist: Path, manifest: dict, redistributed: dict, suffix: s
             require(dist / "lib" / library)
         if "lvgl" not in redistributed:
             raise SystemExit("isolated 05-ui does not declare its lvgl dependency")
-        lvgl = redistributed["lvgl"]
-        if lvgl["headers"] or lvgl["link_artifacts"]:
-            raise SystemExit("lvgl is private to libcrtui: it must declare no "
-                             "headers or link artifacts")
         require(dist / "share" / "licenses" / "lvgl" / "LICENCE.txt")
         require(dist / "share" / "crt" / "dependencies" / "lvgl" / "recipe.json")
         # The predecessor's own isolated-04 artifacts must still be here.

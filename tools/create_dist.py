@@ -672,6 +672,42 @@ def install_media_relink_kit(build, destination, dependencies, target_os, media_
     ffmpeg["relink_kit"] = relative
 
 
+def lvgl_dependency() -> dict:
+    """Inventory for the pinned private renderer compiled into crtui."""
+    return {
+        "name": "lvgl",
+        "kind": "private-static-port",
+        "headers": [],
+        "link_artifacts": [],
+        "runtime_artifacts": [],
+        "notices": [
+            "share/licenses/lvgl/LICENCE.txt",
+            "share/licenses/lvgl/qrcode/LICENSE.txt",
+            "share/licenses/lvgl/barcode/LICENSE.txt",
+            "share/licenses/lvgl/lodepng/LICENSE.txt",
+            "share/licenses/lvgl/tjpgd/LICENSE.txt",
+            "share/licenses/lvgl/gif/LICENSE",
+            "share/licenses/lvgl/thorvg/LICENSE.txt",
+            "share/licenses/lvgl/tiny_ttf/LICENSE.txt",
+            "share/licenses/lvgl/Montserrat/OFL.txt",
+            "share/licenses/lvgl/FontAwesome5/LICENSE.txt",
+        ],
+        "provenance": "share/crt/dependencies/lvgl/recipe.json",
+    }
+
+
+def crtui_cjk_font_dependency() -> dict:
+    return {
+        "name": "noto-sans-cjk",
+        "kind": "embedded-font",
+        "headers": [],
+        "link_artifacts": [],
+        "runtime_artifacts": [],
+        "notices": ["share/licenses/noto-sans-cjk/OFL.txt"],
+        "provenance": "share/crt/dependencies/noto-sans-cjk/recipe.json",
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
@@ -744,10 +780,7 @@ def main() -> None:
     redistributed_dependencies = list(inherited_dependencies)
     if (destination / "share/crt/dependencies/lvgl/recipe.json").is_file():
         redistributed_dependencies = [item for item in redistributed_dependencies if item["name"] != "lvgl"]
-        redistributed_dependencies.append({"name": "lvgl", "kind": "private-static-port",
-            "headers": [], "link_artifacts": [], "runtime_artifacts": [],
-            "notices": ["share/licenses/lvgl/LICENCE.txt"],
-            "provenance": "share/crt/dependencies/lvgl/recipe.json"})
+        redistributed_dependencies.extend((lvgl_dependency(), crtui_cjk_font_dependency()))
     if args.media_dependency_prefix:
         media_components = tuple(name for name in args.media_components.split(",") if name)
         if not media_components or set(media_components) - {"skia", "ffmpeg"}:

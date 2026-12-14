@@ -1,6 +1,7 @@
 #include "wayland_weston_internal.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #define CRTGFX_BYTES_PER_PIXEL 4u
 
@@ -70,6 +71,12 @@ void crtgfx_weston_toplevel_destroy(crtgfx_window* window) {
     crtgfx_host_window_destroy(window->toplevel.host);
     window->toplevel.host = 0;
   }
+  for (uint32_t i = 0; i < window->toplevel.event_queue_count; ++i) {
+    uint32_t index = (window->toplevel.event_queue_head + i) % CRTGFX_EVENT_QUEUE_CAPACITY;
+    const crtgfx_event* event = &window->toplevel.event_queue[index];
+    if (event->type == CRTGFX_EVENT_TEXT_EDIT) free((void*)event->data.text_edit);
+  }
+  free((void*)window->toplevel.polled_text_edit);
   free(window->toplevel.software_buffer);
   free(window);
 }
@@ -233,6 +240,24 @@ void crtgfx_weston_toplevel_note_focus(crtgfx_weston_toplevel* toplevel, int foc
   crtgfx_weston_toplevel_note_event(toplevel, &event);
 }
 
+static crtgfx_text_edit* copy_text_edit(const crtgfx_text_edit* edit) {
+  if (edit == NULL) return NULL;
+  const char* preedit = edit->preedit_utf8 != NULL ? edit->preedit_utf8 : "";
+  const char* commit = edit->commit_utf8 != NULL ? edit->commit_utf8 : "";
+  size_t preedit_size = strnlen(preedit, 4001) + 1;
+  size_t commit_size = strnlen(commit, 4001) + 1;
+  if (preedit_size > 4001 || commit_size > 4001) return NULL;
+  crtgfx_text_edit* copy = malloc(sizeof(*copy) + preedit_size + commit_size);
+  if (copy == NULL) return NULL;
+  *copy = *edit;
+  char* strings = (char*)(copy + 1);
+  memcpy(strings, preedit, preedit_size);
+  memcpy(strings + preedit_size, commit, commit_size);
+  copy->preedit_utf8 = strings;
+  copy->commit_utf8 = strings + preedit_size;
+  return copy;
+}
+
 void crtgfx_weston_toplevel_note_event(crtgfx_weston_toplevel* toplevel, const crtgfx_event* event) {
   uint32_t tail;
 
@@ -248,6 +273,11 @@ void crtgfx_weston_toplevel_note_event(crtgfx_weston_toplevel* toplevel, const c
   }
   tail = (toplevel->event_queue_head + toplevel->event_queue_count) % CRTGFX_EVENT_QUEUE_CAPACITY;
   toplevel->event_queue[tail] = *event;
+  if (event->type == CRTGFX_EVENT_TEXT_EDIT) {
+    crtgfx_text_edit* copy = copy_text_edit(event->data.text_edit);
+    if (copy == NULL) return;
+    toplevel->event_queue[tail].data.text_edit = copy;
+  }
   toplevel->event_queue_count += 1;
 }
 
@@ -258,11 +288,14 @@ int crtgfx_weston_toplevel_poll_event(crtgfx_window* window, crtgfx_event* out_e
     return CRTGFX_ERROR_INVALID_ARGUMENT;
   }
   toplevel = &window->toplevel;
+  free((void*)toplevel->polled_text_edit);
+  toplevel->polled_text_edit = NULL;
   if (toplevel->event_queue_count == 0) {
     out_event->type = CRTGFX_EVENT_NONE;
     return CRTGFX_OK;
   }
   *out_event = toplevel->event_queue[toplevel->event_queue_head];
+  if (out_event->type == CRTGFX_EVENT_TEXT_EDIT) toplevel->polled_text_edit = out_event->data.text_edit;
   toplevel->event_queue_head = (toplevel->event_queue_head + 1) % CRTGFX_EVENT_QUEUE_CAPACITY;
   toplevel->event_queue_count -= 1;
   return CRTGFX_OK;

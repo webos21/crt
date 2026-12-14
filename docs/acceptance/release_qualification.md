@@ -35,6 +35,36 @@ The existing owner Web approval is unchanged. Local assembly does not create a
 tag, upload assets, publish a release, promote a CLI lock or claim SDK/CLI/Studio
 compatibility. Those actions remain separate from this rehearsal.
 
+## Full SDK WebKit 2.54.5 source preflight (2026-12-14)
+
+The `SDK-02` Linux x64 review ran the live advisory and release index
+check against the current `2.54.2` product pin. It failed the advisory
+check for the affected version and identified `2.54.5` as the newest
+micro release. The same check passed against `2.54.5`.
+[Official advisory](https://wpewebkit.org/security/WSA-2026-0007.html) ·
+[2.54.5 release](https://wpewebkit.org/release/wpewebkit-2.54.5.html).
+
+The candidate archive is 49,598,020 bytes with SHA-256
+`f9b8bad19d2873a5a433b2d69877319ad1d910cb10fce7d35e2ae8ac42f6f77c`,
+matching the upstream release page. The detached archive signature and
+annotated tag signature verify under the previously pinned fingerprint
+`5AA3BC334FD7E3369E7C77B291C559DBE4C9123B`. Tag object
+`e2174b47af58a91eb3136bc16b9348bc714f8b49` peels to commit
+`9210bc95b3f361491b2e5db814b4a6882807c7e0` and tree
+`e4ce64151cb457aa72ff9b1b6cf527a4810cc72c`. The 462,421-entry
+recursive listing has SHA-256
+`2d4681979681e32636bf521dea8143060ab1a7e990e59ab8827d28d4d5850796`.
+Tarball correspondence found 34,456 byte-identical files and 130 more
+matching after CRLF normalization, with zero content differences.
+
+Seven upstream files touched by CRT patches changed from `2.54.2`.
+Patch application on the authenticated candidate inputs passed with
+fuzz zero for Linux (17), macOS (22) and Windows (18).
+The tracked product pin, per-file patch hashes and license inventory
+still need a coordinated update before native compilation and release
+qualification. Local evidence is under
+`out/full-sdk-lvgl-package-linux/webkit-2.54.5-source/`.
+
 ## WebKit 2.54.2 source gate (2026-10-27)
 
 Starting CRT baseline: `2dfd37c`. The previous Windows/x64 candidate correctly

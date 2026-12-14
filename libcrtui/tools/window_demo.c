@@ -83,6 +83,17 @@ static int demo_build(demo* d, int32_t width, int32_t height) {
   crtui_text_input_create(d->ctx, d->column, "", &d->input);
   crtui_widget_set_size(d->ctx, d->input, CRTUI_SIZE_FILL, 28);
   crtui_text_input_set_placeholder(d->ctx, d->input, "Type here");
+
+  crtui_widget visuals, chart, qr;
+  const int16_t points[] = {12, 42, 28, 65, 54, 82};
+  if (crtui_row_create(d->ctx, d->column, &visuals) != CRTUI_OK ||
+      crtui_widget_set_size(d->ctx, visuals, CRTUI_SIZE_FILL, 84) != CRTUI_OK ||
+      crtui_container_set_gap(d->ctx, visuals, 12) != CRTUI_OK ||
+      crtui_chart_create(d->ctx, visuals, &chart) != CRTUI_OK ||
+      crtui_widget_set_size(d->ctx, chart, 220, 84) != CRTUI_OK ||
+      crtui_chart_set_points(d->ctx, chart, 0, 100, points, sizeof(points) / sizeof(points[0])) != CRTUI_OK ||
+      crtui_qr_code_create(d->ctx, visuals, "CRT UI", &qr) != CRTUI_OK ||
+      crtui_widget_set_size(d->ctx, qr, 84, 84) != CRTUI_OK) return -1;
   return 0;
 }
 

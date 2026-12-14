@@ -77,6 +77,42 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
 
+### SDK-02 — Full SDK 0.6.0
+
+[CRTUI contract](docs/acceptance/crtui_acceptance.md#extended-crt-owned-widget-api) ·
+[Full assembly rehearsal](docs/acceptance/release_qualification.md#final-combined-assembly-review-2026-10-28) ·
+[CLI P2](https://github.com/webos21/crt-cli/blob/main/TODO.md#p2--full-sdk-060-consumer) ·
+[VS Code VF06](https://github.com/webos21/crt-vscode/blob/main/TODO.md#vf06--full-sdk-060-editor-replay)
+
+- [ ] **SDK-02.1** Finish the CRT-owned `05-ui` contract and native replay for
+  the expanded widget and rendering surface. Linux x64 has a prior extracted
+  SDK replay. Verify each added capability through CRT headers and preserve
+  the renderer's private namespace.
+  - [x] **SDK-02.1a** Implement in-memory GIF, SVG and Lottie playback and
+    redistribution notices. Linux x64 exercised decode and playback.
+  - [ ] **SDK-02.1b** Finish native IME. Linux x64 GNOME/IBus Hangul
+    composition and embedded CJK fallback passed. Implement and replay the
+    macOS and Windows IME adapters.
+    [Desktop IME and CJK evidence](docs/acceptance/crtui_acceptance.md#desktop-ime-and-cjk-fallback-linux-x64).
+  - [x] **SDK-02.1c** Add a CRT-owned depth-tested software mesh renderer
+    and verify geometry and UI composition on Linux x64.
+  - [ ] **SDK-02.1d** Replay the expanded `05-ui` contract with installed SDKs.
+    Linux x64 passed. Replay macOS arm64 and Windows x64.
+    [Advanced feature evidence](docs/acceptance/crtui_acceptance.md#advanced-assets-ime-and-mesh-rendering-sdk-021).
+- [ ] **SDK-02.2** Refresh the WebKit pin to the verified stable candidate.
+  Qualify cumulative `06-web` source/license evidence, worker and runtime
+  closure, native replay and parity with Dev from the same clean commit.
+  Measure runner time and disk before scheduling hosted builds.
+  [WebKit source preflight](docs/acceptance/release_qualification.md#full-sdk-webkit-2545-source-preflight-2026-12-14).
+- [ ] **SDK-02.3** Assemble protected per-host Full SDK 0.6.0 candidates. Verify
+  source correspondence, profile and artifact identity, package contents and
+  signatures before promotion. Verify the promoted public downloads.
+  Native scope is Linux x64, macOS arm64 and Windows x64. Linux arm64 Web
+  remains an x86_64 cross target.
+- [ ] **SDK-02.4** Hand off the reviewed profile, stage, capabilities and
+  immutable candidate identities to CLI P2. Record public consumer adoption
+  after SDK promotion through the linked CLI and editor acceptance records.
+
 ## Planned
 
 These are follow-ups, not prerequisites for the accepted SDK stages. Keep the
@@ -268,22 +304,12 @@ SDK-01 uses the
 [CLI upgrade gates UP-01 through UP-07](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/lifecycle_acceptance.md#d2---cli-self-upgrade)
 with
 [crt-cli D2-03](https://github.com/webos21/crt-cli/blob/main/TODO.md#d2---management-beyond-the-first-workflow)
-. SDK-02 uses
-[Full assembly evidence](docs/acceptance/release_qualification.md#final-combined-assembly-review-2026-10-28)
-with
-[crt-cli Full SDK P2-01](https://github.com/webos21/crt-cli/blob/main/TODO.md#full-sdk-support-p2-producer-gated)
 . SDK-03 uses the
 [SDK change and release gates](docs/design/sdk_development_contract.md#7-change-validation-and-release-principles)
 and requires a native replay for each added pair.
 
 - [ ] **SDK-01** **3.3** Support CLI self-upgrade staging, diagnosis, native activation and
   rollback without changing project SDK/port pins; it does not block D3.
-- [ ] **SDK-02** **Full SDK delivery** (formerly S6): a Full SDK release workflow reusing the Dev SDK flow (S1-S5), once that flow is stable. Not scheduled; prerequisites:
-  the Full-stage (`06-web`) install metadata/size limits and general stage/profile/version/update selection contracts when their consumer increment starts;
-  the Full source/license/security/assembly review (Tranche 7.3 keeps it separate); the hosted runners' time/disk limits for Skia/FFmpeg/WebKit; and per-host scope
-  (Windows/arm64 has no `06-web` collector scope, Linux/aarch64 `06-web` is an x86_64 cross target). Policy:
-  [Full SDK and Development SDK](docs/design/sdk_development_contract.md#full-sdk-and-development-sdk-adopted-direction-2026-10-22); evidence: Full collection in
-  [release qualification](docs/acceptance/release_qualification.md); procedure: [distribution](docs/guides/distribution.md#stage-production).
 - [ ] **SDK-03** Expand the new workflow to additional native pairs before advertising it;
   retain existing five-pair results at their original artifact/source identities.
 

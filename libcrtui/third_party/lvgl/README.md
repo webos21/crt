@@ -22,3 +22,10 @@ against the real release rather than taken from a planning document.
 
 Policy: never patch LVGL's source; keep LVGL headers out of every installed SDK
 (enforced by `tools/verify_dist.py`); no LVGL GPU backend.
+
+Stage `05-ui` ships the CRT-owned widget API. Its embedded renderer
+includes the upstream LVGL, QR and Code 128 encoders, LodePNG, TJpgDec,
+AnimatedGIF (Apache-2.0), ThorVG 0.15.3 (MIT), the Tiny TTF rasterizer, Montserrat and Font Awesome
+notices. The optional `libcrtui_vector.a` companion compiles the pinned
+ThorVG software sources against the imported CRT C++ runtime. CRT provides
+an in-memory asset API and retains the private renderer symbols.

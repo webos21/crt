@@ -180,7 +180,19 @@ typedef enum crtui_widget_kind {
   CRTUI_WIDGET_SCROLL_VIEW = 14,
   CRTUI_WIDGET_LIST = 15,
   CRTUI_WIDGET_TEXT_INPUT = 16,
-  CRTUI_WIDGET_MEDIA_VIEW = 17
+  CRTUI_WIDGET_MEDIA_VIEW = 17,
+  CRTUI_WIDGET_CHART = 18,
+  CRTUI_WIDGET_QR_CODE = 19,
+  CRTUI_WIDGET_PAGES = 20,
+  CRTUI_WIDGET_PAGE = 21,
+  CRTUI_WIDGET_COLLECTION = 22,
+  CRTUI_WIDGET_VALUE = 23,
+  CRTUI_WIDGET_CANVAS = 24,
+  CRTUI_WIDGET_RICH_TEXT = 25,
+  CRTUI_WIDGET_GRID = 26,
+  CRTUI_WIDGET_BARCODE = 27,
+  CRTUI_WIDGET_SPINNER = 28,
+  CRTUI_WIDGET_IMAGE_BUTTON = 29
 } crtui_widget_kind;
 
 typedef enum crtui_key {
@@ -227,6 +239,23 @@ typedef struct crtui_input {
   char text[8]; /* CRTUI_INPUT_TEXT: NUL-terminated UTF-8 */
 } crtui_input;
 
+/* A single system input method transaction. Offsets are UTF-8 bytes
+ * relative to the caret or the preedit string. Supply -1 for both cursor
+ * offsets to hide the preedit caret. A null or empty preedit clears it.
+ * Delete, commit and new preedit are applied in that order. */
+typedef struct crtui_text_edit {
+  const char* preedit_utf8;
+  const char* commit_utf8;
+  size_t delete_before, delete_after;
+  int32_t cursor_begin, cursor_end;
+} crtui_text_edit;
+
+CRTUI_API crtui_result crtui_window_apply_text_edit(
+    crtui_context* context, crtui_window window, const crtui_text_edit* edit);
+CRTUI_API crtui_result crtui_text_input_get_preedit(
+    crtui_context* context, crtui_widget text_input, char* buffer, size_t capacity,
+    size_t* out_length, int32_t* out_cursor_begin, int32_t* out_cursor_end);
+
 typedef enum crtui_event_type {
   CRTUI_EVENT_POINTER_DOWN = 1,
   CRTUI_EVENT_POINTER_UP,
@@ -240,7 +269,9 @@ typedef enum crtui_event_type {
   CRTUI_EVENT_VALUE_CHANGED,
   CRTUI_EVENT_RESIZED,
   /* A user edit changed a TextInput's text (value = new length in bytes). */
-  CRTUI_EVENT_TEXT_CHANGED
+  CRTUI_EVENT_TEXT_CHANGED,
+  /* The focused text input's uncommitted composition changed. */
+  CRTUI_EVENT_PREEDIT_CHANGED
 } crtui_event_type;
 
 typedef struct crtui_event {
@@ -285,6 +316,20 @@ CRTUI_API crtui_result crtui_slider_create(
 CRTUI_API crtui_result crtui_progress_create(crtui_context* context, crtui_widget parent, crtui_widget* out_widget);
 CRTUI_API crtui_result crtui_progress_set_value(crtui_context* context, crtui_widget progress, int32_t value);
 CRTUI_API crtui_result crtui_progress_get_value(crtui_context* context, crtui_widget progress, int32_t* out_value);
+/* Line chart with one series. The setter copies 2 to 256 signed samples.
+ * All values must lie in the given inclusive range with minimum < maximum.
+ * Pass a zero count to clear the plot. Invalid updates preserve the data. */
+CRTUI_API crtui_result crtui_chart_create(crtui_context* context, crtui_widget parent, crtui_widget* out_widget);
+CRTUI_API crtui_result crtui_chart_set_points(
+    crtui_context* context, crtui_widget chart, int16_t minimum, int16_t maximum,
+    const int16_t* points, size_t count);
+
+/* QR code with a fixed black/white palette and quiet zone. The copied text
+ * must be 1 to 64 UTF-8 bytes, including for later crtui_widget_set_text()
+ * calls. Allocate at least 48 x 48 physical pixels to show the code. */
+CRTUI_API crtui_result crtui_qr_code_create(
+    crtui_context* context, crtui_widget parent, const char* utf8, crtui_widget* out_widget);
+
 CRTUI_API crtui_result crtui_surface_view_create(crtui_context* context, crtui_widget parent, crtui_widget* out_widget);
 /* Video-specific external surface. Core libcrtui still stores no decoder,
  * frame, GPU or Skia object; crtui/skia_media.h provides the optional binding. */

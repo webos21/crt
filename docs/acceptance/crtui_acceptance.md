@@ -80,6 +80,163 @@ the frozen contract; each is asserted by `crtui_contract_test`.
 STB/HMI use means remote-style keyboard navigation (Tab/arrow/Enter/Space) is a
 first-class input mode from Tranche 2, not a later add-on.
 
+## Extended CRT-owned widget API
+
+SDK-02 extends `crtui_*` with CRT handles, value types, ownership,
+thread rules and errors. The model stores widget state independently of
+the renderer. The renderer translates that state into its pinned
+implementation. Window and presentation continue through `crtgfx`.
+The SDK verifier rejects standalone renderer headers and libraries.
+
+| Coverage | CRT contract |
+| --- | --- |
+| Application UI | Text, text and image buttons, range and selection controls, scrolling, lists, text editing, a software keyboard, modal windows and external surfaces |
+| Layout and navigation | Equal-track grids with spans, tab strips and side menus whose active page owns the interactive subtree |
+| Collections | Row-selectable tables and expandable trees, compact pickers, button matrices and a Monday-first Gregorian calendar |
+| Values and status | Line chart, range meter, level indicator, stepper and indeterminate spinner |
+| Codes | QR Code (1–64 UTF-8 bytes) and Code 128 (1–32 printable ASCII bytes), both with quiet zones |
+| Canvas and text | Clipped retained commands for rounded rectangles, gradients, lines, cubic curves, triangles, arcs and text, plus wrapped rich text spans |
+| Images and motion | BGRA8888, in-memory BMP/PNG/baseline JPEG, stretch/contain/cover/tile, timed frame sequences, position/opacity animation and software BGRA snapshots |
+
+The public entry points are [ui.h](../../libcrtui/include/crtui/ui.h),
+[widgets.h](../../libcrtui/include/crtui/widgets.h) and
+[paint.h](../../libcrtui/include/crtui/paint.h). Layout, selection, focus,
+event routing, animation time and data ownership are CRT model state.
+The layout and interaction APIs work in the headless build. This build
+also decodes BMP into the image model. The software renderer provides
+pixels, rich text and the bundled PNG and baseline JPEG decoders. MediaView
+and the optional Skia compositor handle external frame composition.
+
+The ASCII keyboard edits its target text input at the caret and uses the
+ordinary text edit and submit events. A touch keyboard preserves focus on
+the active text input. An image button supports the same activation events
+and enabled state as a text button and uses the Image APIs for its content.
+A calendar application supplies navigation between months.
+
+Native display, input, GPU and media integration use the CRT graphics and
+media layers. The advanced asset, text input and mesh contracts below extend
+this same public boundary.
+
+### Linux x64 package replay (2026-12-14)
+
+LLVM 21.1.8 replayed the headless model with the packaged toolchain and
+passed the 8-test in-tree suite with imported libc++, Skia, FFmpeg, curl
+and the software renderer enabled. A separate Linux `05-ui` source
+archive (SHA-256 `16fc59901874dafae953da13a3bf95d3d629b2fe6f2a088e8480dd889a3ffa5e`)
+built against the packaged in-tree `04-gfx-media` SDK and passed the
+same 8 tests. The suite covers page focus and hit testing,
+grid spans, tree expansion, matrix navigation, calendar leap days,
+software keyboard focus and edits, image button activation, bounded
+animation advance, clipped canvas pixels, image decoding and frames,
+code rendering, composition and MediaView.
+
+The earlier widget-only development archive
+`crtui-expanded-before-asset-and-ime.tar.xz` is 26,110,588 bytes with
+SHA-256 `966faac0bb9911635d7e3329997c03252f12ee15f63b455b0c7e9565b5e81b2f`.
+The extracted SDK passed distribution validation. Its `ui-basic` sample
+rebuilt with the packaged toolchain and presented 30 frames on the host
+with pixel and input checks passing. Separate C renderer acceptance and
+C++17 consumers built and ran with the extracted public headers and
+static library. The package audit matched all 107 declared shared
+exports, found zero raw LVGL exports, and verified the static namespace
+and third-party notices. Both the widget-only and initial chart/QR
+archives are preserved under `out/full-sdk-lvgl-package-linux/previous-crtui/`.
+
+### Advanced assets, IME and mesh rendering (SDK-02.1)
+
+- `crtui_image_set_encoded` loads GIF into bounded CRT-owned frames. Time
+  advances on the CRT clock. The decoder handles frame disposal and finite
+  and infinite repeat counts. The previous image survives a failed decode.
+- [vector.h](../../libcrtui/include/crtui/vector.h) defines in-memory SVG and
+  Lottie for the static `libcrtui_vector.a` companion built with the imported
+  CRT C++ runtime. Shape-only assets can contain local references. External
+  resources and image assets are excluded. Lottie samples its timeline into
+  bounded BGRA frames and uses CRT playback and image composition.
+- [mesh.h](../../libcrtui/include/crtui/mesh.h) defines flat-colored indexed
+  triangles with projected coordinates and a depth buffer. The resulting
+  image participates in ordinary CRT UI composition. The caller supplies
+  projection and clipping. This entry point covers software meshes.
+- The IME batch preserves the committed string while the user composes,
+  then applies surrounding-text deletion and commit at UTF-8 boundaries.
+  Focus loss clears preedit. A caller enables and updates input with
+  `crtgfx_window_set_text_input` and forwards `CRTGFX_EVENT_TEXT_EDIT` through
+  the CRTUI adapter. The Linux native Wayland GPU window binds the pinned
+  `text-input-v3` protocol. Direct static Linux consumers linking the host
+  Wayland library use the existing `-Wl,--exclude-libs,ALL` boundary.
+  The legacy Wayland window, macOS and Windows IME adapters remain open.
+  The Linux desktop replay and embedded fallback are recorded below.
+
+Linux x64 passed all 9 in-tree tests and all 9 tests from an extracted
+`05-ui` source archive with the updated packaged in-tree `04-gfx-media`
+predecessor. The tests cover format and animation output, malformed GIF,
+external SVG image rejection, near/far mesh ordering, IME composition,
+replacement and cancellation, and compiler and package symbol boundaries.
+The source archive SHA-256 is
+`1b97f6d15bec30f5a51123e229d99c0c68647ddca9a879376a2f3c1dee2fe081`.
+
+A local Wayland compositor fixture drove the CRT client through
+`enable`, surrounding text, Korean preedit, deletion and commit, state
+update and `disable`. A separate probe opened a window and found the
+`text-input-v3` capability in the host GNOME Wayland session before the
+full composition replay below.
+The local probe logs are under `out/full-sdk-lvgl-package-linux/ime-probe/`.
+The fixture also passed with a client linked from the extracted SDK.
+Linux graphics window and synthetic input passed 2/2 both in-tree and
+from the isolated `03-gfx-simple` source archive. The isolated native
+Wayland replay used LLD with an explicit host-library search path.
+
+The pre-CJK Linux development archive
+`crtui-advanced-before-cjk.tar.xz` is preserved under
+`out/full-sdk-lvgl-package-linux/previous-crtui/`. It is 27,102,408 bytes, SHA-256
+`83b27e3825471898803f5d0e30a951d4b706a5cb1f19832c2baa2b1a05504980`.
+The archive passed distribution verification, and its `ui-basic`
+example rebuilt and presented 30 frames with pixel and input checks
+passing. Separate C raster and C++ vector consumers passed with the
+extracted SDK. The package exported all 110 declared base CRTUI symbols
+and kept the vector companion and software renderer internals private.
+
+The [SDK-02 work list](../../TODO.md#sdk-02--full-sdk-060) tracks outstanding
+native replay and the cumulative Full SDK 0.6.0 release.
+
+### Desktop IME and CJK fallback (Linux x64)
+
+The private renderer embeds unmodified [Noto Sans CJK KR 2.004](https://github.com/notofonts/noto-cjk/releases/tag/Sans2.004)
+as the fallback for all three CRTUI font sizes. The built-in Montserrat
+faces retain priority for glyphs they already cover. The pinned Korean
+regional face provides Hangul, kana, and simplified and traditional Han.
+Rendering uses the embedded font data and a per-renderer glyph cache.
+It needs no installed system fonts and adds no public toolkit interface.
+The `05-ui` SDK records the [font pin](../../libcrtui/third_party/noto-sans-cjk/recipe.json)
+and ships its SIL Open Font License and the private rasterizer's notice.
+
+The raster acceptance distinguishes `한`, `글`, `か`, `カ`, `简` and
+`體` at 12, 14 and 20 pixels, covering both visible ink and per-glyph
+shape differences. Linux x64 passed 9/9 tests in-tree and 9/9 from an
+isolated `05-ui` source build against the packaged `04-gfx-media` SDK.
+The CJK font data assembly also cross-assembled for Linux arm64,
+macOS arm64 and Windows x64 and arm64. Native rendering replay on those
+hosts is tracked separately.
+
+The desktop replay on 2026-12-14 used GNOME Shell 50.1, IBus 1.5.34-rc2
+and ibus-hangul 1.5.5-3 on Wayland. A visible CRTUI window obtained
+keyboard focus. Mutter delivered the test keystrokes to its real IBus
+Hangul session. CRTUI received non-ASCII preedit, committed `한글` and
+presented the committed frame through the native GPU window. The harness
+sent keystrokes only while its CRT window reported keyboard focus.
+The replay built with the installed CJK SDK presented 27 frames and
+captured the composition and committed text in its CRT framebuffer.
+The logs and images are under
+`out/full-sdk-lvgl-package-linux/desktop-ime/`.
+
+The current Linux x64 `crt-development-linux-x86_64-05-ui.tar.xz` is
+60,235,244 bytes, SHA-256
+`ec6a6d9f4c24daa4b50f34ee5b1b8511a3d9def6681b95d80454739a51cbd5fe`.
+The extracted SDK passed distribution and symbol audits. A separate C
+consumer rebuilt from its headers and archive and passed the CJK pixel
+checks with host font discovery disabled. The isolated Linux `05-ui`
+source archive has SHA-256
+`e4d70bb329aadf7924857893a36c71fffa93c4ab61fd6eecaee9708556bf8c89`.
+
 ## Tranches and gates
 
 ### 0. Contract freeze and stage creation

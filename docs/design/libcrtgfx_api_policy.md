@@ -35,6 +35,11 @@ In short: Simple Graphics owns only the window/input/framebuffer contract.
 At the advanced level Skia owns drawing, while `libcrtgfx` owns where drawing
 goes, how it is presented, and how it crosses the host/platform boundary.
 
+Application widgets and their state belong to the CRT-owned
+`crtui_*` contract. As widget coverage grows, the CRT API carries the
+handles, layout, event and lifetime rules. The LVGL renderer stays behind
+that contract. [UI coverage and acceptance](../acceptance/crtui_acceptance.md#extended-crt-owned-widget-api).
+
 ## Rationale
 
 This project is rebuild-based source portability, not a frozen binary SDK.

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(crt_stage_05_ui C CXX)
+project(crt_stage_05_ui C CXX ASM)
 
 # Isolated 04-gfx-media -> 05-ui stage: builds crtui (with its private LVGL
 # renderer) and its optional Skia / MediaView companions from this source asset
@@ -33,6 +33,7 @@ foreach(required_file
     "${CMAKE_SYSROOT}/include/crtgfx/window.h"
     "${CMAKE_SYSROOT}/include/crtgfx/gpu.h"
     "${CMAKE_SYSROOT}/include/crtgfx/skia.h"
+    "${CMAKE_SYSROOT}/include/crtgfx/skia_media.h"
     "${CMAKE_SYSROOT}/include/crtmedia/gpu_frame.h"
     "${CMAKE_SYSROOT}/include/include/core/SkSurface.h"
     "${CMAKE_SYSROOT}/lib/libskia.a"
@@ -199,11 +200,27 @@ set_source_files_properties(${CRTUI_LVGL_SOURCES} PROPERTIES
   INCLUDE_DIRECTORIES "${CRTUI_LVGL_ROOT};${CRTUI_LVGL_ROOT}/include;${CRTUI_LVGL_ROOT}/src;${CRTUI_ROOT}/src/lvgl_conf")
 set_source_files_properties(${CRTUI_LVGL_BACKEND_SOURCES} PROPERTIES
   COMPILE_OPTIONS "-DLV_CONF_INCLUDE_SIMPLE=1"
-  INCLUDE_DIRECTORIES "${CRTUI_LVGL_ROOT}/include;${CRTUI_ROOT}/src/lvgl_conf")
+  INCLUDE_DIRECTORIES "${CRTUI_LVGL_ROOT}/include;${CRTUI_LVGL_ROOT}/src;${CRTUI_ROOT}/src/lvgl_conf")
 
-set(crtui_sources ${CRTUI_CORE_SOURCES} ${CRTUI_LVGL_SOURCES} ${CRTUI_LVGL_BACKEND_SOURCES})
+include("${CRTUI_ROOT}/cmake/crtui_cjk_font.cmake")
+crtui_cjk_font_source(CRTUI_CJK_FONT_SOURCE "${CRTUI_ROOT}" "${CRT_STAGE_SOURCE_ROOT}" "${CRT_STAGE_PYTHON}")
+set(crtui_sources ${CRTUI_CORE_SOURCES} ${CRTUI_LVGL_SOURCES} ${CRTUI_LVGL_BACKEND_SOURCES} ${CRTUI_CJK_FONT_SOURCE})
 add_library(crtui STATIC ${crtui_sources})
 add_library(crtui_shared SHARED ${crtui_sources})
+include("${CRTUI_ROOT}/cmake/namespace_lvgl.cmake")
+crtui_namespace_lvgl(crtui "${CRT_STAGE_PYTHON}" "${CRT_STAGE_LLVM_BIN}"
+  "${CRT_STAGE_SOURCE_ROOT}/tools/namespace_crtui_lvgl.py")
+
+include("${CRTUI_ROOT}/cmake/lvgl_sources.cmake")
+include("${CRTUI_ROOT}/cmake/crtui_vector.cmake")
+crtui_add_vector("${CRTUI_ROOT}")
+target_compile_options(crtui_vector PRIVATE ${stage_c_options} "$<$<COMPILE_LANGUAGE:CXX>:-std=c++17;-fno-exceptions;-fno-rtti>")
+if(CRT_TARGET_OS STREQUAL "windows")
+  target_compile_options(crtui_vector PRIVATE -U_WIN32 -U_WIN32_WCE -U__WIN32__ -UWIN32 -U__MINGW32__)
+endif()
+crtui_namespace_lvgl(crtui_vector "${CRT_STAGE_PYTHON}" "${CRT_STAGE_LLVM_BIN}"
+  "${CRT_STAGE_SOURCE_ROOT}/tools/namespace_crtui_lvgl.py" --required-symbol tvg_engine_init)
+
 foreach(target crtui crtui_shared)
   target_compile_definitions(${target} PRIVATE CRTUI_HAVE_LVGL=1)
   # Private LVGL: hidden by default, only CRTUI_API functions are exported
@@ -236,6 +253,13 @@ endif()
 
 # ---- Tests (headless, then LVGL render) -----------------------------------
 enable_testing()
+add_executable(crtui_vector_test "${CRTUI_ROOT}/tests/vector_test.cc")
+target_compile_options(crtui_vector_test PRIVATE ${stage_cxx_options})
+target_link_libraries(crtui_vector_test PRIVATE crtui_vector)
+add_test(NAME crtui_vector_test_runs COMMAND crtui_vector_test)
+set_tests_properties(crtui_vector_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "crtui_vector_test: ok" TIMEOUT 120)
+
 function(crt_stage_add_ui_test target source expected timeout)
   add_executable(${target} "${CRTUI_ROOT}/tests/${source}")
   target_compile_options(${target} PRIVATE ${stage_c_options})
@@ -274,6 +298,7 @@ add_test(NAME crtui_privacy_test_runs COMMAND
     --llvm-bin "${CRT_STAGE_LLVM_BIN}"
     --headers "${CRTUI_ROOT}/include"
     --shared "$<TARGET_FILE:crtui_shared>"
+    --static "$<TARGET_FILE:crtui>" --vector "$<TARGET_FILE:crtui_vector>"
     --object "$<TARGET_OBJECTS:crtui_window_demo>"
     --example-source "${CRTUI_ROOT}/tools/window_demo.c")
 set_tests_properties(crtui_privacy_test_runs PROPERTIES
@@ -327,7 +352,8 @@ add_test(NAME crtui_media_view_test_runs COMMAND crtui_media_view_test)
 set_tests_properties(crtui_media_view_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "crtui_media_view_test: (ok|skipped)" TIMEOUT 120)
 # ---- Install --------------------------------------------------------------
-install(TARGETS crtui crtui_shared crtui_skia crtui_skia_media
+include("${CRTUI_ROOT}/cmake/install_lvgl_notices.cmake")
+install(TARGETS crtui crtui_shared crtui_vector crtui_skia crtui_skia_media
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
 install(DIRECTORY "${CRTUI_ROOT}/include/" DESTINATION include PATTERN ".gitkeep" EXCLUDE)
 install(TARGETS crtui_window_demo RUNTIME DESTINATION examples/bin)

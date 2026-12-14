@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 import crt_source_offer
+from create_dist import crtui_cjk_font_dependency, lvgl_dependency
 from crt_file_ops import atomic_replace, copy_tree
 from crt_dist_prerequisites import external_prerequisites_for
 from crt_elf import relocate_absolute_runtime_paths, remove_absolute_runtime_paths
@@ -284,14 +285,15 @@ def require_isolated_gfx_media(sdk: Path, manifest: dict) -> None:
             "tools/crt-stage-build.py from 03-gfx-simple); the ordinary cumulative "
             "04 package has no Skia/FFmpeg")
     for relative in ("lib/libskia.a", "lib/libcrtgfx_skia.a", "lib/libcrtmedia.a",
-                     "include/include/core/SkSurface.h", "include/crtmedia/gpu_frame.h"):
+                     "include/include/core/SkSurface.h", "include/crtgfx/skia_media.h",
+                     "include/crtmedia/gpu_frame.h"):
         if not (sdk / relative).is_file():
             raise SystemExit(f"predecessor SDK is missing {relative}")
 
 
 def fetch_lvgl(asset: Path, temp_root: Path, download_cache: Path,
-               env: dict[str, str]) -> tuple[Path, Path]:
-    """Fetch and verify the pinned LVGL release; return (source root, recipe).
+               env: dict[str, str]) -> Path:
+    """Fetch and verify the pinned LVGL release and return its source root.
 
     The ~111 MB archive is cached in download_cache (kept between runs, still
     re-verified against the recipe's size and SHA-256 every time); only the
@@ -306,35 +308,13 @@ def fetch_lvgl(asset: Path, temp_root: Path, download_cache: Path,
     root = destination / source_dir
     if not (root / "include" / "lvgl" / "lvgl.h").is_file():
         raise SystemExit(f"LVGL fetch did not produce {root / 'include/lvgl/lvgl.h'}")
-    return root, recipe
+    return root
 
 
-def add_lvgl_dependency(staged: Path, lvgl_root: Path, recipe: Path, manifest: dict) -> None:
-    """Declare LVGL as a private static dependency (MIT notice + pinned recipe).
-
-    LVGL is linked inside libcrtui and installs no header or library of its own,
-    so only the notice and provenance are packaged.
-    """
-    notice = lvgl_root / "LICENCE.txt"
-    if not notice.is_file():
-        raise SystemExit(f"LVGL license notice is missing: {notice}")
-    notice_relative = Path("share") / "licenses" / "lvgl" / notice.name
-    (staged / notice_relative).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(notice, staged / notice_relative)
-    provenance_relative = Path("share") / "crt" / "dependencies" / "lvgl" / "recipe.json"
-    (staged / provenance_relative).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(recipe, staged / provenance_relative)
+def add_lvgl_dependency(manifest: dict) -> None:
     retained = [item for item in manifest.get("redistributed_dependencies", [])
-                if item.get("name") != "lvgl"]
-    retained.append({
-        "name": "lvgl",
-        "kind": "private-static-port",
-        "headers": [],
-        "link_artifacts": [],
-        "runtime_artifacts": [],
-        "notices": [notice_relative.as_posix()],
-        "provenance": provenance_relative.as_posix(),
-    })
+                if item.get("name") not in ("lvgl", "noto-sans-cjk")]
+    retained.extend((lvgl_dependency(), crtui_cjk_font_dependency()))
     manifest["redistributed_dependencies"] = retained
 
 
@@ -420,7 +400,7 @@ def main() -> None:
         env = runtime_env(staged, manifest)
 
         with timings.measure("fetch and verify LVGL"):
-            lvgl_root, lvgl_recipe = fetch_lvgl(
+            lvgl_root = fetch_lvgl(
                 asset, temp_root, work_root / "downloads" / "lvgl", env)
 
         build_dir = temp_root / "ui-build"
@@ -432,6 +412,7 @@ def main() -> None:
                  f"-DCRT_STAGE_SOURCE_ROOT={cmake_path(asset)}",
                  f"-DCRT_STAGE_TARGET_OS={target_os}",
                  f"-DCRT_STAGE_LVGL_ROOT={cmake_path(lvgl_root)}",
+                 f"-DCRTUI_CJK_FONT_CACHE={cmake_path(work_root / 'downloads' / 'crtui-font')}",
                  f"-DCRT_STAGE_PYTHON={cmake_path(Path(sys.executable))}",
                  f"-DCRT_STAGE_LLVM_BIN={cmake_path(llvm_bin_directory())}"], env)
         with timings.measure("build crtui, companions and tests"):
@@ -455,7 +436,7 @@ def main() -> None:
                 "source_recipe": args.recipe_location,
                 "source_sha256": args.source_sha256,
             }
-            add_lvgl_dependency(staged, lvgl_root, lvgl_recipe, manifest)
+            add_lvgl_dependency(manifest)
             # The offer inherited from 04-gfx-media names that stage: render it again for this one.
             crt_source_offer.install_for_stage(asset, staged, "05-ui", manifest["redistributed_dependencies"])
             successor = asset / "stages/recipes/06-web.json"

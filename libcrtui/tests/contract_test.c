@@ -6,6 +6,8 @@
  * and clipping, geometry/resize, and the error codes. */
 
 #include "crtui/ui.h"
+#include "crtui/paint.h"
+#include "crtui/widgets.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -784,6 +786,238 @@ static void test_slider_pointer(void) {
   end_scene(&s);
 }
 
+static void test_chart_and_qr_model(void) {
+  crtui_context* ctx = NULL;
+  crtui_window window;
+  crtui_widget chart, qr = 1;
+  crtui_widget_kind kind;
+  char payload[] = "CRT";
+  char copy[sizeof(payload)];
+  const int16_t points[] = {-20, 30};
+
+  CHECK(crtui_context_create(&ctx) == CRTUI_OK, "create chart model context");
+  CHECK(crtui_window_create(ctx, &window) == CRTUI_OK, "create chart model window");
+  CHECK(crtui_chart_create(ctx, window, &chart) == CRTUI_OK, "create chart model");
+  CHECK(crtui_widget_get_kind(ctx, chart, &kind) == CRTUI_OK && kind == CRTUI_WIDGET_CHART, "CRT chart kind");
+  CHECK(crtui_chart_set_points(ctx, chart, -50, 50, points, 2) == CRTUI_OK, "model accepts signed points");
+  CHECK(crtui_chart_set_points(ctx, chart, 50, -50, points, 2) == CRTUI_ERROR_INVALID_ARGUMENT, "invalid range");
+  CHECK(crtui_chart_set_points(ctx, chart, -50, 50, NULL, 2) == CRTUI_ERROR_INVALID_ARGUMENT, "missing points");
+  CHECK(crtui_qr_code_create(ctx, window, "", &qr) == CRTUI_ERROR_INVALID_ARGUMENT &&
+        qr == CRTUI_INVALID_WIDGET, "invalid QR payload clears the output");
+  CHECK(crtui_qr_code_create(ctx, window, payload, &qr) == CRTUI_OK, "create QR model");
+  payload[0] = 'X';
+  CHECK(crtui_widget_get_kind(ctx, qr, &kind) == CRTUI_OK && kind == CRTUI_WIDGET_QR_CODE, "CRT QR kind");
+  CHECK(crtui_widget_get_text(ctx, qr, copy, sizeof(copy), NULL) == CRTUI_OK &&
+        strcmp(copy, "CRT") == 0, "QR model owns its text");
+  CHECK(crtui_context_destroy(ctx) == CRTUI_OK, "destroy chart model context");
+}
+
+static void test_extended_model(void) {
+  crtui_context* ctx = NULL;
+  crtui_window win;
+  crtui_widget pages, first, second, button, hit, tree, stepper;
+  CHECK(crtui_context_create(&ctx) == CRTUI_OK, "extended model context");
+  CHECK(crtui_window_create(ctx, &win) == CRTUI_OK, "extended model window");
+  CHECK(crtui_window_set_size(ctx, win, 240, 180, 1) == CRTUI_OK, "extended window size");
+
+  CHECK(crtui_pages_create(ctx, win, CRTUI_PAGES_TABS, &pages) == CRTUI_OK, "create tabs");
+  crtui_widget_set_bounds(ctx, pages, 0, 0, 101, 100);
+  CHECK(crtui_pages_add(ctx, pages, "First", &first) == CRTUI_OK, "add first tab");
+  CHECK(crtui_pages_add(ctx, pages, "Second", &second) == CRTUI_OK, "add second tab");
+  CHECK(crtui_button_create(ctx, second, "Child", &button) == CRTUI_OK, "second page content");
+  crtui_widget_set_bounds(ctx, button, 0, 0, 48, 24);
+  CHECK(crtui_context_hit_test(ctx, win, 10, 40, &hit) == CRTUI_OK && hit == first,
+        "inactive page is excluded from hit testing");
+  CHECK(crtui_widget_focus(ctx, button) == CRTUI_ERROR_STATE, "inactive child cannot focus");
+  crtui_input event = {.window = win, .type = CRTUI_INPUT_POINTER_DOWN, .x = 50, .y = 10};
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "press exact second-tab boundary");
+  event.type = CRTUI_INPUT_POINTER_UP;
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "activate second tab");
+  CHECK(crtui_pages_get_active(ctx, pages, &hit) == CRTUI_OK && hit == second, "second tab selected");
+  CHECK(crtui_context_hit_test(ctx, win, 10, 40, &hit) == CRTUI_OK && hit == button, "active child hit");
+  CHECK(crtui_widget_focus(ctx, button) == CRTUI_OK, "focus active page child");
+  CHECK(crtui_widget_destroy(ctx, second) == CRTUI_OK, "remove active page");
+  CHECK(crtui_pages_get_active(ctx, pages, &hit) == CRTUI_OK && hit == first, "active page fallback");
+
+  CHECK(crtui_collection_create(ctx, win, CRTUI_COLLECTION_TREE, &tree) == CRTUI_OK, "create tree");
+  const char* const rows[] = {"Root", "Child", "Sibling"};
+  const uint8_t depths[] = {0, 1, 0}, invalid[] = {0, 2, 0};
+  CHECK(crtui_collection_set_items(ctx, tree, rows, 3, 1, invalid) == CRTUI_ERROR_INVALID_ARGUMENT,
+        "reject skipped tree depth");
+  CHECK(crtui_collection_set_items(ctx, tree, rows, 3, 1, depths) == CRTUI_OK, "copy tree");
+  CHECK(crtui_collection_select(ctx, tree, 1) == CRTUI_OK, "select visible child");
+  CHECK(crtui_collection_set_expanded(ctx, tree, 0, 0) == CRTUI_OK, "collapse parent");
+  size_t row = 1;
+  CHECK(crtui_collection_get_selected(ctx, tree, &row) == CRTUI_OK && row == 0, "collapse selects parent");
+  CHECK(crtui_collection_select(ctx, tree, 1) == CRTUI_ERROR_INVALID_ARGUMENT, "hidden selection rejected");
+
+  CHECK(crtui_value_create(ctx, win, CRTUI_VALUE_STEPPER, -50, 50, 5, &stepper) == CRTUI_OK, "create stepper");
+  CHECK(crtui_value_set(ctx, stepper, 47) == CRTUI_OK, "initial stepper value");
+  CHECK(crtui_widget_focus(ctx, stepper) == CRTUI_OK, "focus stepper");
+  event.type = CRTUI_INPUT_KEY_DOWN;
+  event.key = CRTUI_KEY_RIGHT;
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "step up");
+  int32_t value = 0;
+  CHECK(crtui_value_get(ctx, stepper, &value) == CRTUI_OK && value == 50, "step clamps at limit");
+
+  CHECK(crtui_widget_animate(ctx, stepper, CRTUI_MOTION_X, 0, 40, 100, CRTUI_EASE_LINEAR) == CRTUI_OK,
+        "animate x");
+  CHECK(crtui_widget_animate(ctx, stepper, CRTUI_MOTION_OPACITY, 255, 55, 100, CRTUI_EASE_IN_OUT) == CRTUI_OK,
+        "animate opacity");
+  CHECK(crtui_context_advance(ctx, 50) == CRTUI_OK, "advance half duration");
+  int32_t x, y, w, h;
+  crtui_style style;
+  CHECK(crtui_widget_get_bounds(ctx, stepper, &x, &y, &w, &h) == CRTUI_OK && x == 20, "halfway position");
+  CHECK(crtui_widget_get_style(ctx, stepper, &style) == CRTUI_OK && style.opacity == 155, "halfway opacity");
+  CHECK(crtui_widget_cancel_animation(ctx, stepper, CRTUI_MOTION_X) == CRTUI_OK, "cancel position");
+  CHECK(crtui_context_advance(ctx, UINT32_MAX) == CRTUI_OK, "advance past deadline");
+  CHECK(crtui_widget_get_bounds(ctx, stepper, &x, &y, &w, &h) == CRTUI_OK && x == 20, "canceled track stays put");
+  CHECK(crtui_widget_get_style(ctx, stepper, &style) == CRTUI_OK && style.opacity == 55, "animation lands at target");
+  crtui_widget grid, nested, label;
+  CHECK(crtui_grid_create(ctx, win, 3, 2, &grid) == CRTUI_OK, "create grid");
+  crtui_widget_set_bounds(ctx, grid, 0, 0, 104, 62);
+  CHECK(crtui_grid_create(ctx, grid, 2, 2, &nested) == CRTUI_OK, "create nested grid");
+  crtui_widget_set_size(ctx, nested, CRTUI_SIZE_FILL, CRTUI_SIZE_FILL);
+  CHECK(crtui_grid_set_cell(ctx, nested, 1, 0, 2, 2) == CRTUI_OK, "span parent grid tracks");
+  CHECK(crtui_text_create(ctx, nested, "A", &label) == CRTUI_OK, "create nested label");
+  CHECK(crtui_grid_set_cell(ctx, label, 1, 1, 1, 1) == CRTUI_OK, "place in nested tracks");
+  CHECK(crtui_widget_get_bounds(ctx, nested, &x, &y, &w, &h) == CRTUI_OK && x == 34 && y == 0 &&
+        w == 70 && h == 62, "nested grid occupies its span");
+  CHECK(crtui_widget_get_bounds(ctx, label, &x, &y, &w, &h) == CRTUI_OK && x == 35 && y == 31,
+        "nested grid keeps its own track count");
+
+  crtui_widget matrix, calendar;
+  size_t column = 0;
+  const char* const keys[] = {"A", "", "B", "C", "D", "E"};
+  CHECK(crtui_collection_create(ctx, win, CRTUI_COLLECTION_MATRIX, &matrix) == CRTUI_OK, "create matrix");
+  CHECK(crtui_collection_set_items(ctx, matrix, keys, 2, 3, NULL) == CRTUI_OK, "set matrix cells");
+  crtui_widget_set_bounds(ctx, matrix, 10, 100, 91, 45);
+  CHECK(crtui_widget_focus(ctx, matrix) == CRTUI_OK, "focus matrix");
+  event.key = CRTUI_KEY_RIGHT;
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "move across empty matrix cell");
+  CHECK(crtui_collection_get_cell(ctx, matrix, &row, &column) == CRTUI_OK && row == 0 && column == 2,
+        "matrix keyboard skips empty cell");
+  event.type = CRTUI_INPUT_POINTER_DOWN;
+  event.x = 40;
+  event.y = 122;
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "press exact matrix cell boundary");
+  event.type = CRTUI_INPUT_POINTER_UP;
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "select matrix cell");
+  CHECK(crtui_collection_get_cell(ctx, matrix, &row, &column) == CRTUI_OK && row == 1 && column == 1,
+        "matrix pointer selects the matching cell");
+
+  int32_t year, month, day;
+  CHECK(crtui_calendar_create(ctx, win, 2024, 2, &calendar) == CRTUI_OK, "create leap month");
+  CHECK(crtui_collection_get_cell(ctx, calendar, &row, &column) == CRTUI_OK && row == 1 && column == 3,
+        "February 2024 starts Thursday");
+  CHECK(crtui_collection_select_cell(ctx, calendar, 0, 3) == CRTUI_ERROR_INVALID_ARGUMENT,
+        "calendar heading is not a date");
+  CHECK(crtui_collection_select_cell(ctx, calendar, 5, 3) == CRTUI_OK, "select leap day");
+  CHECK(crtui_calendar_get_date(ctx, calendar, &year, &month, &day) == CRTUI_OK &&
+        year == 2024 && month == 2 && day == 29, "read leap day");
+  CHECK(crtui_calendar_set_month(ctx, calendar, 1900, 2) == CRTUI_OK, "change to a non-leap century");
+  CHECK(crtui_collection_select_cell(ctx, calendar, 5, 3) == CRTUI_ERROR_INVALID_ARGUMENT,
+        "February 1900 has no leap day");
+  CHECK(crtui_calendar_get_date(ctx, calendar, &year, &month, &day) == CRTUI_OK &&
+        year == 1900 && month == 2 && day == 1, "changing month resets selection");
+  CHECK(crtui_context_destroy(ctx) == CRTUI_OK, "destroy extended model context");
+}
+
+static void test_keyboard_widget(void) {
+  crtui_context* ctx = NULL;
+  crtui_window win;
+  crtui_widget input, keyboard, next;
+  CHECK(crtui_context_create(&ctx) == CRTUI_OK, "keyboard context");
+  CHECK(crtui_window_create(ctx, &win) == CRTUI_OK, "keyboard window");
+  CHECK(crtui_window_set_size(ctx, win, 320, 200, 1) == CRTUI_OK, "keyboard window size");
+  CHECK(crtui_text_input_create(ctx, win, "ab", &input) == CRTUI_OK, "create keyboard target");
+  CHECK(crtui_text_input_set_caret(ctx, input, 1) == CRTUI_OK, "place caret between characters");
+  CHECK(crtui_keyboard_create(ctx, win, input, &keyboard) == CRTUI_OK, "create keyboard");
+  crtui_widget_set_bounds(ctx, keyboard, 0, 60, 320, 120);
+  CHECK(crtui_widget_focus(ctx, keyboard) == CRTUI_OK, "focus keyboard");
+  crtui_input event = {.window = win, .type = CRTUI_INPUT_KEY_DOWN, .key = CRTUI_KEY_ENTER};
+  CHECK(crtui_collection_select_cell(ctx, keyboard, 3, 9) == CRTUI_OK, "select Shift key");
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "press Shift");
+  CHECK(crtui_collection_select_cell(ctx, keyboard, 2, 0) == CRTUI_OK, "select letter");
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "type upper case");
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "type lower case");
+  char text[16];
+  CHECK(crtui_widget_get_text(ctx, input, text, sizeof(text), NULL) == CRTUI_OK && strcmp(text, "aAab") == 0,
+        "keyboard respects the caret and applies Shift once");
+  CHECK(crtui_collection_select_cell(ctx, keyboard, 2, 9) == CRTUI_OK, "select Backspace");
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "press Backspace");
+  CHECK(crtui_widget_get_text(ctx, input, text, sizeof(text), NULL) == CRTUI_OK && strcmp(text, "aAb") == 0,
+        "keyboard reuses text-input deletion");
+  CHECK(crtui_widget_destroy(ctx, input) == CRTUI_OK, "remove keyboard target");
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "retired target ignores keyboard");
+  CHECK(crtui_text_input_create(ctx, win, "", &next) == CRTUI_OK, "replacement target");
+  CHECK(crtui_keyboard_set_target(ctx, keyboard, next) == CRTUI_OK, "retarget keyboard");
+  CHECK(crtui_collection_select_cell(ctx, keyboard, 0, 1) == CRTUI_OK, "select digit");
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "type digit");
+  CHECK(crtui_widget_get_text(ctx, next, text, sizeof(text), NULL) == CRTUI_OK && strcmp(text, "2") == 0,
+        "keyboard edits its new target");
+  CHECK(crtui_widget_focus(ctx, next) == CRTUI_OK, "focus the text input before touching the keyboard");
+  event = (crtui_input){.window = win, .type = CRTUI_INPUT_POINTER_DOWN, .x = 80, .y = 72};
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "touch digit on keyboard");
+  event.type = CRTUI_INPUT_POINTER_UP;
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "release digit on keyboard");
+  event = (crtui_input){.window = win, .type = CRTUI_INPUT_TEXT, .text = "4"};
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "type from the hardware keyboard");
+  CHECK(crtui_widget_get_text(ctx, next, text, sizeof(text), NULL) == CRTUI_OK && strcmp(text, "234") == 0,
+        "touching the keyboard retains text input focus");
+
+  crtui_widget image_button;
+  CHECK(crtui_image_button_create(ctx, win, &image_button) == CRTUI_OK, "create image button");
+  CHECK(crtui_widget_set_bounds(ctx, image_button, 0, 0, 50, 40) == CRTUI_OK, "place image button");
+  CHECK(crtui_widget_set_callback(ctx, image_button, record_cb, (void*)(intptr_t)TAG_A) == CRTUI_OK,
+        "observe image button events");
+  CHECK(crtui_widget_focus(ctx, image_button) == CRTUI_OK, "focus image button");
+  log_reset();
+  event = (crtui_input){.window = win, .type = CRTUI_INPUT_KEY_DOWN, .key = CRTUI_KEY_ENTER};
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK && count_type(CRTUI_EVENT_ACTIVATE) == 1,
+        "image button activates with Enter");
+  event = (crtui_input){.window = win, .type = CRTUI_INPUT_POINTER_DOWN, .x = 10, .y = 10};
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK, "press image button");
+  event.type = CRTUI_INPUT_POINTER_UP;
+  CHECK(crtui_context_send_input(ctx, &event) == CRTUI_OK && count_type(CRTUI_EVENT_ACTIVATE) == 2,
+        "image button activates on click");
+  CHECK(crtui_context_destroy(ctx) == CRTUI_OK, "destroy keyboard context");
+}
+
+static void test_system_text_edit(void) {
+  crtui_context* ctx = NULL;
+  crtui_window win;
+  crtui_widget input, other;
+  CHECK(crtui_context_create(&ctx) == CRTUI_OK, "IME context");
+  CHECK(crtui_window_create(ctx, &win) == CRTUI_OK, "IME window");
+  CHECK(crtui_text_input_create(ctx, win, "aéz", &input) == CRTUI_OK, "IME target");
+  CHECK(crtui_text_input_create(ctx, win, "", &other) == CRTUI_OK, "second IME target");
+  CHECK(crtui_widget_focus(ctx, input) == CRTUI_OK, "focus IME target");
+  CHECK(crtui_text_input_set_caret(ctx, input, 3) == CRTUI_OK, "place caret after multibyte text");
+  char text[16];
+  size_t length = 0;
+  int32_t begin = 0, end = 0;
+  crtui_text_edit edit = {.preedit_utf8 = "한", .cursor_begin = 0, .cursor_end = 3};
+  CHECK(crtui_window_apply_text_edit(ctx, win, &edit) == CRTUI_OK, "apply IME preedit");
+  CHECK(crtui_text_input_get_preedit(ctx, input, text, sizeof(text), &length, &begin, &end) == CRTUI_OK &&
+        length == 3 && begin == 0 && end == 3 && strcmp(text, "한") == 0, "preedit is separate from committed text");
+  CHECK(crtui_widget_get_text(ctx, input, text, sizeof(text), NULL) == CRTUI_OK && strcmp(text, "aéz") == 0,
+        "preedit leaves the committed value unchanged");
+  edit = (crtui_text_edit){.commit_utf8 = "한", .delete_before = 1};
+  CHECK(crtui_window_apply_text_edit(ctx, win, &edit) == CRTUI_ERROR_INVALID_ARGUMENT,
+        "IME may not delete half a UTF-8 character");
+  edit.delete_before = 2;
+  CHECK(crtui_window_apply_text_edit(ctx, win, &edit) == CRTUI_OK, "commit replaces complete character at caret");
+  CHECK(crtui_widget_get_text(ctx, input, text, sizeof(text), NULL) == CRTUI_OK && strcmp(text, "a한z") == 0,
+        "IME commit and deletion form one edit");
+  edit = (crtui_text_edit){.preedit_utf8 = "글", .cursor_begin = -1, .cursor_end = -1};
+  CHECK(crtui_window_apply_text_edit(ctx, win, &edit) == CRTUI_OK, "start second composition");
+  CHECK(crtui_widget_focus(ctx, other) == CRTUI_OK, "move focus during IME");
+  CHECK(crtui_text_input_get_preedit(ctx, input, text, sizeof(text), &length, NULL, NULL) == CRTUI_OK &&
+        length == 0, "focus loss discards preedit");
+  CHECK(crtui_context_destroy(ctx) == CRTUI_OK, "destroy IME context");
+}
+
 int main(void) {
   test_errors();
   test_lifetime();
@@ -798,12 +1032,16 @@ int main(void) {
   test_progress();
   test_arrow_navigation();
   test_slider_pointer();
+  test_chart_and_qr_model();
+  test_extended_model();
+  test_keyboard_widget();
+  test_system_text_edit();
   if (failures != 0) {
     fprintf(stderr, "crtui_contract_test: %d failure(s)\n", failures);
     return 1;
   }
   printf(
       "crtui_contract_test: ok errors=pass lifetime=pass threads=pass events=pass keyboard_focus=pass "
-      "focus_recovery=pass reentrancy=pass modal=pass hit_test=pass geometry=pass progress=pass arrow_nav=pass slider_pointer=pass\n");
+      "focus_recovery=pass reentrancy=pass modal=pass hit_test=pass geometry=pass progress=pass arrow_nav=pass slider_pointer=pass extended_widgets=pass software_keyboard=pass\n");
   return 0;
 }

@@ -2,6 +2,8 @@
 
 #include "wayland_weston_internal.h"
 
+#include <string.h>
+
 int crtgfx_window_create(const crtgfx_window_desc* desc, crtgfx_window** out_window) {
   crtgfx_window_desc normalized;
 
@@ -88,6 +90,26 @@ int crtgfx_window_poll_event(crtgfx_window* window, crtgfx_event* out_event) {
     return CRTGFX_ERROR_INVALID_ARGUMENT;
   }
   return crtgfx_weston_toplevel_poll_event(window, out_event);
+}
+
+int crtgfx_window_set_text_input(crtgfx_window* window, const crtgfx_text_input_state* state) {
+  if (window == NULL || window->toplevel.host == NULL) return CRTGFX_ERROR_INVALID_ARGUMENT;
+  if (state != NULL) {
+    if (state->surrounding_utf8 == NULL || state->width < 0 || state->height < 0) {
+      return CRTGFX_ERROR_INVALID_ARGUMENT;
+    }
+    size_t length = strnlen(state->surrounding_utf8, 4001);
+    if (length > 4000 || state->cursor > length || state->anchor > length ||
+        ((unsigned char)state->surrounding_utf8[state->cursor] & 0xc0u) == 0x80u ||
+        ((unsigned char)state->surrounding_utf8[state->anchor] & 0xc0u) == 0x80u) {
+      return CRTGFX_ERROR_INVALID_ARGUMENT;
+    }
+  }
+#if defined(CRT_TARGET_OS_LINUX)
+  return crtgfx_host_window_set_text_input(window->toplevel.host, state);
+#else
+  return CRTGFX_ERROR_UNSUPPORTED;
+#endif
 }
 
 int crtgfx_window_inject_event(crtgfx_window* window, const crtgfx_event* event) {

@@ -155,7 +155,7 @@ class UiStageTests(unittest.TestCase):
 
     def make_isolated(self) -> None:
         for relative in ("lib/libcrtui_skia.a", "lib/libcrtui_skia_media.a",
-                         "share/licenses/lvgl/LICENCE.txt",
+                         "include/crtgfx/skia_media.h", "share/licenses/lvgl/LICENCE.txt",
                          "share/crt/dependencies/lvgl/recipe.json"):
             self.write(relative)
         self.manifest = {"built_from": {"stage": "04-gfx-media"}}
@@ -182,6 +182,17 @@ class UiStageTests(unittest.TestCase):
         (self.dist / "include" / "lvgl" / "lvgl.h").unlink()
         self.write("examples/ui-basic/main.c", "lv_obj_create(NULL);\n")
         with self.assertRaises(SystemExit):
+            self.check()
+
+    def test_ordinary_package_rejects_direct_lvgl_adapter_and_archive(self) -> None:
+        for relative in ("include/crtgfx/lvgl.h", "lib/libcrtgfx_lvgl.a", "bin/lvgl.dll"):
+            with self.subTest(path=relative):
+                self.write(relative)
+                with self.assertRaisesRegex(SystemExit, "LVGL"):
+                    self.check()
+                (self.dist / relative).unlink()
+        self.redistributed["lvgl"] = {"link_artifacts": ["lib/libcrtgfx_lvgl.a"]}
+        with self.assertRaisesRegex(SystemExit, "private"):
             self.check()
 
     def test_complete_isolated_package_passes(self) -> None:
