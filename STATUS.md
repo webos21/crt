@@ -638,8 +638,9 @@ The [Dev SDK ABI gate](docs/guides/sdk_ci.md#abi-gate-against-the-signed-baselin
 checks candidates against the signed 0.5.0 baseline, and the Linux `libc.so`
 [exports an explicit list](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01).
 Windows SDK-04 and Host Tools 0.6.0 are complete for their verified scope.
-The CLI tracks the intermittent Windows/arm64 zlib rerun hang and signal
-delivery between child jobs. [CLI follow-ups](https://github.com/webos21/crt-cli/blob/main/TODO.md#windows-cancellation-follow-ups).
+The CLI fixed signal delivery between child jobs and keeps the intermittent
+Windows/arm64 zlib rerun hang as a Planned watch item.
+[CLI watch item](https://github.com/webos21/crt-cli/blob/main/TODO.md#windowsarm64-zlib-rerun-hang-watch).
 Remaining resolver features wait
 for a consumer ([PAL-EXT-02](TODO.md#consumer-driven-crtpal-extensions)).
 Broader ABI and loader/device coverage, SQLite/libpng, application deployment
