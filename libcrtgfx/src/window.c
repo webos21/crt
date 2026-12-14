@@ -105,11 +105,7 @@ int crtgfx_window_set_text_input(crtgfx_window* window, const crtgfx_text_input_
       return CRTGFX_ERROR_INVALID_ARGUMENT;
     }
   }
-#if defined(CRT_TARGET_OS_LINUX) || defined(CRT_TARGET_OS_MACOS)
   return crtgfx_host_window_set_text_input(window->toplevel.host, state);
-#else
-  return CRTGFX_ERROR_UNSUPPORTED;
-#endif
 }
 
 int crtgfx_window_inject_event(crtgfx_window* window, const crtgfx_event* event) {

@@ -108,6 +108,7 @@ STAGES = {
             "libcrtgfx/tests/window_smoke_test.c",
             "libcrtgfx/tests/synthetic_event_test.c",
             "libcrtgfx/tests/macos_text_input_test.c",
+            "libcrtgfx/tests/windows_text_input_test.c",
             "libcrtgfx/tools/window_demo.c",
             "examples/README.md",
             "examples/gfx-simple/CMakeLists.txt",
@@ -116,6 +117,8 @@ STAGES = {
             "windows": (
                 "libcrtgfx/src/arch/windows/window_win32.c",
                 "libcrtgfx/src/arch/windows/window_win32_gpu.h",
+                "libcrtgfx/src/arch/windows/window_win32_ime.c",
+                "libcrtgfx/src/arch/windows/window_win32_ime.h",
             ),
             "macos": (
                 "libcrtgfx/src/arch/macos/window_cocoa.c",

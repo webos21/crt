@@ -1,8 +1,8 @@
 #include "crtui/vector.h"
 #include "crtui/paint.h"
 
-#include <cstdio>
-#include <cstring>
+#include <stdio.h>
+#include <string.h>
 
 static const char svg[] =
     "<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'>"
@@ -29,7 +29,7 @@ static uint32_t rgb_at(const uint8_t* pixels, int x, int y) {
 }
 
 #define CHECK(expression) do { \
-  if (!(expression)) { std::fprintf(stderr, "vector test failed at %d: %s\n", __LINE__, #expression); return 1; } \
+  if (!(expression)) { fprintf(stderr, "vector test failed at %d: %s\n", __LINE__, #expression); return 1; } \
 } while (0)
 
 extern "C" int main() {
@@ -56,6 +56,6 @@ extern "C" int main() {
   CHECK(crtui_window_render(context, win, pixels, 128, 32, 32) == CRTUI_OK);
   CHECK(rgb_at(pixels, 8, 16) == 0x0000FF);
   CHECK(crtui_context_destroy(context) == CRTUI_OK);
-  std::puts("crtui_vector_test: ok svg=pass lottie=pass playback=pass");
+  puts("crtui_vector_test: ok svg=pass lottie=pass playback=pass");
   return 0;
 }

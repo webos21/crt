@@ -1,5 +1,6 @@
 #include "wayland_weston_internal.h"
 #include "window_win32_gpu.h"
+#include "window_win32_ime.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -63,10 +64,10 @@ typedef struct crtgfx_win_wndclassexa {
   HANDLE hIcon;
   HCURSOR hCursor;
   HBRUSH hbrBackground;
-  const char* lpszMenuName;
-  const char* lpszClassName;
+  const uint16_t* lpszMenuName;
+  const uint16_t* lpszClassName;
   HANDLE hIconSm;
-} WNDCLASSEXA;
+} WNDCLASSEXW;
 
 typedef struct crtgfx_win_createstructa {
   void* lpCreateParams;
@@ -160,6 +161,7 @@ typedef struct crtgfx_win_bitmapinfo {
 #define WM_DPICHANGED 0x02e0u
 #define GWLP_USERDATA (-21)
 #define COLOR_WINDOW 5
+#define CP_UTF8 65001u
 #define WS_OVERLAPPEDWINDOW 0x00cf0000u
 #define CW_USEDEFAULT ((int)0x80000000u)
 #define PM_REMOVE 0x0001u
@@ -252,9 +254,14 @@ __declspec(dllimport) HINSTANCE CRTGFX_WINAPI GetModuleHandleA(const char* lpMod
 __declspec(dllimport) void CRTGFX_WINAPI Sleep(DWORD dwMilliseconds);
 __declspec(dllimport) DWORD CRTGFX_WINAPI GetTickCount(void);
 
-__declspec(dllimport) ATOM CRTGFX_WINAPI RegisterClassExA(const WNDCLASSEXA* lpWndClass);
-__declspec(dllimport) HWND CRTGFX_WINAPI CreateWindowExA(
-    DWORD dwExStyle, const char* lpClassName, const char* lpWindowName, DWORD dwStyle, int X, int Y,
+/* The window uses the Unicode entry points throughout: with the ANSI ones,
+ * WM_CHAR carries code-page bytes instead of UTF-16. */
+__declspec(dllimport) int CRTGFX_WINAPI MultiByteToWideChar(
+    UINT CodePage, DWORD dwFlags, const char* lpMultiByteStr, int cbMultiByte, uint16_t* lpWideCharStr,
+    int cchWideChar);
+__declspec(dllimport) ATOM CRTGFX_WINAPI RegisterClassExW(const WNDCLASSEXW* lpWndClass);
+__declspec(dllimport) HWND CRTGFX_WINAPI CreateWindowExW(
+    DWORD dwExStyle, const uint16_t* lpClassName, const uint16_t* lpWindowName, DWORD dwStyle, int X, int Y,
     int nWidth, int nHeight, HWND hWndParent, HANDLE hMenu, HINSTANCE hInstance, void* lpParam);
 __declspec(dllimport) BOOL CRTGFX_WINAPI DestroyWindow(HWND hWnd);
 __declspec(dllimport) BOOL CRTGFX_WINAPI ShowWindow(HWND hWnd, int nCmdShow);
@@ -276,17 +283,17 @@ __declspec(dllimport) BOOL CRTGFX_WINAPI SetProcessDpiAwarenessContext(DPI_AWARE
 __declspec(dllimport) UINT CRTGFX_WINAPI GetDpiForWindow(HWND hwnd);
 __declspec(dllimport) HDC CRTGFX_WINAPI GetDC(HWND hWnd);
 __declspec(dllimport) int CRTGFX_WINAPI ReleaseDC(HWND hWnd, HDC hDC);
-__declspec(dllimport) LONG_PTR CRTGFX_WINAPI SetWindowLongPtrA(HWND hWnd, int nIndex, LONG_PTR dwNewLong);
-__declspec(dllimport) LONG_PTR CRTGFX_WINAPI GetWindowLongPtrA(HWND hWnd, int nIndex);
-__declspec(dllimport) LRESULT CRTGFX_WINAPI DefWindowProcA(
+__declspec(dllimport) LONG_PTR CRTGFX_WINAPI SetWindowLongPtrW(HWND hWnd, int nIndex, LONG_PTR dwNewLong);
+__declspec(dllimport) LONG_PTR CRTGFX_WINAPI GetWindowLongPtrW(HWND hWnd, int nIndex);
+__declspec(dllimport) LRESULT CRTGFX_WINAPI DefWindowProcW(
     HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
 __declspec(dllimport) HCURSOR CRTGFX_WINAPI LoadCursorA(HINSTANCE hInstance, const char* lpCursorName);
 __declspec(dllimport) HDC CRTGFX_WINAPI BeginPaint(HWND hWnd, PAINTSTRUCT* lpPaint);
 __declspec(dllimport) BOOL CRTGFX_WINAPI EndPaint(HWND hWnd, const PAINTSTRUCT* lpPaint);
-__declspec(dllimport) BOOL CRTGFX_WINAPI PeekMessageA(
+__declspec(dllimport) BOOL CRTGFX_WINAPI PeekMessageW(
     MSG* lpMsg, HWND hWnd, UINT wMsgFilterMin, UINT wMsgFilterMax, UINT wRemoveMsg);
 __declspec(dllimport) BOOL CRTGFX_WINAPI TranslateMessage(const MSG* lpMsg);
-__declspec(dllimport) LRESULT CRTGFX_WINAPI DispatchMessageA(const MSG* lpMsg);
+__declspec(dllimport) LRESULT CRTGFX_WINAPI DispatchMessageW(const MSG* lpMsg);
 __declspec(dllimport) int CRTGFX_WINAPI StretchDIBits(
     HDC hdc, int xDest, int yDest, int DestWidth, int DestHeight, int xSrc, int ySrc, int SrcWidth,
     int SrcHeight, const void* lpBits, const BITMAPINFO* lpbmi, UINT iUsage, DWORD rop);
@@ -573,6 +580,8 @@ struct crtgfx_host_window {
    * Linux's own crtgfx_native_wl_window_present_software()'s explicit
    * CRTGFX_ERROR_UNSUPPORTED. */
   int gpu_presentation;
+  /* The input method adapter, created by the first text input activation. */
+  crtgfx_win32_ime* ime;
   /* crtgfx_win_windows linked-list link -- needed so crtgfx_host_window_
    * dispatch() (which, unlike present_software(), has no specific host
    * window handed to it) can poll every live window's own waitable once
@@ -589,7 +598,8 @@ struct crtgfx_host_window {
  * dispatch()'s own frame-latency-waitable polling, added 2026-08-30. */
 static struct crtgfx_host_window* crtgfx_win_windows;
 
-static const char crtgfx_window_class_name[] = "crtgfx_window";
+static const uint16_t crtgfx_window_class_name[] = {
+    'c', 'r', 't', 'g', 'f', 'x', '_', 'w', 'i', 'n', 'd', 'o', 'w', 0};
 static ATOM crtgfx_window_class_atom;
 
 /* Real, standard Linux evdev keycodes (linux/input-event-codes.h, a
@@ -838,11 +848,14 @@ static LRESULT CRTGFX_WINAPI crtgfx_window_proc(HWND hwnd, UINT message, WPARAM 
   if (message == WM_NCCREATE) {
     CREATESTRUCTA* create = (CREATESTRUCTA*)lparam;
     host = (crtgfx_host_window*)create->lpCreateParams;
-    SetWindowLongPtrA(hwnd, GWLP_USERDATA, (LONG_PTR)host);
-    return DefWindowProcA(hwnd, message, wparam, lparam);
+    SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)host);
+    return DefWindowProcW(hwnd, message, wparam, lparam);
   }
 
-  host = (crtgfx_host_window*)GetWindowLongPtrA(hwnd, GWLP_USERDATA);
+  host = (crtgfx_host_window*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+  if (host != 0 && crtgfx_win32_ime_message(host->ime, message, &lparam)) {
+    return 0;
+  }
   switch (message) {
     case WM_CLOSE:
       if (host != 0) {
@@ -870,6 +883,7 @@ static LRESULT CRTGFX_WINAPI crtgfx_window_proc(HWND hwnd, UINT message, WPARAM 
       return 0;
     case WM_KILLFOCUS:
       if (host != 0) {
+        crtgfx_win32_ime_focus_lost(host->ime);
         crtgfx_weston_toplevel_note_focus(host->toplevel, 0);
       }
       return 0;
@@ -912,7 +926,7 @@ static LRESULT CRTGFX_WINAPI crtgfx_window_proc(HWND hwnd, UINT message, WPARAM 
        * (crtgfx_host_window_dispatch(), before DispatchMessageA even
        * calls this WndProc), so it does not depend on what gets returned
        * here. */
-      return DefWindowProcA(hwnd, message, wparam, lparam);
+      return DefWindowProcW(hwnd, message, wparam, lparam);
     }
     case WM_CHAR: {
       /* wParam is one UTF-16 code unit at a time (TranslateMessage()'s
@@ -1052,12 +1066,12 @@ static LRESULT CRTGFX_WINAPI crtgfx_window_proc(HWND hwnd, UINT message, WPARAM 
       return 0;
     }
     default:
-      return DefWindowProcA(hwnd, message, wparam, lparam);
+      return DefWindowProcW(hwnd, message, wparam, lparam);
   }
 }
 
 static int crtgfx_register_window_class(void) {
-  WNDCLASSEXA cls;
+  WNDCLASSEXW cls;
 
   if (crtgfx_window_class_atom != 0) {
     return CRTGFX_OK;
@@ -1074,7 +1088,7 @@ static int crtgfx_register_window_class(void) {
    * real Microsoft-documented guidance for this exact function. */
   (void)SetProcessDpiAwarenessContext(CRTGFX_DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-  cls = (WNDCLASSEXA){0};
+  cls = (WNDCLASSEXW){0};
   cls.cbSize = sizeof(cls);
   cls.lpfnWndProc = crtgfx_window_proc;
   cls.hInstance = GetModuleHandleA(0);
@@ -1082,7 +1096,7 @@ static int crtgfx_register_window_class(void) {
   cls.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
   cls.lpszClassName = crtgfx_window_class_name;
 
-  crtgfx_window_class_atom = RegisterClassExA(&cls);
+  crtgfx_window_class_atom = RegisterClassExW(&cls);
   if (crtgfx_window_class_atom == 0) {
     return CRTGFX_ERROR_HOST;
   }
@@ -1206,6 +1220,26 @@ static int crtgfx_win_create_swap_chain(
   return CRTGFX_OK;
 }
 
+/* CreateWindowExW() for a UTF-8 title. A title that cannot be converted
+ * leaves the window untitled. */
+static HWND crtgfx_win_create_window(
+    const char* title, DWORD style, int width, int height, crtgfx_host_window* host) {
+  uint16_t* wide = 0;
+  HWND hwnd;
+
+  if (title != 0) {
+    int count = MultiByteToWideChar(CP_UTF8, 0, title, -1, 0, 0);
+    if (count > 0) {
+      wide = (uint16_t*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, (size_t)count * sizeof(*wide));
+      if (wide != 0) MultiByteToWideChar(CP_UTF8, 0, title, -1, wide, count);
+    }
+  }
+  hwnd = CreateWindowExW(0, crtgfx_window_class_name, wide, style, CW_USEDEFAULT, CW_USEDEFAULT, width,
+                         height, 0, 0, GetModuleHandleA(0), host);
+  if (wide != 0) HeapFree(GetProcessHeap(), 0, wide);
+  return hwnd;
+}
+
 int crtgfx_host_window_create(const crtgfx_window_desc* desc, crtgfx_weston_toplevel* toplevel) {
   DWORD style;
   RECT rect;
@@ -1232,9 +1266,7 @@ int crtgfx_host_window_create(const crtgfx_window_desc* desc, crtgfx_weston_topl
   rect.bottom = (LONG)desc->height;
   AdjustWindowRectEx(&rect, style, FALSE, 0);
 
-  hwnd = CreateWindowExA(0, crtgfx_window_class_name, desc->title, style, CW_USEDEFAULT,
-                         CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, 0, 0,
-                         GetModuleHandleA(0), host);
+  hwnd = crtgfx_win_create_window(desc->title, style, rect.right - rect.left, rect.bottom - rect.top, host);
   if (hwnd == 0) {
     HeapFree(GetProcessHeap(), 0, host);
     return CRTGFX_ERROR_HOST;
@@ -1309,6 +1341,7 @@ void crtgfx_host_window_destroy(crtgfx_host_window* host) {
   if (host->hwnd != 0) {
     DestroyWindow(host->hwnd);
   }
+  crtgfx_win32_ime_destroy(host->ime);
   HeapFree(GetProcessHeap(), 0, host);
 }
 
@@ -1328,9 +1361,9 @@ int crtgfx_host_window_dispatch(uint32_t timeout_ms) {
 
   start = GetTickCount();
   do {
-    while (PeekMessageA(&message, 0, 0, 0, PM_REMOVE)) {
+    while (PeekMessageW(&message, 0, 0, 0, PM_REMOVE)) {
       TranslateMessage(&message);
-      DispatchMessageA(&message);
+      DispatchMessageW(&message);
     }
     /* Real, asynchronous CRTGFX_EVENT_FRAME_COMPLETE delivery -- every
      * live window is checked once per dispatch() cycle, the normal path
@@ -1489,4 +1522,11 @@ int crtgfx_win32_get_hwnd(const crtgfx_weston_toplevel* toplevel, void** out_hwn
   }
   *out_hwnd = (void*)host->hwnd;
   return 1;
+}
+
+int crtgfx_host_window_set_text_input(crtgfx_host_window* host, const crtgfx_text_input_state* state) {
+  if (host == 0 || host->hwnd == 0) {
+    return CRTGFX_ERROR_INVALID_ARGUMENT;
+  }
+  return crtgfx_win32_ime_set_text_input(&host->ime, host->toplevel, host->hwnd, state);
 }

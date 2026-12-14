@@ -7,6 +7,7 @@ set(CRTGFX_WINDOW_COMMON_SOURCES
 )
 set(CRTGFX_WINDOW_BACKEND_WINDOWS_SOURCES
   src/arch/windows/window_win32.c
+  src/arch/windows/window_win32_ime.c
 )
 set(CRTGFX_WINDOW_BACKEND_MACOS_SOURCES
   src/arch/macos/window_cocoa.c
