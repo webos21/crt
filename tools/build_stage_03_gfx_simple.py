@@ -312,6 +312,10 @@ def main() -> None:
     example = example_build / ("crtgfx_window_example.exe" if target_os == "windows"
                                else "crtgfx_window_example")
     run([str(example), "1"], env)
+    if target_os == "macos":
+        # The example build above linked against the staged copy: drop that
+        # absolute RPATH before the packaged binaries are checked (as 04/05 do).
+        rewrite_stale_macho_rpaths(staged, staged, staged)
     run([sys.executable, str(build_asset / "tools" / "verify_dist.py"),
          "--dist", str(staged), "--stage", "03-gfx-simple"], env)
 

@@ -114,6 +114,14 @@ foreach(target crtgfx_window_smoke crtgfx_synthetic_event crtgfx_window_demo)
 endforeach()
 add_test(NAME crtgfx_window_smoke_runs COMMAND crtgfx_window_smoke)
 add_test(NAME crtgfx_synthetic_event_runs COMMAND crtgfx_synthetic_event)
+if(CRT_STAGE_TARGET_OS STREQUAL "macos")
+  add_executable(crtgfx_macos_text_input "${CRTGFX_ROOT}/tests/macos_text_input_test.c")
+  target_compile_options(crtgfx_macos_text_input PRIVATE ${common_compile_options}
+    -Wno-cast-function-type-mismatch -Wno-unknown-warning-option)
+  target_include_directories(crtgfx_macos_text_input PRIVATE "${CRTGFX_ROOT}/include")
+  target_link_libraries(crtgfx_macos_text_input PRIVATE crtgfx_window)
+  add_test(NAME crtgfx_macos_text_input_runs COMMAND crtgfx_macos_text_input)
+endif()
 
 install(TARGETS crtgfx_window crtgfx_window_shared
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)

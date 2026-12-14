@@ -1,6 +1,7 @@
 #ifndef CRT_STDLIB_H
 #define CRT_STDLIB_H
 
+#include <alloca.h>
 #include <stddef.h>
 #include <locale.h>
 

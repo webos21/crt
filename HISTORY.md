@@ -13,6 +13,15 @@ substantive update.
 
 ## 2026-12-14
 
+### Replay CRTUI on macOS and add the system IME adapter (SDK-02.1b, 02.1d)
+
+The expanded `05-ui` surface did not build on stock Xcode, and two other
+packaging checks failed. Fixed those, added the `NSTextInputClient` adapter
+and replayed it with the Apple Korean input method, which composes by
+rewriting inserted text. The isolated macOS `03-gfx-simple` RPATH failure,
+present before these changes, is fixed too.
+[macOS evidence](docs/acceptance/crtui_acceptance.md#macos-arm64-replay-and-system-ime-2026-12-14).
+
 ### Verify desktop Hangul input and embed CJK fallback (SDK-02.1b)
 
 Verified IBus Hangul composition and commit in a visible CRTUI window

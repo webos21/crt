@@ -39,10 +39,11 @@ HOST_BOUNDARY[("examples/bin/crtgfx_skia_gpu_window_demo", "_dlsym")] = (
 # image -> {symbol: reason}: whole-image host bindings (symbols are listed so a new one is a failure).
 HOST_BOUNDARY_IMAGES = {
     "lib/libcrtgfx.dylib": (
-        {"_calloc", "_clock_gettime", "_free", "_malloc", "_memcpy", "_realloc"},
-        "the macOS window backend (libcrtgfx/src/arch/macos/window_cocoa.c) deliberately uses the host allocator for "
+        {"_calloc", "_clock_gettime", "_free", "_malloc", "_memcpy", "_realloc", "_strnlen"},
+        "the macOS window backend (libcrtgfx/src/arch/macos/window_cocoa*.c) deliberately uses the host allocator for "
         "buffers it hands to CoreGraphics and frees in its own release callback; no allocation crosses the public "
-        "API, and crtgfx_now_ms() accepts both clock ids"),
+        "API, and crtgfx_now_ms() accepts both clock ids; strnlen() (text-input length checks) keeps no state "
+        "and has one ABI"),
 }
 # executable -> reason it may carry a static libc next to CRT dylibs.
 MIXED_EXECUTABLES = {}

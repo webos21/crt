@@ -10,6 +10,7 @@ set(CRTGFX_WINDOW_BACKEND_WINDOWS_SOURCES
 )
 set(CRTGFX_WINDOW_BACKEND_MACOS_SOURCES
   src/arch/macos/window_cocoa.c
+  src/arch/macos/window_cocoa_ime.c
 )
 set(CRTGFX_WINDOW_BACKEND_LINUX_SOURCES
   src/arch/linux/window_wayland.c
