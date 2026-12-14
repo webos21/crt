@@ -104,11 +104,17 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
   closure, native replay and parity with Dev from the same clean commit.
   Measure runner time and disk before scheduling hosted builds.
   [WebKit source preflight](docs/acceptance/release_qualification.md#full-sdk-webkit-2545-source-preflight-2026-12-14).
-- [ ] **SDK-02.3** Assemble protected per-host Full SDK 0.6.0 candidates. Verify
-  source correspondence, profile and artifact identity, package contents and
-  signatures before promotion. Verify the promoted public downloads.
-  Native scope is Linux x64, macOS arm64 and Windows x64. Linux arm64 Web
-  remains an x86_64 cross target.
+- [ ] **SDK-02.3** Add a GitHub Actions build and protected release flow
+  for Full SDK 0.6.0. Native scope is Linux x64, macOS arm64 and Windows x64.
+  Linux arm64 Web remains an x86_64 cross target.
+  - [ ] **SDK-02.3a** Add Full SDK CI using `crt-full-release`. Build the
+    cumulative `06-web` archives from the same clean producer commit and
+    verify extracted packages, source correspondence, profile and artifact
+    identity, and native UI/Web consumer execution.
+  - [ ] **SDK-02.3b** Add the Full SDK release gate. Re-verify the qualified
+    artifacts, stage a draft through the protected `release` environment,
+    and require verified offline signatures before publishing the exact
+    approved bytes. Verify the promoted public downloads.
 - [ ] **SDK-02.4** Hand off the reviewed profile, stage, capabilities and
   immutable candidate identities to CLI P2. Record public consumer adoption
   after SDK promotion through the linked CLI and editor acceptance records.
