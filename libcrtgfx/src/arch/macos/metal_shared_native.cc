@@ -3,7 +3,12 @@
  * The NSXPCCoder subclass delegates event encoding to Metal: its opaque key is
  * recorded, never guessed or exposed in the CRT protocol. */
 #import <Foundation/Foundation.h>
+/* Newer SDKs' Metal headers reference their own newer-OS types (MTL4CommandQueue
+ * in MTLCaptureManager.h), which -Werror rejects. Our code stays checked. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
 #import <Metal/Metal.h>
+#pragma clang diagnostic pop
 #import <IOSurface/IOSurface.h>
 #include <mach/mach.h>
 #include <servers/bootstrap.h>

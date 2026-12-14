@@ -177,6 +177,13 @@ int main(void) {
     return fail("strtoul overflow");
   }
 
+  /* As in Bionic, <stdlib.h> also declares alloca(). */
+  char* scratch = alloca(8);
+  scratch[0] = '\0';
+  if (scratch[0] != '\0') {
+    return fail("alloca");
+  }
+
   printf("stdlib_test: ok\n");
   return 0;
 }
