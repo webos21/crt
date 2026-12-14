@@ -7,14 +7,20 @@ macOS). Contract, tranche order and evidence:
 ## Layout
 
 - `include/crtui/ui.h` -- the frozen public contract (no LVGL type);
+  `widgets.h` -- grids, navigation, collections, calendars, the software keyboard and range/status controls;
+  `paint.h` -- canvas, rich text, images and image buttons, animation and snapshots;
+  `mesh.h` -- depth-tested software triangles; `vector.h` -- the optional
+  static vector companion with SVG and Lottie;
   `api.h` -- export control (`CRTUI_API`); `crtgfx.h` -- the `crtgfx` input
   adapter; `skia.h` / `skia_media.h` -- the optional final-compositor and
   MediaView companions.
 - `src/core.c` -- the CRT model: widget tree, layout, events, focus, hit-testing,
   scroll, and the external-surface scene snapshot. Headless; no LVGL, GPU or
   decoder.
-- `src/lvgl_backend.c`, `src/lvgl_conf/lv_conf.h`, `src/render_tree.h` -- the
-  private LVGL software renderer (built with `-DCRTUI_ENABLE_LVGL=ON`).
+- `src/lvgl_backend.c`, `src/lvgl_conf/lv_conf.h`, `src/render_tree.h` and
+  `src/image_decode.c`, `src/gif_decode.c` -- the private LVGL software
+  renderer and PNG, JPEG and GIF adapters (built with `-DCRTUI_ENABLE_LVGL=ON`).
+  The vector companion also requires the imported CRT C++ runtime.
 - `src/crtgfx_adapter.c` -- `crtgfx_event` to `crtui` input.
 - `src/skia_compositor.cc`, `src/skia_media_provider.cc` -- the optional C++
   companions (`libcrtui_skia.a`, `libcrtui_skia_media.a`); they need Skia, and
@@ -24,6 +30,8 @@ macOS). Contract, tranche order and evidence:
   (`distribution/stages/05-ui/CMakeLists.txt`).
 - `third_party/lvgl/` -- the pinned LVGL release (provenance; fetched at build
   time by `tools/fetch_lvgl.py`, never vendored).
+- `third_party/noto-sans-cjk/` -- the verified Noto Sans CJK KR fallback
+  embedded in the software renderer, with the pin and license in the SDK.
 
 ## Tests and tools
 

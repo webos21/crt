@@ -1,0 +1,34 @@
+/* The build verifies the unchanged font bytes before assembling this file. */
+#if defined(__APPLE__)
+.section __TEXT,__const
+.globl _crtui_cjk_font_data
+.globl _crtui_cjk_font_size
+.private_extern _crtui_cjk_font_data
+.private_extern _crtui_cjk_font_size
+#define FONT_DATA _crtui_cjk_font_data
+#define FONT_SIZE _crtui_cjk_font_size
+#else
+#if defined(_WIN32)
+.section .rdata,"dr"
+#else
+.section .rodata.crtui_cjk_font,"a"
+.hidden crtui_cjk_font_data
+.hidden crtui_cjk_font_size
+#endif
+.globl crtui_cjk_font_data
+.globl crtui_cjk_font_size
+#define FONT_DATA crtui_cjk_font_data
+#define FONT_SIZE crtui_cjk_font_size
+#endif
+
+.balign 4
+FONT_DATA:
+.incbin "@CRTUI_CJK_FONT_FILE@"
+.Lcrtui_cjk_font_end:
+.balign 4
+FONT_SIZE:
+.long .Lcrtui_cjk_font_end - FONT_DATA
+
+#if !defined(__APPLE__) && !defined(_WIN32)
+.section .note.GNU-stack,"",%progbits
+#endif

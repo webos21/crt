@@ -11,6 +11,45 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-14
+
+### Verify desktop Hangul input and embed CJK fallback (SDK-02.1b)
+
+Verified IBus Hangul composition and commit in a visible CRTUI window
+on the Linux x64 GNOME Wayland desktop. CRTUI embeds the pinned Noto
+Sans CJK KR face behind its existing three font sizes, with the SDK
+carrying license and source provenance. Linux pixel replay checks
+distinct Korean, Japanese and Chinese glyphs.
+[Desktop IME and CJK evidence](docs/acceptance/crtui_acceptance.md#desktop-ime-and-cjk-fallback-linux-x64).
+
+### Build advanced CRTUI features for Full SDK 0.6.0 (SDK-02.1)
+
+Added direct GIF playback, an in-memory SVG/Lottie companion and software
+mesh compositing through CRT-owned APIs. The CRT input model now separates
+preedit from committed text. Linux native Wayland supplies input-method
+batches through version 3 of the text input protocol.
+
+Linux x64 passed the in-tree and isolated UI suites and exercised preedit,
+commit and cancellation over the Wayland wire. The producer, CLI and editor
+queues now track their Full SDK 0.6.0 handoffs.
+[Advanced CRTUI evidence](docs/acceptance/crtui_acceptance.md#advanced-assets-ime-and-mesh-rendering-sdk-021).
+
+### Extend CRTUI through its private renderer (SDK-02.1)
+
+Extended the CRT UI model with charts and codes, grids and page
+navigation, tables and trees, pickers, matrices and calendars, meters
+and steppers, image buttons, a software keyboard, a clipped retained
+canvas, wrapped rich text and timed motion. The image model now handles
+fit modes, frame sequences and in-memory BMP, PNG and baseline JPEG.
+Fixed descriptor lifetime across multiple images and scaling when a
+source axis spans a single pixel.
+
+The SDK carries the CRT API, private renderer namespace and configured
+upstream notices. Linux x64 passed headless, in-tree, source-stage and
+extracted binary SDK replay. [CRTUI contract and evidence](docs/acceptance/crtui_acceptance.md#extended-crt-owned-widget-api).
+Native replay and [WebKit source qualification](docs/acceptance/release_qualification.md#full-sdk-webkit-2545-source-preflight-2026-12-14)
+remain on the Full SDK track.
+
 ## 2026-12-13
 
 ### Replay the published CLI 0.6.0 and smoke new SDKs with it (SDK-04, HT06-03)

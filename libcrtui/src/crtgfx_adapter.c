@@ -116,6 +116,16 @@ crtui_result crtui_window_handle_crtgfx_event(
       memcpy(input.text, event->data.text.utf8, length);
       return crtui_context_send_input(context, &input);
     }
+    case CRTGFX_EVENT_TEXT_EDIT: {
+      const crtgfx_text_edit* source = event->data.text_edit;
+      if (source == NULL) return CRTUI_ERROR_INVALID_ARGUMENT;
+      const crtui_text_edit edit = {
+        source->preedit_utf8, source->commit_utf8, source->delete_before, source->delete_after,
+        source->cursor_begin, source->cursor_end,
+      };
+      crtui_result result = crtui_window_apply_text_edit(context, window, &edit);
+      return result == CRTUI_ERROR_STATE ? CRTUI_OK : result;
+    }
     case CRTGFX_EVENT_POINTER_MOTION:
       state->pointer_x = round_position(event->data.pointer_motion.x);
       state->pointer_y = round_position(event->data.pointer_motion.y);
@@ -155,8 +165,11 @@ crtui_result crtui_window_handle_crtgfx_event(
       }
       return crtui_window_set_size(context, window, width, height, scale);
     }
-    case CRTGFX_EVENT_FOCUS_OUT:
+    case CRTGFX_EVENT_FOCUS_OUT: {
+      const crtui_text_edit cancel = {0};
+      crtui_window_apply_text_edit(context, window, &cancel);
       return send_pointer(context, window, CRTUI_INPUT_POINTER_CANCEL, 0, 0, 0);
+    }
     default:
       return CRTUI_OK;
   }

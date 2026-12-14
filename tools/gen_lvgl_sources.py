@@ -26,6 +26,10 @@ def render(lvgl_root: Path) -> str:
              f"set(CRTUI_LVGL_PINNED_VERSION \"{version}\")", "set(CRTUI_LVGL_SOURCE_LIST"]
     lines += [f"  {name}" for name in files]
     lines.append(")")
+    lines.append("set(CRTUI_LVGL_VECTOR_SOURCE_LIST")
+    lines += [f"  {path.relative_to(lvgl_root).as_posix()}"
+              for path in sorted((lvgl_root / "src/libs/thorvg").glob("*.cpp"))]
+    lines.append(")")
     return "\n".join(lines) + "\n"
 
 

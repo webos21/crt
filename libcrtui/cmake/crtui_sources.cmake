@@ -8,6 +8,7 @@
 # Always compiled: the CRT-owned model, layout, input and the crtgfx adapter.
 set(CRTUI_CORE_SOURCES
   src/core.c
+  src/mesh.c
   src/crtgfx_adapter.c
 )
 
@@ -15,6 +16,8 @@ set(CRTUI_CORE_SOURCES
 # sources are globbed from the fetched tree by the including project.
 set(CRTUI_LVGL_BACKEND_SOURCES
   src/lvgl_backend.c
+  src/image_decode.c
+  src/gif_decode.c
 )
 
 # Optional C++ companions that need Skia and crtgfx_skia (crtui/skia.h) and,

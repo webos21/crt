@@ -247,6 +247,7 @@ typedef enum crtgfx_event_type {
   CRTGFX_EVENT_POINTER_SCROLL = 12,
   CRTGFX_EVENT_DPI_SCALE_CHANGED = 13,
   CRTGFX_EVENT_FRAME_COMPLETE = 14,
+  CRTGFX_EVENT_TEXT_EDIT = 15,
 } crtgfx_event_type;
 
 /* Key-repeat policy (decided 2026-08-29, Phase 1): a held key's repeat is
@@ -281,6 +282,27 @@ enum {
   CRTGFX_POINTER_BUTTON_MIDDLE = 3u,
 };
 
+/* System input method composition/commit batch. UTF-8 offsets are bytes.
+ * The strings in a polled event remain valid until the next poll on the
+ * same window or window destruction. */
+typedef struct crtgfx_text_edit {
+  const char* preedit_utf8;
+  const char* commit_utf8;
+  uint32_t delete_before, delete_after;
+  int32_t cursor_begin, cursor_end;
+} crtgfx_text_edit;
+
+typedef struct crtgfx_text_input_state {
+  const char* surrounding_utf8;
+  uint32_t cursor, anchor;
+  int32_t x, y, width, height; /* cursor rectangle in window logical pixels */
+} crtgfx_text_input_state;
+
+/* Activate or update input for the focused editor. A null state disables
+ * it. Surrounded text may contain up to 4000 bytes. The backend copies it
+ * before returning. Unsupported hosts return CRTGFX_ERROR_UNSUPPORTED. */
+int crtgfx_window_set_text_input(crtgfx_window* window, const crtgfx_text_input_state* state);
+
 typedef struct crtgfx_event {
   crtgfx_event_type type;
   union {
@@ -295,6 +317,7 @@ typedef struct crtgfx_event {
        * single key press (that call itself is bounded the same way). */
       char utf8[8];
     } text;
+    const crtgfx_text_edit* text_edit;
     struct {
       double x;
       double y;

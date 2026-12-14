@@ -4,6 +4,7 @@
 
 #include <wayland-client.h>
 #include <xdg-shell-client-protocol.h>
+#include <text-input-v3-client-protocol.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -119,6 +120,14 @@ struct crtgfx_native_wl_connection {
   struct wl_seat* seat;
   struct wl_keyboard* keyboard;
   struct wl_pointer* pointer;
+  struct zwp_text_input_manager_v3* text_manager;
+  struct zwp_text_input_v3* text_input;
+  struct crtgfx_native_wl_window* text_focus;
+  crtgfx_text_edit pending_edit;
+  char pending_preedit[4001], pending_commit[4001];
+  uint32_t ime_serial, ime_enabled_serial;
+  int ime_enabled, ime_pending, ime_oversize;
+
 
   struct xkb_context* xkb_context;
   struct xkb_keymap* xkb_keymap;
@@ -142,6 +151,8 @@ struct crtgfx_native_wl_window {
   struct xdg_surface* xdg_surface;
   struct xdg_toplevel* xdg_toplevel;
   int has_first_configure;
+  crtgfx_text_input_state text_state;
+  char* surrounding;
 };
 
 /* One shared, process-wide connection -- same real single-connection
@@ -347,7 +358,7 @@ static void crtgfx_native_keyboard_key(
   event.data.key.keycode = key;
   crtgfx_weston_toplevel_note_event(conn->keyboard_focus->toplevel, &event);
 
-  if (state != WL_KEYBOARD_KEY_STATE_PRESSED) {
+  if (state != WL_KEYBOARD_KEY_STATE_PRESSED || (conn->ime_enabled && conn->text_focus == conn->keyboard_focus)) {
     return;
   }
   xkb_keycode = (xkb_keycode_t)(key + CRTGFX_NATIVE_WL_XKB_KEYCODE_OFFSET);
@@ -510,6 +521,146 @@ static const struct wl_seat_listener crtgfx_native_seat_listener = {
     .capabilities = crtgfx_native_seat_capabilities,
 };
 
+/* ---- text-input-v3 ---- */
+
+static void reset_text_edit(struct crtgfx_native_wl_connection* conn) {
+  conn->pending_edit = (crtgfx_text_edit){0};
+  conn->ime_pending = 0;
+  conn->ime_oversize = 0;
+}
+
+static void note_text_edit(struct crtgfx_native_wl_window* window, const crtgfx_text_edit* edit) {
+  crtgfx_event event = {.type = CRTGFX_EVENT_TEXT_EDIT, .data.text_edit = edit};
+  crtgfx_weston_toplevel_note_event(window->toplevel, &event);
+}
+
+static void set_text_input_state(struct crtgfx_native_wl_connection* conn) {
+  struct crtgfx_native_wl_window* window = conn->text_focus;
+  if (window == NULL) return;
+  if (window->surrounding == NULL) {
+    if (conn->ime_enabled) {
+      zwp_text_input_v3_disable(conn->text_input);
+      zwp_text_input_v3_commit(conn->text_input);
+      ++conn->ime_serial;
+      conn->ime_enabled = 0;
+      const crtgfx_text_edit cancel = {0};
+      note_text_edit(window, &cancel);
+      reset_text_edit(conn);
+    }
+    return;
+  }
+  if (!conn->ime_enabled) {
+    zwp_text_input_v3_enable(conn->text_input);
+    conn->ime_enabled = 1;
+    conn->ime_enabled_serial = conn->ime_serial + 1;
+  }
+  const crtgfx_text_input_state* state = &window->text_state;
+  zwp_text_input_v3_set_content_type(conn->text_input, ZWP_TEXT_INPUT_V3_CONTENT_HINT_NONE,
+                                     ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_NORMAL);
+  zwp_text_input_v3_set_surrounding_text(conn->text_input, window->surrounding, (int32_t)state->cursor,
+                                        (int32_t)state->anchor);
+  zwp_text_input_v3_set_cursor_rectangle(conn->text_input, state->x, state->y, state->width, state->height);
+  zwp_text_input_v3_commit(conn->text_input);
+  ++conn->ime_serial;
+}
+
+static void text_enter(void* data, struct zwp_text_input_v3* input, struct wl_surface* surface) {
+  (void)input;
+  struct crtgfx_native_wl_connection* conn = data;
+  reset_text_edit(conn);
+  conn->ime_enabled = 0;
+  conn->text_focus = crtgfx_native_wl_find_window_by_surface(conn, surface);
+  set_text_input_state(conn);
+}
+
+static void text_leave(void* data, struct zwp_text_input_v3* input, struct wl_surface* surface) {
+  (void)input;
+  (void)surface;
+  struct crtgfx_native_wl_connection* conn = data;
+  if (conn->ime_enabled && conn->text_focus != NULL) {
+    const crtgfx_text_edit cancel = {0};
+    note_text_edit(conn->text_focus, &cancel);
+  }
+  reset_text_edit(conn);
+  conn->ime_enabled = 0;
+  conn->text_focus = NULL;
+}
+
+static const char* save_text(struct crtgfx_native_wl_connection* conn, char* buffer, const char* text) {
+  conn->ime_pending = 1;
+  if (text == NULL) return NULL;
+  size_t length = strnlen(text, 4001);
+  if (length > 4000) {
+    conn->ime_oversize = 1;
+    return NULL;
+  }
+  memcpy(buffer, text, length + 1);
+  return buffer;
+}
+
+static void text_preedit(void* data, struct zwp_text_input_v3* input, const char* text, int32_t begin, int32_t end) {
+  (void)input;
+  struct crtgfx_native_wl_connection* conn = data;
+  conn->pending_edit.preedit_utf8 = save_text(conn, conn->pending_preedit, text);
+  conn->pending_edit.cursor_begin = begin;
+  conn->pending_edit.cursor_end = end;
+}
+
+static void text_commit(void* data, struct zwp_text_input_v3* input, const char* text) {
+  (void)input;
+  struct crtgfx_native_wl_connection* conn = data;
+  conn->pending_edit.commit_utf8 = save_text(conn, conn->pending_commit, text);
+}
+
+static void text_delete(void* data, struct zwp_text_input_v3* input, uint32_t before, uint32_t after) {
+  (void)input;
+  struct crtgfx_native_wl_connection* conn = data;
+  conn->ime_pending = 1;
+  conn->pending_edit.delete_before = before;
+  conn->pending_edit.delete_after = after;
+}
+
+static void text_done(void* data, struct zwp_text_input_v3* input, uint32_t serial) {
+  (void)input;
+  struct crtgfx_native_wl_connection* conn = data;
+  if (conn->text_focus != NULL && conn->ime_enabled && conn->ime_pending && !conn->ime_oversize &&
+      (int32_t)(serial - conn->ime_enabled_serial) >= 0) {
+    note_text_edit(conn->text_focus, &conn->pending_edit);
+  }
+  reset_text_edit(conn);
+}
+
+static const struct zwp_text_input_v3_listener text_input_listener = {
+  .enter = text_enter,
+  .leave = text_leave,
+  .preedit_string = text_preedit,
+  .commit_string = text_commit,
+  .delete_surrounding_text = text_delete,
+  .done = text_done,
+};
+
+static void bind_text_input(struct crtgfx_native_wl_connection* conn) {
+  if (conn->text_manager == NULL || conn->seat == NULL || conn->text_input != NULL) return;
+  conn->text_input = zwp_text_input_manager_v3_get_text_input(conn->text_manager, conn->seat);
+  if (conn->text_input != NULL) zwp_text_input_v3_add_listener(conn->text_input, &text_input_listener, conn);
+}
+
+int crtgfx_native_wl_window_set_text_input(void* host, const crtgfx_text_input_state* state) {
+  struct crtgfx_native_wl_window* window = host;
+  struct crtgfx_native_wl_connection* conn = window->conn;
+  if (conn->text_input == NULL) return CRTGFX_ERROR_UNSUPPORTED;
+  char* copy = state != NULL ? strdup(state->surrounding_utf8) : NULL;
+  if (state != NULL && copy == NULL) return CRTGFX_ERROR_HOST;
+  free(window->surrounding);
+  window->surrounding = copy;
+  if (state != NULL) {
+    window->text_state = *state;
+    window->text_state.surrounding_utf8 = copy;
+  }
+  if (conn->text_focus == window) set_text_input_state(conn);
+  return CRTGFX_OK;
+}
+
 /* ---- wl_registry ---- */
 
 static void crtgfx_native_registry_global(
@@ -526,6 +677,10 @@ static void crtgfx_native_registry_global(
   } else if (strcmp(interface, "wl_seat") == 0) {
     conn->seat = (struct wl_seat*)wl_registry_bind(registry, name, &wl_seat_interface, 1);
     wl_seat_add_listener(conn->seat, &crtgfx_native_seat_listener, conn);
+    bind_text_input(conn);
+  } else if (strcmp(interface, "zwp_text_input_manager_v3") == 0 && conn->text_manager == NULL) {
+    conn->text_manager = wl_registry_bind(registry, name, &zwp_text_input_manager_v3_interface, 1);
+    bind_text_input(conn);
   }
 }
 
@@ -563,6 +718,8 @@ static void crtgfx_native_wl_connection_destroy(struct crtgfx_native_wl_connecti
   if (conn->pointer != 0) {
     wl_pointer_destroy(conn->pointer);
   }
+  if (conn->text_input != NULL) zwp_text_input_v3_destroy(conn->text_input);
+  if (conn->text_manager != NULL) zwp_text_input_manager_v3_destroy(conn->text_manager);
   if (conn->seat != 0) {
     wl_seat_destroy(conn->seat);
   }
@@ -740,6 +897,12 @@ void crtgfx_native_wl_window_destroy(void* host) {
     return;
   }
   conn = w->conn;
+  free(w->surrounding);
+  w->surrounding = NULL;
+  if (conn->text_focus == w) {
+    set_text_input_state(conn);
+    conn->text_focus = NULL;
+  }
   if (conn->keyboard_focus == w) {
     conn->keyboard_focus = 0;
   }

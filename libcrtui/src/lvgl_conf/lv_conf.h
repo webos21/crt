@@ -28,12 +28,31 @@
 #define LV_USE_DRAW_G2D 0
 #define LV_USE_DRAW_DMA2D 0
 #define LV_USE_DRAW_OPENGLES 0
+#ifdef CRTUI_VECTOR_BUILD
+#define LV_USE_FLOAT 1
+#define LV_USE_THORVG 1
+#define LV_USE_VECTOR_GRAPHIC 1
+#define LV_USE_MATRIX 1
+#define LV_USE_LOTTIE 1
+#else
 #define LV_USE_THORVG 0
 #define LV_USE_VECTOR_GRAPHIC 0
+#endif
 
 #define LV_USE_THEME_DEFAULT 0
 #define LV_USE_THEME_SIMPLE 0
 #define LV_USE_THEME_MONO 0
+
+#define LV_USE_CHART 1
+#define LV_USE_QRCODE 1
+#define LV_USE_BARCODE 1
+#define LV_USE_TJPGD 1
+#define LV_USE_LODEPNG 1
+#define LV_USE_GIF 1
+#define LV_USE_TINY_TTF 1
+#define LV_TINY_TTF_FILE_SUPPORT 0
+#define LV_GIF_MAX_WIDTH 4096
+#define LV_GIF_MAX_HEIGHT 4096
 
 #define LV_USE_LOG 0
 #define LV_USE_SYSMON 0

@@ -309,8 +309,8 @@ Accepted on Linux, Windows, and macOS:
 - pointer, keyboard, and committed-text input; spatial focus navigation; resize
 - CRT-owned layout (free, row, column, stack, scroll), a CRT-neutral style set,
   and the v1 widgets
-- private-LVGL boundary: only `crtui_*` is exported and no LVGL header or file
-  ships in the SDK
+- private renderer boundary: the shared library exports the declared `crtui_*`
+  API, and the SDK includes the renderer notices
 - the producer-neutral external-surface scene, composed by `crtgfx` in the final
   present
 - `MediaView`: hardware-decoded GPU video composed in that present without an

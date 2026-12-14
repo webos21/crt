@@ -1197,7 +1197,7 @@ if(CRTGFX_ENABLE_SKIA)
     LIBRARY DESTINATION lib COMPONENT crt-gfx
     RUNTIME DESTINATION bin COMPONENT crt-gfx
   )
-  install(FILES include/crtgfx/skia.h include/crtgfx/skia_shared.h
+  install(FILES include/crtgfx/skia.h include/crtgfx/skia_shared.h include/crtgfx/skia_media.h
     DESTINATION include/crtgfx
     COMPONENT crt-gfx
   )

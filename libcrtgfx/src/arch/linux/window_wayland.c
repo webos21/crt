@@ -1696,6 +1696,17 @@ void crtgfx_host_window_destroy(crtgfx_host_window* host) {
   }
 }
 
+int crtgfx_host_window_set_text_input(crtgfx_host_window* host, const crtgfx_text_input_state* state) {
+#if defined(CRTGFX_HAVE_NATIVE_WAYLAND)
+  if (crtgfx_wl_backend_tag(host) == CRTGFX_WL_BACKEND_TAG_NATIVE) {
+    return crtgfx_native_wl_window_set_text_input(host, state);
+  }
+#endif
+  (void)host;
+  (void)state;
+  return CRTGFX_ERROR_UNSUPPORTED;
+}
+
 int crtgfx_host_window_show(crtgfx_host_window* host) {
   if (host == 0) {
     return CRTGFX_ERROR_INVALID_ARGUMENT;

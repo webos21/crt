@@ -76,6 +76,7 @@ static inline uint32_t crtgfx_wl_backend_tag(const void* host) {
  * without a name collision. */
 int crtgfx_native_wl_window_create(const crtgfx_window_desc* desc, crtgfx_weston_toplevel* toplevel);
 void crtgfx_native_wl_window_destroy(void* host);
+int crtgfx_native_wl_window_set_text_input(void* host, const crtgfx_text_input_state* state);
 int crtgfx_native_wl_window_show(void* host);
 int crtgfx_native_wl_window_get_size(void* host, uint32_t* out_width, uint32_t* out_height);
 /* Software presentation is a real, later Phase 3 addition for this

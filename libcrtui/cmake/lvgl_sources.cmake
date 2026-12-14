@@ -486,3 +486,52 @@ set(CRTUI_LVGL_SOURCE_LIST
   src/widgets/tileview/lv_tileview.c
   src/widgets/win/lv_win.c
 )
+set(CRTUI_LVGL_VECTOR_SOURCE_LIST
+  src/libs/thorvg/tvgAccessor.cpp
+  src/libs/thorvg/tvgAnimation.cpp
+  src/libs/thorvg/tvgCanvas.cpp
+  src/libs/thorvg/tvgCapi.cpp
+  src/libs/thorvg/tvgCompressor.cpp
+  src/libs/thorvg/tvgFill.cpp
+  src/libs/thorvg/tvgGlCanvas.cpp
+  src/libs/thorvg/tvgInitializer.cpp
+  src/libs/thorvg/tvgLoader.cpp
+  src/libs/thorvg/tvgLottieAnimation.cpp
+  src/libs/thorvg/tvgLottieBuilder.cpp
+  src/libs/thorvg/tvgLottieExpressions.cpp
+  src/libs/thorvg/tvgLottieInterpolator.cpp
+  src/libs/thorvg/tvgLottieLoader.cpp
+  src/libs/thorvg/tvgLottieModel.cpp
+  src/libs/thorvg/tvgLottieModifier.cpp
+  src/libs/thorvg/tvgLottieParser.cpp
+  src/libs/thorvg/tvgLottieParserHandler.cpp
+  src/libs/thorvg/tvgMath.cpp
+  src/libs/thorvg/tvgPaint.cpp
+  src/libs/thorvg/tvgPicture.cpp
+  src/libs/thorvg/tvgRawLoader.cpp
+  src/libs/thorvg/tvgRender.cpp
+  src/libs/thorvg/tvgSaver.cpp
+  src/libs/thorvg/tvgScene.cpp
+  src/libs/thorvg/tvgShape.cpp
+  src/libs/thorvg/tvgStr.cpp
+  src/libs/thorvg/tvgSvgCssStyle.cpp
+  src/libs/thorvg/tvgSvgLoader.cpp
+  src/libs/thorvg/tvgSvgPath.cpp
+  src/libs/thorvg/tvgSvgSceneBuilder.cpp
+  src/libs/thorvg/tvgSvgUtil.cpp
+  src/libs/thorvg/tvgSwCanvas.cpp
+  src/libs/thorvg/tvgSwFill.cpp
+  src/libs/thorvg/tvgSwImage.cpp
+  src/libs/thorvg/tvgSwMath.cpp
+  src/libs/thorvg/tvgSwMemPool.cpp
+  src/libs/thorvg/tvgSwPostEffect.cpp
+  src/libs/thorvg/tvgSwRaster.cpp
+  src/libs/thorvg/tvgSwRenderer.cpp
+  src/libs/thorvg/tvgSwRle.cpp
+  src/libs/thorvg/tvgSwShape.cpp
+  src/libs/thorvg/tvgSwStroke.cpp
+  src/libs/thorvg/tvgTaskScheduler.cpp
+  src/libs/thorvg/tvgText.cpp
+  src/libs/thorvg/tvgWgCanvas.cpp
+  src/libs/thorvg/tvgXmlParser.cpp
+)

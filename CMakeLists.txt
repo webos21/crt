@@ -1956,6 +1956,9 @@ if(Python3_Interpreter_FOUND)
 
   # 05-ui: crtui (Tranche 0 ships the frozen contract and its headless model).
   add_custom_target(crt-ui-build DEPENDS crtui crtui_shared)
+  if(TARGET crtui_vector)
+    add_dependencies(crt-ui-build crtui_vector)
+  endif()
   if(TARGET crtui_window_demo)
     # The crt-ui install component ships the prebuilt sample, and test
     # executables are not part of `all`: build it with the stage.

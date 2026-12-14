@@ -177,7 +177,7 @@ def check(sdk, manifest):
     for name in ("ffmpeg", "skia", "freetype", "lvgl", "webkit"):
         if name in dependencies:
             problems.append(f"Development SDK contains forbidden dependency {name}")
-    for relative in ("include/crtgfx", "include/crtmedia", "include/crtui", "include/crtweb", "libexec/crtweb"):
+    for relative in ("include/crtgfx", "include/crtmedia", "include/crtui", "include/lvgl", "include/crtweb", "libexec/crtweb"):
         if (sdk / relative).exists():
             problems.append(f"Development SDK contains upper-stage content: {relative}")
     for directory in ("lib", "bin"):

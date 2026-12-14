@@ -429,13 +429,16 @@ STAGES = {
             # The pinned LVGL release is fetched live (like Skia in 04); only
             # its recipe and the fetcher travel in the asset.
             "tools/fetch_lvgl.py",
+            "tools/fetch_crtui_font.py",
+            "libcrtui/third_party/noto-sans-cjk",
             "libcrtui/third_party/lvgl",
             "tools/check_crtui_privacy.py",
             *STAGE_VALIDATION_PROJECT_PATHS,
             # Everything the isolated project compiles. crtgfx/crtmedia
             # headers, Skia and the C runtime come from the installed 04 SDK,
             # not from the asset.
-            "libcrtui/cmake/crtui_sources.cmake",
+            "tools/namespace_crtui_lvgl.py",
+            "libcrtui/cmake",
             "libcrtui/include",
             "libcrtui/src",
             "libcrtui/tests",

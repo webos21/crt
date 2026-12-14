@@ -32,7 +32,7 @@
   "import": {
     "status": "fetched at build time (Tranche 1), never vendored in the repository",
     "fetch": "tools/fetch_lvgl.py (CMake target crtui-lvgl-fetch)",
-    "extracted_paths": ["src/", "include/", "LICENCE.txt", "lv_conf_template.h", "lvgl.h", "lvgl_private.h", "lv_version.h"],
+    "extracted_paths": ["src/", "include/", "LICENCE.txt", "lv_conf_template.h", "lvgl.h", "lvgl_private.h", "lv_version.h", "scripts/generators/built_in_font/font_license/Montserrat/OFL.txt", "scripts/generators/built_in_font/font_license/FontAwesome5/LICENSE.txt"],
     "build_option": "CRTUI_ENABLE_LVGL (default OFF); crtui's own configuration is libcrtui/src/lvgl_conf/lv_conf.h",
     "notes": [
       "Tranche 1 imports LVGL privately: tools/fetch_lvgl.py downloads the archive, verifies size, SHA-256 and the commit recorded in the archive's pax header, and extracts only the paths above (28 MB of the 111 MB archive, which also carries tests/, docs/, examples/ and demos/). Nothing is committed to the repository.",
@@ -42,7 +42,7 @@
   },
   "public_api_policy": [
     "LVGL is a private implementation dependency of libcrtui. No lv_* type, macro or header appears in any installed crtui header.",
-    "tools/verify_dist.py (stage 05-ui and later) fails if include/lvgl, include/lvgl.h or include/lv_conf.h appear in the distribution.",
+    "tools/verify_dist.py (stage 05-ui and later) rejects public LVGL headers and standalone LVGL libraries. The static crtui archive namespaces the private renderer symbols.",
     "LVGL's own GPU backends stay disabled; rendering goes through its software draw buffer into the existing crtgfx present path."
   ]
 }

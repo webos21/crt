@@ -72,12 +72,12 @@ def exported_symbols(library: Path, llvm_bin: Path) -> list[str]:
     return names
 
 
-def object_symbols(path: Path, llvm_bin: Path) -> list[str]:
-    text = run([tool(llvm_bin, "llvm-nm"), str(path)])
+def object_symbols(path: Path, llvm_bin: Path, *options: str) -> list[str]:
+    text = run([tool(llvm_bin, "llvm-nm"), *options, str(path)])
     names = []
     for line in text.splitlines():
         parts = line.split()
-        if parts:
+        if len(parts) >= 2 and not parts[-1].endswith(":"):
             names.append(parts[-1])
     return names
 
@@ -86,6 +86,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--llvm-bin", required=True, type=Path)
     parser.add_argument("--headers", required=True, type=Path, help="directory containing crtui/*.h")
+    parser.add_argument("--static", type=Path, help="the static crtui archive to inspect")
+    parser.add_argument("--vector", type=Path, help="the static vector companion to inspect")
     parser.add_argument("--shared", type=Path, help="the shared crtui library to inspect")
     parser.add_argument("--object", action="append", default=[], type=Path,
                         help="an object file of the sample application (repeatable)")
@@ -117,14 +119,27 @@ def main() -> None:
         names = exported_symbols(args.shared, args.llvm_bin)
         export_count = len(names)
         lvgl_exports = sum(1 for n in names if LV_NAME.match(n))
-        extras = sorted(n for n in names if not n.lstrip("_").startswith("crtui_"))
+        extras = sorted(n for n in names if n.lstrip("_") not in declared)
         if lvgl_exports:
             failures.append(f"{args.shared.name} exports {lvgl_exports} lv_* symbols")
         if extras:
-            failures.append(f"{args.shared.name} exports non-crtui symbols: {extras[:8]}")
+            failures.append(f"{args.shared.name} exports undeclared symbols: {extras[:8]}")
         missing = sorted(d for d in declared if d not in {n.lstrip('_') for n in names})
         if missing:
             failures.append(f"declared but not exported: {missing[:8]}")
+
+    if args.static is not None:
+        leaked = [s for s in object_symbols(args.static, args.llvm_bin, "--extern-only") if LV_NAME.match(s)]
+        if leaked:
+            failures.append(f"{args.static.name} exposes unprefixed LVGL symbols: {leaked[:5]}")
+
+    if args.vector is not None:
+        names = object_symbols(args.vector, args.llvm_bin, "--extern-only")
+        leaked = [s for s in names if s.lstrip("_").startswith(("tvg_", "lv_"))]
+        if leaked:
+            failures.append(f"{args.vector.name} exposes unprefixed renderer symbols: {leaked[:5]}")
+        if "crtui_image_set_vector" not in {s.lstrip("_") for s in names}:
+            failures.append(f"{args.vector.name} is missing crtui_image_set_vector")
 
     for obj in args.object:
         leaked = [s for s in object_symbols(obj, args.llvm_bin) if LV_NAME.match(s)]

@@ -5,7 +5,7 @@ The pin lives in libcrtui/third_party/lvgl/recipe.json (tag, commit, archive
 SHA-256 and size). This tool downloads the GitHub tag archive (or reuses one
 from --cache), verifies size and SHA-256, verifies that the commit recorded in
 the archive's pax header equals expected_commit, and extracts only src/,
-include/, LICENCE.txt and lv_conf_template.h into --dest/<source_dir>. The full
+include/, the build configuration templates and applicable notices into --dest/<source_dir>. The full
 archive is ~111 MB because it carries tests/docs/examples/demos; none of that is
 extracted. Nothing in the extracted tree is ever patched.
 """
@@ -22,6 +22,10 @@ from pathlib import Path
 
 KEEP_TOP_LEVEL = ("src", "include")
 KEEP_FILES = ("LICENCE.txt", "lv_conf_template.h", "lvgl.h", "lvgl_private.h", "lv_version.h")
+FONT_NOTICES = (
+    "scripts/generators/built_in_font/font_license/Montserrat/OFL.txt",
+    "scripts/generators/built_in_font/font_license/FontAwesome5/LICENSE.txt",
+)
 
 
 def sha256_of(path: Path) -> str:
@@ -63,7 +67,7 @@ def main() -> None:
     target = args.dest / source_dir
     stamp = target / ".crt-lvgl-source.json"
     wanted = {"archive_sha256": source["archive_sha256"], "expected_commit": source["expected_commit"],
-              "keep": [*KEEP_TOP_LEVEL, *KEEP_FILES]}
+              "keep": [*KEEP_TOP_LEVEL, *KEEP_FILES, *FONT_NOTICES]}
     if stamp.is_file() and json.loads(stamp.read_text(encoding="utf-8")) == wanted and \
             (target / "include" / "lvgl" / "lvgl.h").is_file():
         print(f"LVGL {recipe['version']} already extracted at {target}")
@@ -95,7 +99,8 @@ def main() -> None:
             if len(parts) < 2 or parts[0] != source_dir:
                 continue
             relative = parts[1:]
-            if relative[0] not in KEEP_TOP_LEVEL and not (len(relative) == 1 and relative[0] in KEEP_FILES):
+            if (relative[0] not in KEEP_TOP_LEVEL and
+                    "/".join(relative) not in (*KEEP_FILES, *FONT_NOTICES)):
                 continue
             destination = (args.dest / member.name).resolve()
             try:
@@ -111,7 +116,8 @@ def main() -> None:
                 extracted += 1
             else:
                 raise SystemExit(f"unsupported archive member type: {member.name}")
-    if not (target / "include" / "lvgl" / "lvgl.h").is_file() or not (target / "LICENCE.txt").is_file():
+    required = ("include/lvgl/lvgl.h", "LICENCE.txt", *FONT_NOTICES)
+    if any(not (target / relative).is_file() for relative in required):
         raise SystemExit("extracted LVGL tree is incomplete")
     stamp.write_text(json.dumps(wanted, indent=2) + "\n", encoding="utf-8")
     print(f"LVGL {recipe['version']}: extracted {extracted} files to {target}")

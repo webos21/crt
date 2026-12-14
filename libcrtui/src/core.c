@@ -6,14 +6,16 @@
 #include "crtui/ui.h"
 
 #include "render_tree.h"
+#include "widget_content.h"
 
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define CRTUI_MAX_DEPTH 64
-#define CRTUI_MAX_TEXT_INPUT 1024
 #define CRTUI_SCROLL_STEP 24
+#define CRTUI_MAX_CHART_POINTS 256
+#define CRTUI_MAX_QR_BYTES 64
 
 typedef struct crtui_node {
   uint32_t generation; /* never 0 once used; bumped on destroy */
@@ -29,6 +31,13 @@ typedef struct crtui_node {
   int focusable;
   char* text;
   int32_t value, min_value, max_value;
+  int32_t variant, step;
+  uint16_t grid_column, grid_row, grid_columns, grid_rows, column_span, row_span;
+  void* content;
+  crtui_image_sequence* images;
+  crtui_animation_track* tracks;
+  int16_t* chart_points;
+  size_t chart_count;
   crtui_event_fn callback;
   void* callback_user;
   /* window only */
@@ -50,6 +59,8 @@ typedef struct crtui_node {
   crtui_style style;
   char* placeholder;   /* TextInput */
   size_t caret;        /* TextInput: byte offset */
+  char* preedit;
+  int32_t preedit_cursor_begin, preedit_cursor_end;
   uint8_t* image_pixels; /* Image: tightly packed BGRA8888 */
   int32_t image_width, image_height;
   /* SurfaceView (Tranche 5): producer-independent damage state. The producer
@@ -120,6 +131,61 @@ static int is_surface_kind(crtui_widget_kind kind) {
   return kind == CRTUI_WIDGET_SURFACE_VIEW || kind == CRTUI_WIDGET_MEDIA_VIEW;
 }
 
+static void free_content(crtui_widget_kind kind, void* content) {
+  if (content == NULL) return;
+  switch (kind) {
+    case CRTUI_WIDGET_COLLECTION: {
+      crtui_collection_data* data = content;
+      for (size_t i = 0; i < data->rows * data->columns; ++i) free(data->cells[i]);
+      break;
+    }
+    case CRTUI_WIDGET_CANVAS: {
+      crtui_canvas_data* data = content;
+      for (size_t i = 0; i < data->count; ++i) {
+        if (data->commands[i].kind == CRTUI_PAINT_TEXT) free((void*)data->commands[i].as.text.utf8);
+      }
+      break;
+    }
+    case CRTUI_WIDGET_RICH_TEXT: {
+      crtui_rich_text_data* data = content;
+      for (size_t i = 0; i < data->count; ++i) free((void*)data->spans[i].utf8);
+      break;
+    }
+    default:
+      break;
+  }
+  free(content);
+}
+
+void crtui_image_sequence_free(crtui_image_sequence* images) {
+  if (images == NULL) return;
+  for (size_t i = 0; i < images->count; ++i) free(images->frames[i].pixels);
+  free(images);
+}
+
+static int clear_preedit(crtui_node* node) {
+  if (node->preedit == NULL) return 0;
+  free(node->preedit);
+  node->preedit = NULL;
+  return 1;
+}
+
+static void free_extensions(crtui_node* node) {
+  clear_preedit(node);
+  free_content(node->kind, node->content);
+  crtui_image_sequence_free(node->images);
+  free(node->tracks);
+}
+
+static int node_visible(crtui_context* context, const crtui_node* node) {
+  if (!node->visible) return 0;
+  if (node->kind != CRTUI_WIDGET_PAGE) return 1;
+  crtui_node* parent = resolve(context, node->parent);
+  if (parent == NULL) return 0;
+  const crtui_pages_data* pages = parent->content;
+  return pages->count != 0 && pages->entries[pages->active].page == id_of(context, node);
+}
+
 static void mark_surface_full(crtui_node* node) {
   node->surface_damage_full = 1;
   node->surface_has_damage = 1;
@@ -141,7 +207,7 @@ static void touch(crtui_context* context) {
 static int is_container_kind(crtui_widget_kind kind) {
   return kind == CRTUI_WIDGET_WINDOW || kind == CRTUI_WIDGET_CONTAINER || kind == CRTUI_WIDGET_ROW ||
          kind == CRTUI_WIDGET_COLUMN || kind == CRTUI_WIDGET_STACK || kind == CRTUI_WIDGET_SCROLL_VIEW ||
-         kind == CRTUI_WIDGET_LIST;
+         kind == CRTUI_WIDGET_LIST || kind == CRTUI_WIDGET_GRID || kind == CRTUI_WIDGET_PAGES || kind == CRTUI_WIDGET_PAGE;
 }
 
 static int is_scrolling_kind(crtui_widget_kind kind) {
@@ -187,7 +253,7 @@ static crtui_widget window_of(crtui_context* context, crtui_widget id) {
 static int chain_visible_enabled(crtui_context* context, crtui_widget id, int need_enabled) {
   for (int depth = 0; depth < CRTUI_MAX_DEPTH + 2 && id != CRTUI_INVALID_WIDGET; ++depth) {
     crtui_node* node = resolve(context, id);
-    if (node == NULL || !node->visible || (need_enabled && !node->enabled)) {
+    if (node == NULL || !node_visible(context, node) || (need_enabled && !node->enabled)) {
       return 0;
     }
     id = node->parent;
@@ -245,8 +311,9 @@ static crtui_result alloc_node(crtui_context* context, crtui_widget_kind kind, c
   node->parent = parent;
   node->visible = 1;
   node->enabled = 1;
-  node->focusable = (kind == CRTUI_WIDGET_BUTTON || kind == CRTUI_WIDGET_SLIDER || kind == CRTUI_WIDGET_SWITCH ||
-                     kind == CRTUI_WIDGET_CHECKBOX || kind == CRTUI_WIDGET_TEXT_INPUT);
+  node->focusable = (kind == CRTUI_WIDGET_BUTTON || kind == CRTUI_WIDGET_IMAGE_BUTTON || kind == CRTUI_WIDGET_SLIDER || kind == CRTUI_WIDGET_SWITCH ||
+                     kind == CRTUI_WIDGET_CHECKBOX || kind == CRTUI_WIDGET_TEXT_INPUT ||
+                     kind == CRTUI_WIDGET_PAGES || kind == CRTUI_WIDGET_COLLECTION);
   node->dpi_scale = 1.0f;
   *out = node;
   return CRTUI_OK;
@@ -280,7 +347,7 @@ static crtui_result create_child(
   if (parent == NULL) {
     return CRTUI_ERROR_INVALID_HANDLE;
   }
-  if (!is_container_kind(parent->kind)) {
+  if (!is_container_kind(parent->kind) || ((kind == CRTUI_WIDGET_PAGE) != (parent->kind == CRTUI_WIDGET_PAGES))) {
     return CRTUI_ERROR_INVALID_ARGUMENT; /* only windows and containers hold children */
   }
   crtui_node* node = NULL;
@@ -326,7 +393,7 @@ static int list_push(crtui_id_list* list, crtui_widget id) {
 
 static void collect_focus_order(crtui_context* context, crtui_widget id, int depth, crtui_id_list* list) {
   crtui_node* node = resolve(context, id);
-  if (node == NULL || depth > CRTUI_MAX_DEPTH || !node->visible || !node->enabled) {
+  if (node == NULL || depth > CRTUI_MAX_DEPTH || !node_visible(context, node) || !node->enabled) {
     return;
   }
   if (node->focusable && node->kind != CRTUI_WIDGET_WINDOW) {
@@ -344,6 +411,8 @@ static void set_focus_internal(crtui_context* context, crtui_widget next) {
   if (previous == next) {
     return;
   }
+  crtui_node* old_focus = resolve(context, previous);
+  if (old_focus != NULL) clear_preedit(old_focus);
   context->focus = next;
   touch(context);
   if (next != CRTUI_INVALID_WIDGET) {
@@ -584,6 +653,42 @@ static void layout_flex(crtui_context* context, crtui_node* node, int horizontal
   }
 }
 
+static void layout_grid(crtui_context* context, const crtui_node* node, int32_t cw, int32_t ch) {
+  int32_t cols = node->grid_columns, rows = node->grid_rows;
+  int32_t gap_x = cols > 1 && node->gap > cw / (cols - 1) ? cw / (cols - 1) : node->gap;
+  int32_t gap_y = rows > 1 && node->gap > ch / (rows - 1) ? ch / (rows - 1) : node->gap;
+  int32_t available_x = cw - gap_x * (cols - 1), available_y = ch - gap_y * (rows - 1);
+
+  for (size_t i = 0; i < node->child_count; ++i) {
+    crtui_node* child = resolve(context, node->children[i]);
+    if (child == NULL) continue;
+    int32_t column = child->column_span == 0 ? (int32_t)(i % cols) : child->grid_column;
+    size_t row = child->row_span == 0 ? i / cols : child->grid_row;
+    if (row >= (size_t)rows) {
+      child->width = child->height = 0;
+      continue;
+    }
+    int32_t last_column = column + (child->column_span == 0 ? 1 : child->column_span);
+    int32_t last_row = (int32_t)row + (child->row_span == 0 ? 1 : child->row_span);
+    int32_t x0 = (int32_t)((int64_t)column * available_x / cols) + column * gap_x;
+    int32_t y0 = (int32_t)((int64_t)row * available_y / rows) + (int32_t)row * gap_y;
+    int32_t x1 = (int32_t)((int64_t)last_column * available_x / cols) + (last_column - 1) * gap_x;
+    int32_t y1 = (int32_t)((int64_t)last_row * available_y / rows) + (last_row - 1) * gap_y;
+    int32_t room_w = (int32_t)((int64_t)x1 - x0 > (int64_t)child->margin[0] + child->margin[2]
+                                 ? (int64_t)x1 - x0 - child->margin[0] - child->margin[2] : 0);
+    int32_t room_h = (int32_t)((int64_t)y1 - y0 > (int64_t)child->margin[1] + child->margin[3]
+                                 ? (int64_t)y1 - y0 - child->margin[1] - child->margin[3] : 0);
+    child->width = child->req_width == CRTUI_SIZE_FILL || child->align_h == CRTUI_ALIGN_STRETCH
+        ? room_w : (child->req_width < room_w ? child->req_width : room_w);
+    child->height = child->req_height == CRTUI_SIZE_FILL || child->align_v == CRTUI_ALIGN_STRETCH
+        ? room_h : (child->req_height < room_h ? child->req_height : room_h);
+    child->x = node->padding[0] + x0 + (child->margin[0] < x1 - x0 ? child->margin[0] : x1 - x0) +
+        align_offset(child->align_h, room_w, child->width);
+    child->y = node->padding[1] + y0 + (child->margin[1] < y1 - y0 ? child->margin[1] : y1 - y0) +
+        align_offset(child->align_v, room_h, child->height);
+  }
+}
+
 static void layout_node(crtui_context* context, crtui_widget id, int depth) {
   crtui_node* node = resolve(context, id);
   if (node == NULL || depth > CRTUI_MAX_DEPTH || !is_container_kind(node->kind)) {
@@ -591,9 +696,25 @@ static void layout_node(crtui_context* context, crtui_widget id, int depth) {
   }
   int32_t w = node->kind == CRTUI_WIDGET_WINDOW ? node->window_width : node->width;
   int32_t h = node->kind == CRTUI_WIDGET_WINDOW ? node->window_height : node->height;
-  int32_t cw = max0(w - node->padding[0] - node->padding[2]);
-  int32_t ch = max0(h - node->padding[1] - node->padding[3]);
+  int64_t content_width = (int64_t)w - node->padding[0] - node->padding[2];
+  int64_t content_height = (int64_t)h - node->padding[1] - node->padding[3];
+  int32_t cw = content_width > 0 ? (int32_t)content_width : 0;
+  int32_t ch = content_height > 0 ? (int32_t)content_height : 0;
   switch (node->kind) {
+    case CRTUI_WIDGET_PAGES: {
+      const crtui_pages_data* pages = node->content;
+      int tabs = pages->style == CRTUI_PAGES_TABS;
+      int32_t rail = crtui_pages_rail(pages->style, w, h);
+      for (size_t i = 0; i < node->child_count; ++i) {
+        crtui_node* page = resolve(context, node->children[i]);
+        if (page == NULL) continue;
+        page->x = node->padding[0] + (tabs ? 0 : rail);
+        page->y = node->padding[1] + (tabs ? rail : 0);
+        page->width = max0(cw - (tabs ? 0 : rail));
+        page->height = max0(ch - (tabs ? rail : 0));
+      }
+      break;
+    }
     case CRTUI_WIDGET_ROW:
       layout_flex(context, node, 1, 0, cw, ch);
       break;
@@ -603,6 +724,9 @@ static void layout_node(crtui_context* context, crtui_widget id, int depth) {
     case CRTUI_WIDGET_SCROLL_VIEW:
     case CRTUI_WIDGET_LIST:
       layout_flex(context, node, 0, 1, cw, ch);
+      break;
+    case CRTUI_WIDGET_GRID:
+      layout_grid(context, node, cw, ch);
       break;
     case CRTUI_WIDGET_STACK:
       layout_stack(context, node, cw, ch);
@@ -676,7 +800,7 @@ static int hit_recurse(
     crtui_context* context, crtui_widget id, int32_t px, int32_t py, int32_t origin_x, int32_t origin_y,
     int32_t clip_x0, int32_t clip_y0, int32_t clip_x1, int32_t clip_y1, int depth, crtui_widget* out) {
   crtui_node* node = resolve(context, id);
-  if (node == NULL || !node->visible || depth > CRTUI_MAX_DEPTH) {
+  if (node == NULL || !node_visible(context, node) || depth > CRTUI_MAX_DEPTH) {
     return 0;
   }
   int32_t ax = origin_x + node->x;
@@ -899,18 +1023,16 @@ static size_t utf8_next_index(const char* s, size_t length, size_t i) {
   return i;
 }
 
-/* Replaces `remove` bytes at `pos` with `insert`; the caret lands after the
- * insertion. Emits TEXT_CHANGED (bubbling) with the new length. */
-static void text_input_replace(
-    crtui_context* context, crtui_widget id, size_t pos, size_t remove, const char* insert, size_t insert_length) {
-  crtui_node* node = resolve(context, id);
-  if (node == NULL || node->kind != CRTUI_WIDGET_TEXT_INPUT || node->text == NULL) return;
+/* Replaces a validated slice and moves the caret without dispatching events. */
+static crtui_result replace_text(crtui_node* node, size_t pos, size_t remove,
+                                const char* insert, size_t insert_length) {
   size_t length = strlen(node->text);
-  if (pos > length || remove > length - pos) return;
+  if (pos > length || remove > length - pos || length - remove + insert_length > CRTUI_MAX_TEXT_INPUT) {
+    return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
   size_t new_length = length - remove + insert_length;
-  if (new_length > CRTUI_MAX_TEXT_INPUT) return;
-  char* grown = (char*)malloc(new_length + 1);
-  if (grown == NULL) return;
+  char* grown = malloc(new_length + 1);
+  if (grown == NULL) return CRTUI_ERROR_IO;
   memcpy(grown, node->text, pos);
   if (insert_length > 0) memcpy(grown + pos, insert, insert_length);
   memcpy(grown + pos + insert_length, node->text + pos + remove, length - pos - remove);
@@ -918,8 +1040,42 @@ static void text_input_replace(
   free(node->text);
   node->text = grown;
   node->caret = pos + insert_length;
+  return CRTUI_OK;
+}
+
+static void text_input_replace(
+    crtui_context* context, crtui_widget id, size_t pos, size_t remove, const char* insert, size_t insert_length) {
+  crtui_node* node = resolve(context, id);
+  if (node == NULL || node->kind != CRTUI_WIDGET_TEXT_INPUT || node->text == NULL ||
+      replace_text(node, pos, remove, insert, insert_length) != CRTUI_OK) return;
+  clear_preedit(node);
   touch(context);
-  send_simple(context, CRTUI_EVENT_TEXT_CHANGED, id, 0, 0, CRTUI_KEY_NONE, (int32_t)new_length, 1, NULL);
+  send_simple(context, CRTUI_EVENT_TEXT_CHANGED, id, 0, 0, CRTUI_KEY_NONE, (int32_t)strlen(node->text), 1, NULL);
+}
+
+static int utf8_boundary(const char* text, size_t index) {
+  return ((unsigned char)text[index] & 0xC0u) != 0x80u;
+}
+
+static int valid_edit_text(const char* text, size_t length) {
+  size_t i = 0;
+  while (i < length) {
+    unsigned char c = (unsigned char)text[i++];
+    if (c < 0x80) {
+      if (c < 0x20 || c == 0x7f) return 0;
+      continue;
+    }
+    if (c < 0xc2 || c > 0xf4) return 0;
+    size_t trailing = c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
+    if (trailing > length - i) return 0;
+    unsigned char next = (unsigned char)text[i];
+    if ((c == 0xe0 && next < 0xa0) || (c == 0xed && next >= 0xa0) ||
+        (c == 0xf0 && next < 0x90) || (c == 0xf4 && next >= 0x90)) return 0;
+    for (size_t j = 0; j < trailing; ++j) {
+      if (((unsigned char)text[i++] & 0xc0u) != 0x80u) return 0;
+    }
+  }
+  return 1;
 }
 
 /* Default key handling for a focused TextInput. Returns 1 if the key was
@@ -961,6 +1117,188 @@ static int text_input_key(crtui_context* context, crtui_widget id, crtui_key key
     default:
       return 0;
   }
+}
+
+enum {
+  CRTUI_KEYBOARD_BACK = 29,
+  CRTUI_KEYBOARD_SPACE = 37,
+  CRTUI_KEYBOARD_ENTER = 38,
+  CRTUI_KEYBOARD_SHIFT = 39,
+};
+
+static const char* const keyboard_cells[] = {
+  "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
+  "q", "w", "e", "r", "t", "y", "u", "i", "o", "p",
+  "a", "s", "d", "f", "g", "h", "j", "k", "l", "Back",
+  "z", "x", "c", "v", "b", "n", "m", "Space", "Enter", "Shift",
+};
+
+static void activate_cell(
+    crtui_context* context, crtui_widget target, int32_t x, int32_t y, crtui_key key, int32_t index) {
+  int handled = 0;
+  send_simple(context, CRTUI_EVENT_ACTIVATE, target, x, y, key, index, 1, &handled);
+  crtui_node* keyboard = resolve(context, target);
+  if (handled || keyboard == NULL || keyboard->kind != CRTUI_WIDGET_COLLECTION ||
+      keyboard->variant != CRTUI_COLLECTION_KEYBOARD || !chain_visible_enabled(context, target, 1)) return;
+  crtui_collection_data* data = keyboard->content;
+  if (index < 0 || (size_t)index >= sizeof(keyboard_cells) / sizeof(keyboard_cells[0])) return;
+  if (index == CRTUI_KEYBOARD_SHIFT) {
+    data->keyboard_shift = !data->keyboard_shift;
+    touch(context);
+    return;
+  }
+  crtui_widget input = data->key_target;
+  crtui_node* text = resolve(context, input);
+  if (text == NULL || !chain_visible_enabled(context, input, 1)) return;
+  if (index == CRTUI_KEYBOARD_BACK || index == CRTUI_KEYBOARD_ENTER) {
+    text_input_key(context, input, index == CRTUI_KEYBOARD_BACK ? CRTUI_KEY_BACKSPACE : CRTUI_KEY_ENTER);
+    return;
+  }
+  char letter = index == CRTUI_KEYBOARD_SPACE ? ' ' : keyboard_cells[index][0];
+  if (data->keyboard_shift && letter >= 'a' && letter <= 'z') {
+    letter = (char)(letter - 'a' + 'A');
+    data->keyboard_shift = 0;
+    touch(context);
+  }
+  text_input_replace(context, input, text->caret, 0, &letter, 1);
+}
+
+static crtui_result select_page(crtui_context* context, crtui_node* node, size_t index);
+static int tree_branch(const crtui_collection_data* data, size_t row);
+static size_t visible_position(const crtui_collection_data* data, size_t row);
+
+static void change_extended_value(crtui_context* context, crtui_widget target, int direction) {
+  crtui_node* node = resolve(context, target);
+  if (node == NULL) return;
+  int32_t starting = node->value;
+  if (node->kind == CRTUI_WIDGET_PAGES) {
+    crtui_pages_data* pages = node->content;
+    int64_t index = (int64_t)pages->active + direction;
+    if (index < 0 || (size_t)index >= pages->count) return;
+    if (select_page(context, node, (size_t)index) == CRTUI_OK && resolve(context, target) != NULL) {
+      send_simple(context, CRTUI_EVENT_VALUE_CHANGED, target, 0, 0, CRTUI_KEY_NONE, (int32_t)index, 1, NULL);
+    }
+    return;
+  }
+  if (node->kind == CRTUI_WIDGET_COLLECTION && node->content != NULL && starting >= 0) {
+    const crtui_collection_data* data = node->content;
+    int64_t position = (int64_t)visible_position(data, (size_t)starting) + direction;
+    if (position < 0 || (size_t)position >= data->visible_count) return;
+    crtui_collection_select(context, target, data->visible[position]);
+  } else if (node->kind == CRTUI_WIDGET_VALUE && node->variant == CRTUI_VALUE_STEPPER) {
+    int64_t value = (int64_t)starting + (int64_t)node->step * direction;
+    if (value < node->min_value) value = node->min_value;
+    if (value > node->max_value) value = node->max_value;
+    crtui_value_set(context, target, (int32_t)value);
+  }
+  if (node->value != starting) {
+    send_simple(context, CRTUI_EVENT_VALUE_CHANGED, target, 0, 0, CRTUI_KEY_NONE, node->value, 1, NULL);
+  }
+}
+
+static void extended_click(crtui_context* context, crtui_widget target, int32_t px, int32_t py) {
+  crtui_node* node = resolve(context, target);
+  if (node == NULL || !chain_visible_enabled(context, target, 1)) return;
+  if (node->kind != CRTUI_WIDGET_PAGES && node->kind != CRTUI_WIDGET_COLLECTION &&
+      !(node->kind == CRTUI_WIDGET_VALUE && node->variant == CRTUI_VALUE_STEPPER)) return;
+  int32_t x, y, w, h;
+  if (abs_rect(context, target, &x, &y, &w, &h) != 0 || w <= 0 || h <= 0) return;
+  int32_t dx = px - x, dy = py - y;
+  if (dx < 0 || dx >= w || dy < 0 || dy >= h) return;
+  if (node->kind == CRTUI_WIDGET_PAGES) {
+    const crtui_pages_data* pages = node->content;
+    int32_t rail = crtui_pages_rail(pages->style, w, h);
+    int tabs = pages->style == CRTUI_PAGES_TABS;
+    if (pages->count == 0 || (tabs ? dy : dx) >= rail) return;
+    size_t index = (size_t)((((int64_t)(tabs ? dx : dy) + 1) * pages->count - 1) / (tabs ? w : h));
+    if (pages->active != index && select_page(context, node, index) == CRTUI_OK &&
+        resolve(context, target) != NULL) {
+      send_simple(context, CRTUI_EVENT_VALUE_CHANGED, target, px, py, CRTUI_KEY_NONE, (int32_t)index, 1, NULL);
+    }
+  } else if (node->kind == CRTUI_WIDGET_VALUE || node->variant == CRTUI_COLLECTION_PICKER) {
+    change_extended_value(context, target, dx < w / 2 ? -1 : 1);
+  } else if (node->content != NULL) {
+    const crtui_collection_data* data = node->content;
+    if (data->visible_count == 0) return;
+    if (crtui_collection_uses_cells(node->variant)) {
+      size_t row = (size_t)((((int64_t)dy + 1) * data->rows - 1) / h);
+      size_t column = (size_t)((((int64_t)dx + 1) * data->columns - 1) / w);
+      int32_t previous = node->value;
+      if (crtui_collection_select_cell(context, target, row, column) != CRTUI_OK) return;
+      int32_t selected = node->value;
+      if (previous != selected) {
+        send_simple(context, CRTUI_EVENT_VALUE_CHANGED, target, px, py, CRTUI_KEY_NONE, selected, 1, NULL);
+      }
+      if (resolve(context, target) != NULL) {
+        activate_cell(context, target, px, py, CRTUI_KEY_NONE, selected);
+      }
+      return;
+    }
+    size_t index = (size_t)((((int64_t)dy + 1) * data->visible_count - 1) / h);
+    size_t row = data->visible[index];
+    int32_t prev = node->value;
+    crtui_collection_select(context, target, row);
+    if (node->variant == CRTUI_COLLECTION_TREE && tree_branch(data, row) &&
+        dx < 16 * data->depth[row] + 20) {
+      crtui_collection_set_expanded(context, target, row, !data->expanded[row]);
+    }
+    if (prev != node->value) {
+      send_simple(context, CRTUI_EVENT_VALUE_CHANGED, target, px, py, CRTUI_KEY_NONE, node->value, 1, NULL);
+    }
+  }
+}
+
+static int cell_key(crtui_context* context, crtui_widget target, const crtui_node* node, crtui_key key) {
+  const crtui_collection_data* data = node->content;
+  if (data == NULL || node->value < 0) return 0;
+  if (key == CRTUI_KEY_ENTER || key == CRTUI_KEY_SPACE) {
+    activate_cell(context, target, 0, 0, key, node->value);
+    return 1;
+  }
+
+  int32_t row = node->value / (int32_t)data->columns;
+  int32_t column = node->value % (int32_t)data->columns;
+  int32_t row_step = (key == CRTUI_KEY_DOWN) - (key == CRTUI_KEY_UP);
+  int32_t column_step = (key == CRTUI_KEY_RIGHT) - (key == CRTUI_KEY_LEFT);
+  if (row_step == 0 && column_step == 0) return 0;
+  row += row_step;
+  column += column_step;
+  while (row >= 0 && (size_t)row < data->rows && column >= 0 && (size_t)column < data->columns) {
+    if (crtui_collection_select_cell(context, target, (size_t)row, (size_t)column) == CRTUI_OK) {
+      int32_t selected = row * (int32_t)data->columns + column;
+      send_simple(context, CRTUI_EVENT_VALUE_CHANGED, target, 0, 0, key, selected, 1, NULL);
+      break;
+    }
+    row += row_step;
+    column += column_step;
+  }
+  return 1;
+}
+
+static int extended_key(crtui_context* context, crtui_widget target, crtui_key key) {
+  crtui_node* node = resolve(context, target);
+  if (node == NULL || !chain_visible_enabled(context, target, 1)) return 0;
+  if (node->kind == CRTUI_WIDGET_COLLECTION && crtui_collection_uses_cells(node->variant)) {
+    return cell_key(context, target, node, key);
+  }
+  if (node->kind == CRTUI_WIDGET_COLLECTION && node->variant == CRTUI_COLLECTION_TREE &&
+      node->content != NULL && node->value >= 0 && (key == CRTUI_KEY_ENTER || key == CRTUI_KEY_SPACE)) {
+    const crtui_collection_data* data = node->content;
+    size_t row = (size_t)node->value;
+    if (tree_branch(data, row)) crtui_collection_set_expanded(context, target, row, !data->expanded[row]);
+    return 1;
+  }
+  if (node->kind != CRTUI_WIDGET_PAGES && node->kind != CRTUI_WIDGET_COLLECTION &&
+      !(node->kind == CRTUI_WIDGET_VALUE && node->variant == CRTUI_VALUE_STEPPER)) return 0;
+  if (key == CRTUI_KEY_LEFT || key == CRTUI_KEY_UP) {
+    change_extended_value(context, target, -1);
+    return 1;
+  }
+  if (key == CRTUI_KEY_RIGHT || key == CRTUI_KEY_DOWN) {
+    change_extended_value(context, target, 1);
+    return 1;
+  }
+  return 0;
 }
 
 static void process_input(crtui_context* context, const crtui_input* input) {
@@ -1024,7 +1362,12 @@ static void process_input(crtui_context* context, const crtui_input* input) {
       if (input->type == CRTUI_INPUT_POINTER_DOWN) {
         crtui_node* node = resolve(context, target);
         if (node != NULL && node->focusable) {
-          set_focus_internal(context, target);
+          int keep_focus = 0;
+          if (node->kind == CRTUI_WIDGET_COLLECTION && node->variant == CRTUI_COLLECTION_KEYBOARD) {
+            const crtui_collection_data* keys = node->content;
+            keep_focus = keys->key_target == context->focus;
+          }
+          if (!keep_focus) set_focus_internal(context, target);
         }
         set_pressed(context, target);
         send_simple(context, CRTUI_EVENT_POINTER_DOWN, target, input->x, input->y, CRTUI_KEY_NONE, 0, 1, NULL);
@@ -1036,13 +1379,16 @@ static void process_input(crtui_context* context, const crtui_input* input) {
       } else if (input->type == CRTUI_INPUT_POINTER_UP) {
         crtui_widget pressed = context->pressed;
         set_pressed(context, CRTUI_INVALID_WIDGET);
-        send_simple(context, CRTUI_EVENT_POINTER_UP, target, input->x, input->y, CRTUI_KEY_NONE, 0, 1, NULL);
+        int handled = 0;
+        send_simple(context, CRTUI_EVENT_POINTER_UP, target, input->x, input->y, CRTUI_KEY_NONE, 0, 1, &handled);
         crtui_node* node = resolve(context, target);
-        if (pressed == target && node != NULL && node->kind == CRTUI_WIDGET_BUTTON) {
+        if (pressed == target && node != NULL && (node->kind == CRTUI_WIDGET_BUTTON || node->kind == CRTUI_WIDGET_IMAGE_BUTTON)) {
           send_simple(context, CRTUI_EVENT_ACTIVATE, target, input->x, input->y, CRTUI_KEY_NONE, 0, 1, NULL);
         } else if (pressed == target && node != NULL &&
                    (node->kind == CRTUI_WIDGET_SWITCH || node->kind == CRTUI_WIDGET_CHECKBOX)) {
           toggle_user_flip(context, target);
+        } else if (!handled && pressed == target && node != NULL) {
+          extended_click(context, target, input->x, input->y);
         }
       } else if (input->type == CRTUI_INPUT_POINTER_MOVE) {
         send_simple(context, CRTUI_EVENT_POINTER_MOVE, target, input->x, input->y, CRTUI_KEY_NONE, 0, 1, NULL);
@@ -1086,11 +1432,13 @@ static void process_input(crtui_context* context, const crtui_input* input) {
       }
       if (input->key == CRTUI_KEY_TAB) {
         focus_move(context, window, (input->modifiers & CRTUI_MOD_SHIFT) != 0);
+      } else if (focused_node != NULL && extended_key(context, focused, input->key)) {
+        /* the focused navigation or range widget consumed the key */
       } else if (focused_node != NULL && focused_node->kind == CRTUI_WIDGET_TEXT_INPUT &&
                  text_input_key(context, focused, input->key)) {
         /* consumed by the text input (caret, editing, submit) */
       } else if ((input->key == CRTUI_KEY_ENTER || input->key == CRTUI_KEY_SPACE) && focused_node != NULL &&
-                 focused_node->kind == CRTUI_WIDGET_BUTTON) {
+                 (focused_node->kind == CRTUI_WIDGET_BUTTON || focused_node->kind == CRTUI_WIDGET_IMAGE_BUTTON)) {
         send_simple(context, CRTUI_EVENT_ACTIVATE, focused, 0, 0, CRTUI_KEY_NONE, 0, 1, NULL);
       } else if ((input->key == CRTUI_KEY_ENTER || input->key == CRTUI_KEY_SPACE) && focused_node != NULL &&
                  (focused_node->kind == CRTUI_WIDGET_SWITCH || focused_node->kind == CRTUI_WIDGET_CHECKBOX)) {
@@ -1141,6 +1489,9 @@ static void kill_subtree(crtui_context* context, crtui_widget id, int depth) {
   node->placeholder = NULL;
   free(node->image_pixels);
   node->image_pixels = NULL;
+  free(node->chart_points);
+  node->chart_points = NULL;
+  free_extensions(node);
   node->callback = NULL;
   if (context->focus == id) {
     context->focus = CRTUI_INVALID_WIDGET;
@@ -1183,6 +1534,8 @@ crtui_result crtui_context_destroy(crtui_context* context) {
       free(node->text);
       free(node->placeholder);
       free(node->image_pixels);
+      free(node->chart_points);
+      free_extensions(node);
       free(node->children);
       node->in_use = 0;
     }
@@ -1293,13 +1646,27 @@ crtui_result crtui_container_create(crtui_context* context, crtui_widget parent,
   return create_child(context, CRTUI_WIDGET_CONTAINER, parent, out_widget, NULL);
 }
 
+static int valid_widget_text(crtui_widget_kind kind, const char* utf8) {
+  if (utf8 == NULL) return 0;
+  if (kind == CRTUI_WIDGET_TEXT_INPUT) return strlen(utf8) <= CRTUI_MAX_TEXT_INPUT;
+  if (kind == CRTUI_WIDGET_QR_CODE) return utf8[0] != '\0' && strlen(utf8) <= CRTUI_MAX_QR_BYTES;
+  if (kind == CRTUI_WIDGET_BARCODE) {
+    size_t length = strlen(utf8);
+    if (length == 0 || length > 32) return 0;
+    for (size_t i = 0; i < length; ++i) {
+      if ((unsigned char)utf8[i] < 0x20u || (unsigned char)utf8[i] > 0x7eu) return 0;
+    }
+  }
+  return 1;
+}
+
 static crtui_result create_text_like(
     crtui_context* context, crtui_widget_kind kind, crtui_widget parent, const char* utf8, crtui_widget* out) {
   if (out != NULL) {
     *out = CRTUI_INVALID_WIDGET;
   }
   CRTUI_CHECK_CONTEXT(context);
-  if (utf8 == NULL || (kind == CRTUI_WIDGET_TEXT_INPUT && strlen(utf8) > CRTUI_MAX_TEXT_INPUT)) {
+  if (!valid_widget_text(kind, utf8)) {
     return CRTUI_ERROR_INVALID_ARGUMENT;
   }
   crtui_node* node = NULL;
@@ -1342,6 +1709,17 @@ crtui_result crtui_slider_create(
   node->max_value = max_value;
   node->value = min_value;
   return CRTUI_OK;
+}
+
+crtui_result crtui_chart_create(crtui_context* context, crtui_widget parent, crtui_widget* out_widget) {
+  if (out_widget != NULL) *out_widget = CRTUI_INVALID_WIDGET;
+  CRTUI_CHECK_CONTEXT(context);
+  return create_child(context, CRTUI_WIDGET_CHART, parent, out_widget, NULL);
+}
+
+crtui_result crtui_qr_code_create(
+    crtui_context* context, crtui_widget parent, const char* utf8, crtui_widget* out_widget) {
+  return create_text_like(context, CRTUI_WIDGET_QR_CODE, parent, utf8, out_widget);
 }
 
 crtui_result crtui_surface_view_create(crtui_context* context, crtui_widget parent, crtui_widget* out_widget) {
@@ -1433,7 +1811,7 @@ static void collect_surface_layers(
   }
   uint32_t z = (*z_order)++;
   crtui_rect clip = rect_intersection(parent_clip, bounds);
-  int visible = parent_visible && node->visible && clip.width > 0 && clip.height > 0;
+  int visible = parent_visible && node_visible(context, node) && clip.width > 0 && clip.height > 0;
   uint32_t own_opacity = (node->style.mask & CRTUI_STYLE_OPACITY) != 0 ? node->style.opacity : 255u;
   uint32_t opacity = (parent_opacity * own_opacity + 127u) / 255u;
   if (visible && is_surface_kind(node->kind)) {
@@ -1506,6 +1884,13 @@ crtui_result crtui_widget_destroy(crtui_context* context, crtui_widget widget) {
       if (parent->children[i] == widget) {
         memmove(parent->children + i, parent->children + i + 1, (parent->child_count - i - 1) * sizeof(*parent->children));
         --parent->child_count;
+        if (parent->kind == CRTUI_WIDGET_PAGES) {
+          crtui_pages_data* pages = parent->content;
+          memmove(pages->entries + i, pages->entries + i + 1,
+                  (pages->count - i - 1) * sizeof(pages->entries[0]));
+          --pages->count;
+          if (pages->active > i || (pages->active == pages->count && pages->count != 0)) --pages->active;
+        }
         break;
       }
     }
@@ -1519,6 +1904,447 @@ crtui_result crtui_widget_destroy(crtui_context* context, crtui_widget widget) {
 #define CRTUI_RESOLVE(context, widget, node)                    \
   crtui_node* node = resolve((context), (widget));              \
   if ((node) == NULL) return CRTUI_ERROR_INVALID_HANDLE
+
+crtui_result crtui_grid_create(
+    crtui_context* context, crtui_widget parent, uint16_t columns, uint16_t rows, crtui_widget* out_grid) {
+  if (out_grid != NULL) *out_grid = CRTUI_INVALID_WIDGET;
+  CRTUI_CHECK_CONTEXT(context);
+  if (columns == 0 || columns > 64 || rows == 0 || rows > 64) return CRTUI_ERROR_INVALID_ARGUMENT;
+  crtui_node* node;
+  crtui_result result = create_child(context, CRTUI_WIDGET_GRID, parent, out_grid, &node);
+  if (result == CRTUI_OK) {
+    node->grid_columns = columns;
+    node->grid_rows = rows;
+  }
+  return result;
+}
+
+crtui_result crtui_grid_set_cell(
+    crtui_context* context, crtui_widget child, uint16_t column, uint16_t row,
+    uint16_t column_span, uint16_t row_span) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, child, node);
+  crtui_node* parent = resolve(context, node->parent);
+  if (parent == NULL || parent->kind != CRTUI_WIDGET_GRID ||
+      column_span == 0 || row_span == 0 ||
+      column + column_span > parent->grid_columns || row + row_span > parent->grid_rows) {
+    return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
+  node->grid_column = column;
+  node->grid_row = row;
+  node->column_span = column_span;
+  node->row_span = row_span;
+  touch(context);
+  return CRTUI_OK;
+}
+
+crtui_result crtui_barcode_create(
+    crtui_context* context, crtui_widget parent, const char* ascii, crtui_widget* out_widget) {
+  return create_text_like(context, CRTUI_WIDGET_BARCODE, parent, ascii, out_widget);
+}
+
+static crtui_result select_page(crtui_context* context, crtui_node* node, size_t index) {
+  crtui_pages_data* pages = node->content;
+  if (index >= pages->count) return CRTUI_ERROR_INVALID_ARGUMENT;
+  if (pages->active != index) {
+    crtui_focus_snapshot snapshot;
+    focus_snapshot_begin(context, &snapshot);
+    pages->active = index;
+    touch(context);
+    focus_snapshot_end(context, &snapshot);
+  }
+  return CRTUI_OK;
+}
+
+crtui_result crtui_pages_create(
+    crtui_context* context, crtui_widget parent, crtui_pages_style style, crtui_widget* out_pages) {
+  if (out_pages != NULL) *out_pages = CRTUI_INVALID_WIDGET;
+  CRTUI_CHECK_CONTEXT(context);
+  if (style < CRTUI_PAGES_TABS || style > CRTUI_PAGES_MENU) return CRTUI_ERROR_INVALID_ARGUMENT;
+  crtui_pages_data* pages = calloc(1, sizeof(*pages));
+  if (pages == NULL) return CRTUI_ERROR_IO;
+  crtui_node* node;
+  crtui_result result = create_child(context, CRTUI_WIDGET_PAGES, parent, out_pages, &node);
+  if (result != CRTUI_OK) {
+    free(pages);
+    return result;
+  }
+  pages->style = style;
+  node->content = pages;
+  return CRTUI_OK;
+}
+
+crtui_result crtui_pages_add(
+    crtui_context* context, crtui_widget pages, const char* title, crtui_widget* out_page) {
+  if (out_page != NULL) *out_page = CRTUI_INVALID_WIDGET;
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, pages, node);
+  if (node->kind != CRTUI_WIDGET_PAGES || title == NULL || title[0] == '\0' ||
+      strlen(title) > CRTUI_MAX_WIDGET_TEXT) return CRTUI_ERROR_INVALID_ARGUMENT;
+  crtui_pages_data* data = node->content;
+  if (data->count == CRTUI_MAX_PAGES) return CRTUI_ERROR_STATE;
+  char* copy = strdup(title);
+  if (copy == NULL) return CRTUI_ERROR_IO;
+  crtui_node* page;
+  crtui_result result = create_child(context, CRTUI_WIDGET_PAGE, pages, out_page, &page);
+  if (result != CRTUI_OK) {
+    free(copy);
+    return result;
+  }
+  page->text = copy;
+  data->entries[data->count++] = (crtui_page_entry){*out_page, copy};
+  return CRTUI_OK;
+}
+
+crtui_result crtui_pages_set_active(crtui_context* context, crtui_widget pages, crtui_widget page) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, pages, node);
+  if (node->kind != CRTUI_WIDGET_PAGES) return CRTUI_ERROR_INVALID_ARGUMENT;
+  crtui_pages_data* data = node->content;
+  for (size_t i = 0; i < data->count; ++i) {
+    if (data->entries[i].page == page) return select_page(context, node, i);
+  }
+  return resolve(context, page) == NULL ? CRTUI_ERROR_INVALID_HANDLE : CRTUI_ERROR_INVALID_ARGUMENT;
+}
+
+crtui_result crtui_pages_get_active(crtui_context* context, crtui_widget pages, crtui_widget* out_page) {
+  if (out_page == NULL) return CRTUI_ERROR_INVALID_ARGUMENT;
+  *out_page = CRTUI_INVALID_WIDGET;
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, pages, node);
+  if (node->kind != CRTUI_WIDGET_PAGES) return CRTUI_ERROR_INVALID_ARGUMENT;
+  const crtui_pages_data* data = node->content;
+  if (data->count == 0) return CRTUI_ERROR_STATE;
+  *out_page = data->entries[data->active].page;
+  return CRTUI_OK;
+}
+
+crtui_result crtui_collection_create(
+    crtui_context* context, crtui_widget parent, crtui_collection_style style, crtui_widget* out_collection) {
+  if (out_collection != NULL) *out_collection = CRTUI_INVALID_WIDGET;
+  CRTUI_CHECK_CONTEXT(context);
+  if (style < CRTUI_COLLECTION_TABLE || style > CRTUI_COLLECTION_MATRIX) return CRTUI_ERROR_INVALID_ARGUMENT;
+  crtui_node* node;
+  crtui_result result = create_child(context, CRTUI_WIDGET_COLLECTION, parent, out_collection, &node);
+  if (result == CRTUI_OK) {
+    node->variant = style;
+    node->value = -1;
+  }
+  return result;
+}
+
+static void rebuild_visible(crtui_collection_data* data) {
+  data->visible_count = 0;
+  int folded_at = -1;
+  for (size_t row = 0; row < data->rows; ++row) {
+    if (folded_at >= 0 && data->depth[row] > folded_at) continue;
+    data->visible[data->visible_count++] = (uint16_t)row;
+    folded_at = data->expanded[row] ? -1 : data->depth[row];
+  }
+}
+
+static size_t visible_position(const crtui_collection_data* data, size_t row) {
+  for (size_t i = 0; i < data->visible_count; ++i) {
+    if (data->visible[i] == row) return i;
+  }
+  return data->visible_count;
+}
+
+static crtui_result set_collection_items(
+    crtui_context* context, crtui_widget collection, const char* const* cells,
+    size_t rows, size_t columns, const uint8_t* depths) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, collection, node);
+  if (node->kind != CRTUI_WIDGET_COLLECTION || rows > CRTUI_MAX_COLLECTION_ROWS ||
+      columns == 0 || columns > CRTUI_MAX_COLLECTION_COLUMNS ||
+      (rows != 0 && cells == NULL) || ((node->variant == CRTUI_COLLECTION_TREE || node->variant == CRTUI_COLLECTION_PICKER) && columns != 1) ||
+      (node->variant == CRTUI_COLLECTION_TREE && rows != 0 && depths == NULL)) {
+    return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
+  size_t count = rows * columns;
+  for (size_t i = 0; i < count; ++i) {
+    if (cells[i] == NULL || strlen(cells[i]) > CRTUI_MAX_WIDGET_TEXT) return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
+  if (node->variant == CRTUI_COLLECTION_TREE && rows != 0) {
+    if (depths[0] != 0) return CRTUI_ERROR_INVALID_ARGUMENT;
+    for (size_t i = 1; i < rows; ++i) {
+      if (depths[i] > 32 || depths[i] > depths[i - 1] + 1) return CRTUI_ERROR_INVALID_ARGUMENT;
+    }
+  }
+  crtui_collection_data* data = calloc(1, sizeof(*data) + count * sizeof(data->cells[0]));
+  if (data == NULL) return CRTUI_ERROR_IO;
+  data->rows = rows;
+  data->columns = columns;
+  if (node->variant == CRTUI_COLLECTION_TREE && rows != 0) memcpy(data->depth, depths, rows);
+  memset(data->expanded, 1, rows);
+  for (size_t i = 0; i < count; ++i) {
+    data->cells[i] = strdup(cells[i]);
+    if (data->cells[i] == NULL) {
+      free_content(CRTUI_WIDGET_COLLECTION, data);
+      return CRTUI_ERROR_IO;
+    }
+  }
+  rebuild_visible(data);
+  free_content(node->kind, node->content);
+  node->content = data;
+  node->value = rows == 0 ? -1 : 0;
+  if (node->variant == CRTUI_COLLECTION_MATRIX) {
+    node->value = -1;
+    for (size_t i = 0; i < count; ++i) {
+      if (data->cells[i][0] == '\0') continue;
+      node->value = (int32_t)i;
+      break;
+    }
+  }
+  touch(context);
+  return CRTUI_OK;
+}
+
+crtui_result crtui_collection_set_items(
+    crtui_context* context, crtui_widget collection, const char* const* cells,
+    size_t rows, size_t columns, const uint8_t* depths) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, collection, node);
+  if (node->kind == CRTUI_WIDGET_COLLECTION &&
+      (node->variant == CRTUI_COLLECTION_CALENDAR || node->variant == CRTUI_COLLECTION_KEYBOARD)) {
+    return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
+  return set_collection_items(context, collection, cells, rows, columns, depths);
+}
+
+static int tree_branch(const crtui_collection_data* data, size_t row) {
+  return row + 1 < data->rows && data->depth[row + 1] > data->depth[row];
+}
+
+crtui_result crtui_collection_set_expanded(
+    crtui_context* context, crtui_widget tree, size_t row, int expanded) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, tree, node);
+  if (node->kind != CRTUI_WIDGET_COLLECTION || node->variant != CRTUI_COLLECTION_TREE) {
+    return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
+  crtui_collection_data* data = node->content;
+  if (data == NULL || row >= data->rows || !tree_branch(data, row)) return CRTUI_ERROR_INVALID_ARGUMENT;
+  data->expanded[row] = expanded != 0;
+  rebuild_visible(data);
+  if (node->value >= 0 && visible_position(data, (size_t)node->value) == data->visible_count) {
+    node->value = (int32_t)row;
+  }
+  touch(context);
+  return CRTUI_OK;
+}
+
+crtui_result crtui_collection_select(crtui_context* context, crtui_widget collection, size_t row) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, collection, node);
+  if (node->kind != CRTUI_WIDGET_COLLECTION || node->content == NULL) return CRTUI_ERROR_INVALID_ARGUMENT;
+  if (crtui_collection_uses_cells(node->variant)) return CRTUI_ERROR_INVALID_ARGUMENT;
+  const crtui_collection_data* data = node->content;
+  if (visible_position(data, row) == data->visible_count) return CRTUI_ERROR_INVALID_ARGUMENT;
+  if (node->value != (int32_t)row) {
+    node->value = (int32_t)row;
+    touch(context);
+  }
+  return CRTUI_OK;
+}
+
+crtui_result crtui_collection_get_selected(
+    crtui_context* context, crtui_widget collection, size_t* out_row) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, collection, node);
+  if (node->kind != CRTUI_WIDGET_COLLECTION || crtui_collection_uses_cells(node->variant) || out_row == NULL) return CRTUI_ERROR_INVALID_ARGUMENT;
+  if (node->value < 0) return CRTUI_ERROR_STATE;
+  *out_row = (size_t)node->value;
+  return CRTUI_OK;
+}
+
+crtui_result crtui_collection_select_cell(
+    crtui_context* context, crtui_widget collection, size_t row, size_t column) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, collection, node);
+  if (node->kind != CRTUI_WIDGET_COLLECTION || !crtui_collection_uses_cells(node->variant) ||
+      node->content == NULL) return CRTUI_ERROR_INVALID_ARGUMENT;
+  const crtui_collection_data* data = node->content;
+  if (row >= data->rows || column >= data->columns) return CRTUI_ERROR_INVALID_ARGUMENT;
+  size_t index = row * data->columns + column;
+  if (index < data->first_day_cell || data->cells[index][0] == '\0') return CRTUI_ERROR_INVALID_ARGUMENT;
+  if (node->value != (int32_t)index) {
+    node->value = (int32_t)index;
+    touch(context);
+  }
+  return CRTUI_OK;
+}
+
+crtui_result crtui_collection_get_cell(
+    crtui_context* context, crtui_widget collection, size_t* out_row, size_t* out_column) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, collection, node);
+  if (node->kind != CRTUI_WIDGET_COLLECTION || !crtui_collection_uses_cells(node->variant) ||
+      out_row == NULL || out_column == NULL) return CRTUI_ERROR_INVALID_ARGUMENT;
+  if (node->value < 0) return CRTUI_ERROR_STATE;
+  const crtui_collection_data* data = node->content;
+  *out_row = (size_t)node->value / data->columns;
+  *out_column = (size_t)node->value % data->columns;
+  return CRTUI_OK;
+}
+
+crtui_result crtui_calendar_create(
+    crtui_context* context, crtui_widget parent, int32_t year, int32_t month, crtui_widget* out_widget) {
+  if (out_widget != NULL) *out_widget = CRTUI_INVALID_WIDGET;
+  CRTUI_CHECK_CONTEXT(context);
+  if (out_widget == NULL || year < 1 || year > 9999 || month < 1 || month > 12) {
+    return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
+  crtui_node* node;
+  crtui_result result = create_child(context, CRTUI_WIDGET_COLLECTION, parent, out_widget, &node);
+  if (result != CRTUI_OK) return result;
+  node->variant = CRTUI_COLLECTION_CALENDAR;
+  result = crtui_calendar_set_month(context, *out_widget, year, month);
+  if (result != CRTUI_OK) {
+    crtui_widget_destroy(context, *out_widget);
+    *out_widget = CRTUI_INVALID_WIDGET;
+  }
+  return result;
+}
+
+crtui_result crtui_calendar_set_month(
+    crtui_context* context, crtui_widget calendar, int32_t year, int32_t month) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, calendar, node);
+  if (node->kind != CRTUI_WIDGET_COLLECTION || node->variant != CRTUI_COLLECTION_CALENDAR ||
+      year < 1 || year > 9999 || month < 1 || month > 12) return CRTUI_ERROR_INVALID_ARGUMENT;
+
+  static const uint8_t month_days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  const char* cells[49] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+  char labels[31][3];
+  int leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+  int32_t completed = year - 1;
+  int32_t elapsed = 365 * completed + completed / 4 - completed / 100 + completed / 400;
+  for (int32_t i = 1; i < month; ++i) elapsed += month_days[i - 1] + (i == 2 && leap);
+  size_t first = (size_t)(7 + elapsed % 7);
+  int32_t days = month_days[month - 1] + (month == 2 && leap);
+  for (size_t i = 7; i < 49; ++i) cells[i] = "";
+  for (int32_t day = 1; day <= days; ++day) {
+    char* label = labels[day - 1];
+    if (day >= 10) *label++ = (char)('0' + day / 10);
+    *label++ = (char)('0' + day % 10);
+    *label = '\0';
+    cells[first + (size_t)day - 1] = labels[day - 1];
+  }
+
+  crtui_result result = set_collection_items(context, calendar, cells, 7, 7, NULL);
+  if (result != CRTUI_OK) return result;
+  crtui_collection_data* data = node->content;
+  data->year = year;
+  data->month = month;
+  data->first_day_cell = first;
+  node->value = (int32_t)first;
+  return CRTUI_OK;
+}
+
+crtui_result crtui_calendar_get_date(
+    crtui_context* context, crtui_widget calendar, int32_t* out_year, int32_t* out_month, int32_t* out_day) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, calendar, node);
+  if (node->kind != CRTUI_WIDGET_COLLECTION || node->variant != CRTUI_COLLECTION_CALENDAR ||
+      out_year == NULL || out_month == NULL || out_day == NULL) return CRTUI_ERROR_INVALID_ARGUMENT;
+  const crtui_collection_data* data = node->content;
+  *out_year = data->year;
+  *out_month = data->month;
+  *out_day = node->value - (int32_t)data->first_day_cell + 1;
+  return CRTUI_OK;
+}
+
+crtui_result crtui_keyboard_create(
+    crtui_context* context, crtui_widget parent, crtui_widget text_input, crtui_widget* out_keyboard) {
+  if (out_keyboard != NULL) *out_keyboard = CRTUI_INVALID_WIDGET;
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, text_input, input);
+  if (out_keyboard == NULL || input->kind != CRTUI_WIDGET_TEXT_INPUT ||
+      window_of(context, parent) != window_of(context, text_input)) return CRTUI_ERROR_INVALID_ARGUMENT;
+  crtui_node* node;
+  crtui_result result = create_child(context, CRTUI_WIDGET_COLLECTION, parent, out_keyboard, &node);
+  if (result != CRTUI_OK) return result;
+  node->variant = CRTUI_COLLECTION_KEYBOARD;
+  result = set_collection_items(context, *out_keyboard, keyboard_cells, 4, 10, NULL);
+  if (result != CRTUI_OK) {
+    crtui_widget_destroy(context, *out_keyboard);
+    *out_keyboard = CRTUI_INVALID_WIDGET;
+    return result;
+  }
+  crtui_collection_data* data = node->content;
+  data->key_target = text_input;
+  return CRTUI_OK;
+}
+
+crtui_result crtui_keyboard_set_target(
+    crtui_context* context, crtui_widget keyboard, crtui_widget text_input) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, keyboard, node);
+  CRTUI_RESOLVE(context, text_input, input);
+  if (node->kind != CRTUI_WIDGET_COLLECTION || node->variant != CRTUI_COLLECTION_KEYBOARD ||
+      input->kind != CRTUI_WIDGET_TEXT_INPUT ||
+      window_of(context, keyboard) != window_of(context, text_input)) return CRTUI_ERROR_INVALID_ARGUMENT;
+  crtui_collection_data* data = node->content;
+  data->key_target = text_input;
+  data->keyboard_shift = 0;
+  touch(context);
+  return CRTUI_OK;
+}
+
+crtui_result crtui_spinner_create(
+    crtui_context* context, crtui_widget parent, uint32_t period_ms, crtui_widget* out_spinner) {
+  if (out_spinner != NULL) *out_spinner = CRTUI_INVALID_WIDGET;
+  CRTUI_CHECK_CONTEXT(context);
+  if (period_ms == 0 || period_ms > INT32_MAX) return CRTUI_ERROR_INVALID_ARGUMENT;
+  crtui_node* node;
+  crtui_result result = create_child(context, CRTUI_WIDGET_SPINNER, parent, out_spinner, &node);
+  if (result == CRTUI_OK) node->max_value = (int32_t)period_ms;
+  return result;
+}
+
+crtui_result crtui_value_create(
+    crtui_context* context, crtui_widget parent, crtui_value_style style,
+    int32_t minimum, int32_t maximum, int32_t step, crtui_widget* out_widget) {
+  if (out_widget != NULL) *out_widget = CRTUI_INVALID_WIDGET;
+  CRTUI_CHECK_CONTEXT(context);
+  if (style < CRTUI_VALUE_METER || style > CRTUI_VALUE_STEPPER ||
+      minimum < -32768 || maximum > 32767 || minimum >= maximum || step <= 0) {
+    return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
+  crtui_node* node;
+  crtui_result result = create_child(context, CRTUI_WIDGET_VALUE, parent, out_widget, &node);
+  if (result == CRTUI_OK) {
+    node->variant = style;
+    node->min_value = minimum;
+    node->max_value = maximum;
+    node->value = minimum;
+    node->step = step;
+    node->focusable = style == CRTUI_VALUE_STEPPER;
+  }
+  return result;
+}
+
+crtui_result crtui_value_set(crtui_context* context, crtui_widget widget, int32_t value) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, widget, node);
+  if (node->kind != CRTUI_WIDGET_VALUE || value < node->min_value || value > node->max_value) {
+    return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
+  if (node->value != value) {
+    node->value = value;
+    touch(context);
+  }
+  return CRTUI_OK;
+}
+
+crtui_result crtui_value_get(crtui_context* context, crtui_widget widget, int32_t* out_value) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, widget, node);
+  if (node->kind != CRTUI_WIDGET_VALUE || out_value == NULL) return CRTUI_ERROR_INVALID_ARGUMENT;
+  *out_value = node->value;
+  return CRTUI_OK;
+}
 
 crtui_result crtui_widget_get_kind(crtui_context* context, crtui_widget widget, crtui_widget_kind* out_kind) {
   CRTUI_CHECK_CONTEXT(context);
@@ -1612,11 +2438,9 @@ crtui_result crtui_widget_set_focusable(crtui_context* context, crtui_widget wid
 crtui_result crtui_widget_set_text(crtui_context* context, crtui_widget widget, const char* utf8) {
   CRTUI_CHECK_CONTEXT(context);
   CRTUI_RESOLVE(context, widget, node);
-  if (utf8 == NULL || (node->kind != CRTUI_WIDGET_TEXT && node->kind != CRTUI_WIDGET_BUTTON &&
-                       node->kind != CRTUI_WIDGET_CHECKBOX && node->kind != CRTUI_WIDGET_TEXT_INPUT)) {
-    return CRTUI_ERROR_INVALID_ARGUMENT;
-  }
-  if (node->kind == CRTUI_WIDGET_TEXT_INPUT && strlen(utf8) > CRTUI_MAX_TEXT_INPUT) {
+  if ((node->kind != CRTUI_WIDGET_TEXT && node->kind != CRTUI_WIDGET_BUTTON &&
+       node->kind != CRTUI_WIDGET_CHECKBOX && node->kind != CRTUI_WIDGET_TEXT_INPUT &&
+       node->kind != CRTUI_WIDGET_QR_CODE && node->kind != CRTUI_WIDGET_BARCODE) || !valid_widget_text(node->kind, utf8)) {
     return CRTUI_ERROR_INVALID_ARGUMENT;
   }
   char* copy = strdup(utf8);
@@ -1625,6 +2449,7 @@ crtui_result crtui_widget_set_text(crtui_context* context, crtui_widget widget, 
   }
   free(node->text);
   node->text = copy;
+  clear_preedit(node);
   node->caret = strlen(copy);
   touch(context);
   return CRTUI_OK;
@@ -1646,6 +2471,34 @@ crtui_result crtui_widget_get_text(
   if (out_length != NULL) {
     *out_length = length;
   }
+  return CRTUI_OK;
+}
+
+crtui_result crtui_chart_set_points(
+    crtui_context* context, crtui_widget chart, int16_t minimum, int16_t maximum,
+    const int16_t* points, size_t count) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, chart, node);
+  if (node->kind != CRTUI_WIDGET_CHART || minimum >= maximum ||
+      count > CRTUI_MAX_CHART_POINTS || (count != 0 && (count < 2 || points == NULL))) {
+    return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
+  for (size_t i = 0; i < count; ++i) {
+    if (points[i] < minimum || points[i] > maximum) return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
+
+  int16_t* copy = NULL;
+  if (count != 0) {
+    copy = malloc(count * sizeof(*copy));
+    if (copy == NULL) return CRTUI_ERROR_IO;
+    memcpy(copy, points, count * sizeof(*copy));
+  }
+  free(node->chart_points);
+  node->chart_points = copy;
+  node->chart_count = count;
+  node->min_value = minimum;
+  node->max_value = maximum;
+  touch(context);
   return CRTUI_OK;
 }
 
@@ -1746,18 +2599,25 @@ static int build_items(
   memset(item, 0, sizeof(*item));
   item->kind = node->kind;
   item->parent = parent_index;
-  item->visible = node->visible;
+  item->visible = node_visible(context, node);
+  item->variant = node->variant;
+  item->content = node->content;
   item->enabled = parent_enabled && node->enabled;
   item->text = node->text;
   item->value = node->value;
   item->min_value = node->min_value;
   item->max_value = node->max_value;
+  item->chart_points = node->chart_points;
+  item->chart_count = node->chart_count;
   item->focused = context->focus == id;
   item->pressed = context->pressed == id;
   item->style = node->style;
   item->placeholder = node->placeholder;
   item->caret = (int32_t)node->caret;
-  item->image_pixels = node->image_pixels;
+  item->preedit = node->preedit;
+  item->preedit_cursor_begin = node->preedit_cursor_begin;
+  item->preedit_cursor_end = node->preedit_cursor_end;
+  item->image_pixels = node->images == NULL ? node->image_pixels : node->images->frames[node->images->current].pixels;
   item->image_width = node->image_width;
   item->image_height = node->image_height;
   if (node->kind == CRTUI_WIDGET_WINDOW) {
@@ -1993,29 +2853,153 @@ crtui_result crtui_widget_clear_style(crtui_context* context, crtui_widget widge
   return CRTUI_OK;
 }
 
+crtui_result crtui_image_button_create(
+    crtui_context* context, crtui_widget parent, crtui_widget* out_button) {
+  CRTUI_CHECK_CONTEXT(context);
+  return create_child(context, CRTUI_WIDGET_IMAGE_BUTTON, parent, out_button, NULL);
+}
+
 crtui_result crtui_image_create(crtui_context* context, crtui_widget parent, crtui_widget* out_widget) {
   CRTUI_CHECK_CONTEXT(context);
   return create_child(context, CRTUI_WIDGET_IMAGE, parent, out_widget, NULL);
 }
 
-crtui_result crtui_image_set_pixels(
-    crtui_context* context, crtui_widget image, const void* bgra, int32_t width, int32_t height, size_t stride_bytes) {
+static crtui_result create_visual(
+    crtui_context* context, crtui_widget parent, crtui_widget_kind kind, crtui_widget* out_widget) {
+  if (out_widget != NULL) *out_widget = CRTUI_INVALID_WIDGET;
   CRTUI_CHECK_CONTEXT(context);
-  CRTUI_RESOLVE(context, image, node);
-  if (node->kind != CRTUI_WIDGET_IMAGE || bgra == NULL || width <= 0 || height <= 0 || width > 4096 || height > 4096 ||
-      stride_bytes < (size_t)width * 4u) {
-    return CRTUI_ERROR_INVALID_ARGUMENT;
+  return create_child(context, kind, parent, out_widget, NULL);
+}
+
+crtui_result crtui_canvas_create(crtui_context* context, crtui_widget parent, crtui_widget* out_canvas) {
+  return create_visual(context, parent, CRTUI_WIDGET_CANVAS, out_canvas);
+}
+
+static int paint_point_valid(crtui_point p) {
+  return p.x >= -32768 && p.x <= 32767 && p.y >= -32768 && p.y <= 32767;
+}
+
+static int paint_rect_valid(crtui_rect r) {
+  return paint_point_valid((crtui_point){r.x, r.y}) &&
+      r.width > 0 && r.width <= 32767 && r.height > 0 && r.height <= 32767;
+}
+
+static int paint_valid(const crtui_paint* op) {
+  switch (op->kind) {
+    case CRTUI_PAINT_RECT:
+    case CRTUI_PAINT_LINEAR_GRADIENT:
+      return paint_rect_valid(op->as.rect.bounds) && op->as.rect.radius >= 0 && op->as.rect.radius <= 32767;
+    case CRTUI_PAINT_LINE:
+      return paint_point_valid(op->as.line.start) && paint_point_valid(op->as.line.end) &&
+          op->as.line.width > 0 && op->as.line.width <= 32767;
+    case CRTUI_PAINT_TRIANGLE:
+      return paint_point_valid(op->as.triangle.points[0]) && paint_point_valid(op->as.triangle.points[1]) &&
+          paint_point_valid(op->as.triangle.points[2]);
+    case CRTUI_PAINT_ARC:
+      return paint_point_valid(op->as.arc.center) && op->as.arc.radius > 0 && op->as.arc.radius <= 32767 &&
+          op->as.arc.width > 0 && op->as.arc.width <= op->as.arc.radius &&
+          op->as.arc.start_degrees >= 0 && op->as.arc.start_degrees < 360 &&
+          op->as.arc.end_degrees > op->as.arc.start_degrees && op->as.arc.end_degrees <= 360;
+    case CRTUI_PAINT_CUBIC:
+      return paint_point_valid(op->as.cubic.start) && paint_point_valid(op->as.cubic.end) &&
+          paint_point_valid(op->as.cubic.control1) && paint_point_valid(op->as.cubic.control2) &&
+          op->as.cubic.width > 0 && op->as.cubic.width <= 32767;
+    case CRTUI_PAINT_TEXT:
+      return paint_rect_valid(op->as.text.bounds) && op->as.text.utf8 != NULL &&
+          strlen(op->as.text.utf8) <= CRTUI_MAX_WIDGET_TEXT &&
+          op->as.text.font >= CRTUI_FONT_DEFAULT && op->as.text.font <= CRTUI_FONT_LARGE;
   }
-  size_t row = (size_t)width * 4u;
-  uint8_t* copy = (uint8_t*)malloc(row * (size_t)height);
-  if (copy == NULL) {
-    return CRTUI_ERROR_IO;
+  return 0;
+}
+
+crtui_result crtui_canvas_set_commands(
+    crtui_context* context, crtui_widget canvas, const crtui_paint* commands, size_t count) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, canvas, node);
+  if (node->kind != CRTUI_WIDGET_CANVAS || count > CRTUI_MAX_DRAW_COMMANDS ||
+      (count != 0 && commands == NULL)) return CRTUI_ERROR_INVALID_ARGUMENT;
+  for (size_t i = 0; i < count; ++i) {
+    if (!paint_valid(&commands[i])) return CRTUI_ERROR_INVALID_ARGUMENT;
   }
-  for (int32_t y = 0; y < height; ++y) {
-    memcpy(copy + (size_t)y * row, (const uint8_t*)bgra + (size_t)y * stride_bytes, row);
+  crtui_canvas_data* data = calloc(1, sizeof(*data) + count * sizeof(data->commands[0]));
+  if (data == NULL) return CRTUI_ERROR_IO;
+  data->count = count;
+  for (size_t i = 0; i < count; ++i) {
+    data->commands[i] = commands[i];
+    if (commands[i].kind == CRTUI_PAINT_TEXT) {
+      data->commands[i].as.text.utf8 = strdup(commands[i].as.text.utf8);
+      if (data->commands[i].as.text.utf8 == NULL) {
+        free_content(node->kind, data);
+        return CRTUI_ERROR_IO;
+      }
+    }
   }
+  free_content(node->kind, node->content);
+  node->content = data;
+  touch(context);
+  return CRTUI_OK;
+}
+
+crtui_result crtui_rich_text_create(
+    crtui_context* context, crtui_widget parent, crtui_widget* out_widget) {
+  return create_visual(context, parent, CRTUI_WIDGET_RICH_TEXT, out_widget);
+}
+
+crtui_result crtui_rich_text_set_spans(
+    crtui_context* context, crtui_widget widget, const crtui_text_span* spans, size_t count) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, widget, node);
+  if (node->kind != CRTUI_WIDGET_RICH_TEXT || count > CRTUI_MAX_SPANS ||
+      (count != 0 && spans == NULL)) return CRTUI_ERROR_INVALID_ARGUMENT;
+  for (size_t i = 0; i < count; ++i) {
+    if (spans[i].utf8 == NULL || strlen(spans[i].utf8) > CRTUI_MAX_WIDGET_TEXT ||
+        spans[i].font < CRTUI_FONT_DEFAULT || spans[i].font > CRTUI_FONT_LARGE ||
+        (spans[i].decorations & ~(CRTUI_TEXT_UNDERLINE | CRTUI_TEXT_STRIKE)) != 0) return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
+  crtui_rich_text_data* data = calloc(1, sizeof(*data) + count * sizeof(data->spans[0]));
+  if (data == NULL) return CRTUI_ERROR_IO;
+  data->count = count;
+  for (size_t i = 0; i < count; ++i) {
+    data->spans[i] = spans[i];
+    data->spans[i].utf8 = strdup(spans[i].utf8);
+    if (data->spans[i].utf8 == NULL) {
+      free_content(node->kind, data);
+      return CRTUI_ERROR_IO;
+    }
+  }
+  free_content(node->kind, node->content);
+  node->content = data;
+  touch(context);
+  return CRTUI_OK;
+}
+
+static int image_size_valid(int32_t width, int32_t height) {
+  return width > 0 && width <= CRTUI_IMAGE_MAX_SIDE && height > 0 && height <= CRTUI_IMAGE_MAX_SIDE;
+}
+
+static int image_stride_valid(int32_t width, int32_t height, size_t stride) {
+  size_t row = (size_t)width * 4;
+  return stride >= row && (size_t)(height - 1) <= (SIZE_MAX - row) / stride;
+}
+
+static uint8_t* copy_image(const void* pixels, int32_t width, int32_t height, size_t stride) {
+  size_t row = (size_t)width * 4;
+  uint8_t* copy = malloc(row * (size_t)height);
+  if (copy != NULL) {
+    for (int32_t y = 0; y < height; ++y) {
+      memcpy(copy + (size_t)y * row, (const uint8_t*)pixels + (size_t)y * stride, row);
+    }
+  }
+  return copy;
+}
+
+static void replace_image(
+    crtui_context* context, crtui_node* node, uint8_t* pixels, crtui_image_sequence* images,
+    int32_t width, int32_t height) {
   free(node->image_pixels);
-  node->image_pixels = copy;
+  crtui_image_sequence_free(node->images);
+  node->image_pixels = pixels;
+  node->images = images;
   node->image_width = width;
   node->image_height = height;
   if (node->req_width == 0 && node->req_height == 0) {
@@ -2025,7 +3009,261 @@ crtui_result crtui_image_set_pixels(
     node->height = height;
   }
   touch(context);
+}
+
+crtui_result crtui_image_set_pixels(
+    crtui_context* context, crtui_widget image, const void* bgra, int32_t width, int32_t height, size_t stride_bytes) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, image, node);
+  if (!crtui_widget_has_image(node->kind) || bgra == NULL || !image_size_valid(width, height) ||
+      !image_stride_valid(width, height, stride_bytes)) return CRTUI_ERROR_INVALID_ARGUMENT;
+  uint8_t* copy = copy_image(bgra, width, height, stride_bytes);
+  if (copy == NULL) return CRTUI_ERROR_IO;
+  replace_image(context, node, copy, NULL, width, height);
   return CRTUI_OK;
+}
+
+crtui_result crtui_image_set_fit(crtui_context* context, crtui_widget image, crtui_image_fit fit) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, image, node);
+  if (!crtui_widget_has_image(node->kind) || fit < CRTUI_IMAGE_STRETCH || fit > CRTUI_IMAGE_TILE) {
+    return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
+  node->variant = fit;
+  touch(context);
+  return CRTUI_OK;
+}
+
+crtui_result crtui_image_set_frames(
+    crtui_context* context, crtui_widget image, int32_t width, int32_t height,
+    const crtui_image_frame* frames, size_t count, int loop) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, image, node);
+  if (!crtui_widget_has_image(node->kind) || !image_size_valid(width, height) ||
+      frames == NULL || count == 0 || count > CRTUI_MAX_IMAGE_FRAMES ||
+      (uint64_t)width * height * 4 * count > CRTUI_MAX_IMAGE_SEQUENCE_BYTES) return CRTUI_ERROR_INVALID_ARGUMENT;
+  uint64_t duration = 0;
+  for (size_t i = 0; i < count; ++i) {
+    if (frames[i].bgra == NULL || !image_stride_valid(width, height, frames[i].stride_bytes) ||
+        frames[i].duration_ms == 0) return CRTUI_ERROR_INVALID_ARGUMENT;
+    duration += frames[i].duration_ms;
+  }
+  if (duration > UINT32_MAX) return CRTUI_ERROR_INVALID_ARGUMENT;
+  crtui_image_sequence* images = calloc(1, sizeof(*images) + count * sizeof(images->frames[0]));
+  if (images == NULL) return CRTUI_ERROR_IO;
+  images->count = count;
+  images->repeats = loop ? UINT32_MAX : 0;
+  uint32_t end = 0;
+  for (size_t i = 0; i < count; ++i) {
+    images->frames[i].pixels = copy_image(frames[i].bgra, width, height, frames[i].stride_bytes);
+    if (images->frames[i].pixels == NULL) {
+      crtui_image_sequence_free(images);
+      return CRTUI_ERROR_IO;
+    }
+    end += frames[i].duration_ms;
+    images->frames[i].end_ms = end;
+  }
+  replace_image(context, node, NULL, images, width, height);
+  return CRTUI_OK;
+}
+
+static uint32_t read_le(const uint8_t* bytes, unsigned count) {
+  uint32_t value = 0;
+  for (unsigned i = 0; i < count; ++i) value |= (uint32_t)bytes[i] << (8 * i);
+  return value;
+}
+
+crtui_result crtui_image_set_bmp(
+    crtui_context* context, crtui_widget image, const void* bytes, size_t size) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, image, node);
+  if (!crtui_widget_has_image(node->kind) || bytes == NULL || size < 54) return CRTUI_ERROR_INVALID_ARGUMENT;
+  const uint8_t* bmp = bytes;
+  uint32_t offset = read_le(bmp + 10, 4), header = read_le(bmp + 14, 4);
+  int32_t width = (int32_t)read_le(bmp + 18, 4), signed_height = (int32_t)read_le(bmp + 22, 4);
+  uint32_t bpp = read_le(bmp + 28, 2);
+  if (bmp[0] != 'B' || bmp[1] != 'M' || header < 40 || offset > size || offset < 14 ||
+      header > offset - 14 || read_le(bmp + 26, 2) != 1 || read_le(bmp + 30, 4) != 0 ||
+      (bpp != 24 && bpp != 32) || signed_height == INT32_MIN) return CRTUI_ERROR_INVALID_ARGUMENT;
+  int32_t height = signed_height < 0 ? -signed_height : signed_height;
+  if (!image_size_valid(width, height)) return CRTUI_ERROR_INVALID_ARGUMENT;
+  size_t row_bytes = (((size_t)width * (bpp / 8)) + 3) & ~(size_t)3;
+  if ((size_t)height > (size - offset) / row_bytes) return CRTUI_ERROR_INVALID_ARGUMENT;
+
+  uint8_t* pixels = malloc((size_t)width * height * 4);
+  if (pixels == NULL) return CRTUI_ERROR_IO;
+  for (int32_t y = 0; y < height; ++y) {
+    int32_t source_y = signed_height < 0 ? y : height - 1 - y;
+    const uint8_t* src = bmp + offset + (size_t)source_y * row_bytes;
+    uint8_t* dst = pixels + (size_t)y * width * 4;
+    for (int32_t x = 0; x < width; ++x, src += bpp / 8, dst += 4) {
+      memcpy(dst, src, 3);
+      dst[3] = 255;
+    }
+  }
+  replace_image(context, node, pixels, NULL, width, height);
+  return CRTUI_OK;
+}
+
+crtui_result crtui_image_set_encoded(
+    crtui_context* context, crtui_widget image, crtui_image_format format, const void* bytes, size_t size) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, image, node);
+  if (!crtui_widget_has_image(node->kind) || bytes == NULL || size == 0 || size > 64u * 1024u * 1024u ||
+      format < CRTUI_IMAGE_PNG || format > CRTUI_IMAGE_GIF) return CRTUI_ERROR_INVALID_ARGUMENT;
+  if (format == CRTUI_IMAGE_BMP) return crtui_image_set_bmp(context, image, bytes, size);
+#ifndef CRTUI_HAVE_LVGL
+  return CRTUI_ERROR_UNSUPPORTED;
+#else
+  int32_t width, height;
+  if (format == CRTUI_IMAGE_GIF) {
+    crtui_image_sequence* images = NULL;
+    crtui_result result = crtui_decode_gif(bytes, size, &images, &width, &height);
+    if (result == CRTUI_OK) replace_image(context, node, NULL, images, width, height);
+    return result;
+  }
+  uint8_t* pixels = NULL;
+  crtui_result result = format == CRTUI_IMAGE_PNG
+      ? crtui_decode_png(bytes, size, &pixels, &width, &height)
+      : crtui_decode_jpeg(bytes, size, &pixels, &width, &height);
+  if (result == CRTUI_OK) replace_image(context, node, pixels, NULL, width, height);
+  return result;
+#endif
+}
+
+static void motion_value(crtui_node* node, crtui_motion_property property, int32_t value) {
+  switch (property) {
+    case CRTUI_MOTION_X: node->x = value; break;
+    case CRTUI_MOTION_Y: node->y = value; break;
+    case CRTUI_MOTION_OPACITY:
+      node->style.mask |= CRTUI_STYLE_OPACITY;
+      node->style.opacity = (uint8_t)value;
+      break;
+  }
+}
+
+crtui_result crtui_widget_animate(
+    crtui_context* context, crtui_widget widget, crtui_motion_property property,
+    int32_t from, int32_t to, uint32_t duration_ms, crtui_easing easing) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, widget, node);
+  if (property < CRTUI_MOTION_X || property > CRTUI_MOTION_OPACITY || duration_ms == 0 ||
+      easing < CRTUI_EASE_LINEAR || easing > CRTUI_EASE_IN_OUT ||
+      (node->kind == CRTUI_WIDGET_WINDOW && property != CRTUI_MOTION_OPACITY) ||
+      (property == CRTUI_MOTION_OPACITY && (from < 0 || from > 255 || to < 0 || to > 255))) {
+    return CRTUI_ERROR_INVALID_ARGUMENT;
+  }
+  if (node->tracks == NULL) {
+    node->tracks = calloc(CRTUI_MOTION_OPACITY + 1, sizeof(node->tracks[0]));
+    if (node->tracks == NULL) return CRTUI_ERROR_IO;
+  }
+  node->tracks[property] = (crtui_animation_track){from, to, duration_ms, 0, easing};
+  motion_value(node, property, from);
+  touch(context);
+  return CRTUI_OK;
+}
+
+crtui_result crtui_widget_cancel_animation(
+    crtui_context* context, crtui_widget widget, crtui_motion_property property) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, widget, node);
+  if (property < CRTUI_MOTION_X || property > CRTUI_MOTION_OPACITY) return CRTUI_ERROR_INVALID_ARGUMENT;
+  if (node->tracks != NULL) node->tracks[property].duration = 0;
+  return CRTUI_OK;
+}
+
+static int advance_tracks(crtui_node* node, uint32_t elapsed_ms) {
+  if (node->tracks == NULL) return 0;
+  int changed = 0;
+  for (int i = CRTUI_MOTION_X; i <= CRTUI_MOTION_OPACITY; ++i) {
+    crtui_animation_track* track = &node->tracks[i];
+    if (track->duration == 0) continue;
+    uint64_t elapsed = (uint64_t)track->elapsed + elapsed_ms;
+    if (elapsed >= track->duration) {
+      motion_value(node, (crtui_motion_property)i, track->to);
+      track->duration = 0;
+    } else {
+      track->elapsed = (uint32_t)elapsed;
+      const int64_t unit = 65536;
+      int64_t progress = (int64_t)elapsed * unit / track->duration;
+      if (track->easing == CRTUI_EASE_IN_OUT) {
+        progress = progress * progress / unit * (3 * unit - 2 * progress) / unit;
+      }
+      int32_t value = (int32_t)(track->from + ((int64_t)track->to - track->from) * progress / unit);
+      motion_value(node, (crtui_motion_property)i, value);
+    }
+    changed = 1;
+  }
+  return changed;
+}
+
+static int advance_frames(crtui_image_sequence* images, uint32_t elapsed_ms) {
+  if (images == NULL) return 0;
+  uint64_t elapsed = (uint64_t)images->elapsed + elapsed_ms;
+  uint32_t end = images->frames[images->count - 1].end_ms;
+  uint64_t cycles = elapsed / end;
+  if (images->repeats == UINT32_MAX) {
+    images->elapsed = (uint32_t)(elapsed % end);
+  } else if (cycles > images->repeats) {
+    images->elapsed = end - 1;
+    images->repeats = 0;
+  } else {
+    images->elapsed = (uint32_t)(elapsed % end);
+    images->repeats -= (uint32_t)cycles;
+  }
+  size_t current = 0;
+  while (images->frames[current].end_ms <= images->elapsed) ++current;
+  int changed = current != images->current;
+  images->current = current;
+  return changed;
+}
+
+crtui_result crtui_context_advance(crtui_context* context, uint32_t elapsed_ms) {
+  CRTUI_CHECK_CONTEXT(context);
+  if (elapsed_ms == 0) return CRTUI_OK;
+  int changed = 0;
+  for (size_t i = 0; i < context->node_count; ++i) {
+    crtui_node* node = &context->nodes[i];
+    if (!node->in_use) continue;
+    changed |= advance_tracks(node, elapsed_ms);
+    changed |= advance_frames(node->images, elapsed_ms);
+    if (node->kind == CRTUI_WIDGET_SPINNER) {
+      int32_t phase = (int32_t)(((uint64_t)node->value + elapsed_ms) % (uint32_t)node->max_value);
+      changed |= phase != node->value;
+      node->value = phase;
+    }
+  }
+  if (changed) touch(context);
+  return CRTUI_OK;
+}
+
+crtui_result crtui_window_snapshot(
+    crtui_context* context, crtui_window window, void** out_bgra,
+    int32_t* out_width, int32_t* out_height, size_t* out_stride) {
+  if (out_bgra == NULL) return CRTUI_ERROR_INVALID_ARGUMENT;
+  *out_bgra = NULL;
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, window, node);
+  int32_t width = node->window_width, height = node->window_height;
+  if (node->kind != CRTUI_WIDGET_WINDOW || out_width == NULL || out_height == NULL ||
+      out_stride == NULL || !image_size_valid(width, height)) return CRTUI_ERROR_INVALID_ARGUMENT;
+#ifndef CRTUI_HAVE_LVGL
+  return CRTUI_ERROR_UNSUPPORTED;
+#else
+  size_t stride = (size_t)width * 4;
+  void* pixels = malloc(stride * (size_t)height);
+  if (pixels == NULL) return CRTUI_ERROR_IO;
+  crtui_result result = crtui_window_render(context, window, pixels, stride, width, height);
+  if (result != CRTUI_OK) {
+    free(pixels);
+    return result;
+  }
+  *out_bgra = pixels;
+  *out_width = width;
+  *out_height = height;
+  *out_stride = stride;
+  return CRTUI_OK;
+#endif
 }
 
 crtui_result crtui_switch_create(crtui_context* context, crtui_widget parent, crtui_widget* out_widget) {
@@ -2126,6 +3364,75 @@ crtui_result crtui_scroll_view_get_offset(
 crtui_result crtui_text_input_create(
     crtui_context* context, crtui_widget parent, const char* initial_utf8, crtui_widget* out_widget) {
   return create_text_like(context, CRTUI_WIDGET_TEXT_INPUT, parent, initial_utf8, out_widget);
+}
+
+crtui_result crtui_window_apply_text_edit(
+    crtui_context* context, crtui_window window, const crtui_text_edit* edit) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, window, owner);
+  if (owner->kind != CRTUI_WIDGET_WINDOW || edit == NULL) return CRTUI_ERROR_INVALID_ARGUMENT;
+  crtui_widget target = context->focus;
+  crtui_node* node = resolve(context, target);
+  if (node == NULL || node->kind != CRTUI_WIDGET_TEXT_INPUT || window_of(context, target) != window ||
+      !chain_visible_enabled(context, target, 1) || !window_permitted(context, window)) return CRTUI_ERROR_STATE;
+
+  const char* preedit = edit->preedit_utf8 != NULL ? edit->preedit_utf8 : "";
+  const char* commit = edit->commit_utf8 != NULL ? edit->commit_utf8 : "";
+  size_t preedit_length = strnlen(preedit, CRTUI_MAX_TEXT_INPUT + 1);
+  size_t commit_length = strnlen(commit, CRTUI_MAX_TEXT_INPUT + 1);
+  size_t length = strlen(node->text);
+  if (preedit_length > CRTUI_MAX_TEXT_INPUT || commit_length > CRTUI_MAX_TEXT_INPUT ||
+      edit->delete_before > node->caret || edit->delete_after > length - node->caret ||
+      !utf8_boundary(node->text, node->caret - edit->delete_before) ||
+      !utf8_boundary(node->text, node->caret + edit->delete_after) ||
+      !valid_edit_text(preedit, preedit_length) || !valid_edit_text(commit, commit_length)) return CRTUI_ERROR_INVALID_ARGUMENT;
+
+  int32_t begin = edit->cursor_begin, end = edit->cursor_end;
+  if (preedit_length != 0 && !(begin == -1 && end == -1) &&
+      (begin < 0 || end < 0 || (size_t)begin > preedit_length || (size_t)end > preedit_length ||
+       !utf8_boundary(preedit, (size_t)begin) || !utf8_boundary(preedit, (size_t)end))) return CRTUI_ERROR_INVALID_ARGUMENT;
+
+  char* copy = preedit_length != 0 ? strdup(preedit) : NULL;
+  if (preedit_length != 0 && copy == NULL) return CRTUI_ERROR_IO;
+  size_t removed = edit->delete_before + edit->delete_after;
+  if (removed != 0 || commit_length != 0) {
+    crtui_result result = replace_text(node, node->caret - edit->delete_before, removed, commit, commit_length);
+    if (result != CRTUI_OK) {
+      free(copy);
+      return result;
+    }
+  }
+  int changed_preedit = clear_preedit(node) || copy != NULL;
+  node->preedit = copy;
+  node->preedit_cursor_begin = begin;
+  node->preedit_cursor_end = end;
+  touch(context);
+  if (removed != 0 || commit_length != 0) {
+    send_simple(context, CRTUI_EVENT_TEXT_CHANGED, target, 0, 0, CRTUI_KEY_NONE, (int32_t)strlen(node->text), 1, NULL);
+  }
+  if (changed_preedit && context->focus == target && resolve(context, target) != NULL) {
+    send_simple(context, CRTUI_EVENT_PREEDIT_CHANGED, target, 0, 0, CRTUI_KEY_NONE, (int32_t)preedit_length, 1, NULL);
+  }
+  return CRTUI_OK;
+}
+
+crtui_result crtui_text_input_get_preedit(
+    crtui_context* context, crtui_widget text_input, char* buffer, size_t capacity,
+    size_t* out_length, int32_t* out_cursor_begin, int32_t* out_cursor_end) {
+  CRTUI_CHECK_CONTEXT(context);
+  CRTUI_RESOLVE(context, text_input, node);
+  if (node->kind != CRTUI_WIDGET_TEXT_INPUT || (buffer == NULL && capacity != 0)) return CRTUI_ERROR_INVALID_ARGUMENT;
+  const char* text = node->preedit != NULL ? node->preedit : "";
+  size_t length = strlen(text);
+  if (out_length != NULL) *out_length = length;
+  if (out_cursor_begin != NULL) *out_cursor_begin = node->preedit != NULL ? node->preedit_cursor_begin : 0;
+  if (out_cursor_end != NULL) *out_cursor_end = node->preedit != NULL ? node->preedit_cursor_end : 0;
+  if (capacity != 0) {
+    size_t copy = length < capacity ? length : capacity - 1;
+    memcpy(buffer, text, copy);
+    buffer[copy] = '\0';
+  }
+  return CRTUI_OK;
 }
 
 crtui_result crtui_text_input_set_placeholder(crtui_context* context, crtui_widget text_input, const char* utf8) {

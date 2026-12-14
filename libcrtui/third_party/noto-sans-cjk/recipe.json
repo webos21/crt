@@ -1,0 +1,20 @@
+{
+  "name": "noto-sans-cjk",
+  "version": "2.004",
+  "tag": "Sans2.004",
+  "repository": "https://github.com/notofonts/noto-cjk",
+  "commit": "523d033d6cb47f4a80c58a35753646f5c3608a78",
+  "license": "OFL-1.1",
+  "files": {
+    "NotoSansCJKkr-Regular.otf": {
+      "upstream_path": "Sans/OTF/Korean/NotoSansCJKkr-Regular.otf",
+      "size": 16433112,
+      "sha256": "6bcb2a0703aa137e874fc2dffa85f6c21ba9a67fa329e81b8c801663af7e992a"
+    },
+    "OFL.txt": {
+      "upstream_path": "LICENSE",
+      "size": 4301,
+      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
+    }
+  }
+}

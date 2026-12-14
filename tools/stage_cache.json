@@ -80,10 +80,12 @@
     "ui": {
       "inputs": [
         "libcrtui",
+        "tools/namespace_crtui_lvgl.py",
         "examples/ui-basic",
         "distribution/stages/05-ui",
         "tools/build_stage_05_ui.py",
         "tools/fetch_lvgl.py",
+        "tools/fetch_crtui_font.py",
         "tools/gen_lvgl_sources.py"
       ],
       "includes": [

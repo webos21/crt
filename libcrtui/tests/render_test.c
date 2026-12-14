@@ -6,6 +6,10 @@
  * crtgfx present step is exercised separately by crtui_window_demo. */
 
 #include "crtui/ui.h"
+#include "encoded_images.h"
+#include "crtui/paint.h"
+#include "crtui/mesh.h"
+#include "crtui/widgets.h"
 
 #include <dirent.h>
 #include <pthread.h>
@@ -600,10 +604,305 @@ static void test_lifecycle(void) {
          handles_after, threads_before, threads_after);
 }
 
+static void test_chart_and_qr(void) {
+  enum { W = 192, H = 96, STRIDE = W * 4 };
+  crtui_context* ctx = NULL;
+  crtui_window win;
+  crtui_widget chart, qr;
+  uint8_t pixels[STRIDE * H];
+  uint8_t original[sizeof(pixels)];
+  int16_t points[] = {10, 90, 25, 80};
+  CHECK(crtui_context_create(&ctx) == CRTUI_OK, "create chart context");
+  CHECK(crtui_window_create(ctx, &win) == CRTUI_OK, "create chart window");
+  CHECK(crtui_window_set_size(ctx, win, W, H, 1) == CRTUI_OK, "size chart window");
+  CHECK(crtui_chart_create(ctx, win, &chart) == CRTUI_OK, "create line chart");
+  CHECK(crtui_widget_set_bounds(ctx, chart, 4, 8, 100, 80) == CRTUI_OK, "place chart");
+  CHECK(crtui_chart_set_points(ctx, chart, 0, 100, points, 4) == CRTUI_OK, "copy chart samples");
+  CHECK(crtui_qr_code_create(ctx, win, "CRT alpha", &qr) == CRTUI_OK, "create QR code");
+  CHECK(crtui_widget_set_bounds(ctx, qr, 108, 8, 80, 80) == CRTUI_OK, "place QR code");
+  CHECK(crtui_window_render(ctx, win, original, STRIDE, W, H) == CRTUI_OK, "render chart and QR code");
+  int accent = 0, dark = 0;
+  for (int y = 8; y < 88; ++y) {
+    for (int x = 4; x < 104; ++x) accent += rgb_at(original, STRIDE, x, y) == COLOR_BUTTON;
+    for (int x = 108; x < 188; ++x) dark += rgb_at(original, STRIDE, x, y) == 0;
+  }
+  CHECK(accent > 20 && dark > 300, "real chart strokes and QR modules");
+  CHECK(rgb_at(original, STRIDE, 108, 8) == 0xFFFFFF, "QR quiet zone");
+
+  points[0] = 101;
+  CHECK(crtui_chart_set_points(ctx, chart, 0, 100, points, 4) == CRTUI_ERROR_INVALID_ARGUMENT,
+        "out-of-range chart update is rejected");
+  CHECK(crtui_widget_set_text(ctx, qr, "") == CRTUI_ERROR_INVALID_ARGUMENT, "empty QR payload is rejected");
+  CHECK(crtui_widget_set_visible(ctx, chart, 1) == CRTUI_OK, "force rebuild of unchanged content");
+  CHECK(crtui_window_render(ctx, win, pixels, STRIDE, W, H) == CRTUI_OK, "render unchanged chart and QR code");
+  CHECK(memcmp(original, pixels, sizeof(pixels)) == 0, "invalid changes leave the renderer's bytes intact");
+
+  CHECK(crtui_chart_set_points(ctx, chart, 0, 100, NULL, 0) == CRTUI_OK, "clear chart");
+  CHECK(crtui_widget_set_text(ctx, qr, "CRT beta") == CRTUI_OK, "replace QR payload");
+  CHECK(crtui_window_render(ctx, win, pixels, STRIDE, W, H) == CRTUI_OK, "render updated chart and QR code");
+  CHECK(memcmp(original + 12 * STRIDE, pixels + 12 * STRIDE, 76 * STRIDE) != 0, "scene pixels change");
+  CHECK(crtui_widget_destroy(ctx, chart) == CRTUI_OK, "destroy chart");
+  CHECK(crtui_chart_set_points(ctx, chart, 0, 100, NULL, 0) == CRTUI_ERROR_INVALID_HANDLE, "stale chart handle");
+  CHECK(crtui_context_destroy(ctx) == CRTUI_OK, "destroy widget context");
+}
+
+static void test_extended_widgets(void) {
+  enum { W = 240, H = 222, STRIDE = W * 4 };
+  crtui_context* ctx = NULL;
+  crtui_window win;
+  crtui_widget canvas, image, png, jpeg, rich, table, meter, nav, first, second, barcode, matrix, spinner, image_button;
+  CHECK(crtui_context_create(&ctx) == CRTUI_OK, "extended render context");
+  CHECK(crtui_window_create(ctx, &win) == CRTUI_OK, "extended render window");
+  CHECK(crtui_window_set_size(ctx, win, W, H, 1) == CRTUI_OK, "extended render size");
+
+  CHECK(crtui_canvas_create(ctx, win, &canvas) == CRTUI_OK, "canvas create");
+  crtui_widget_set_bounds(ctx, canvas, 4, 4, 76, 76);
+  char word[] = "CRT";
+  crtui_paint paint[] = {
+    {.kind = CRTUI_PAINT_RECT, .rgb = 0xFF0000, .opacity = 255, .as.rect.bounds = {0, 0, 90, 76}},
+    {.kind = CRTUI_PAINT_LINEAR_GRADIENT, .rgb = 0xFFFFFF, .opacity = 255,
+     .as.rect = {{4, 4, 62, 30}, 0, 0x0000FF}},
+    {.kind = CRTUI_PAINT_TRIANGLE, .rgb = 0x00FF00, .opacity = 255,
+     .as.triangle.points = {{6, 38}, {38, 38}, {6, 66}}},
+    {.kind = CRTUI_PAINT_LINE, .rgb = 0x000000, .opacity = 255, .as.line = {{42, 40}, {70, 40}, 3}},
+    {.kind = CRTUI_PAINT_ARC, .rgb = 0xFFFF00, .opacity = 255, .as.arc = {{56, 55}, 11, 3, 0, 270}},
+    {.kind = CRTUI_PAINT_CUBIC, .rgb = 0x44FFFF, .opacity = 255,
+     .as.cubic = {{44, 68}, {54, 52}, {64, 52}, {74, 68}, 3}},
+    {.kind = CRTUI_PAINT_TEXT, .rgb = 0xFFFFFF, .opacity = 255,
+     .as.text = {{12, 58, 48, 16}, word, CRTUI_FONT_SMALL}},
+  };
+  CHECK(crtui_canvas_set_commands(ctx, canvas, paint, sizeof(paint) / sizeof(paint[0])) == CRTUI_OK,
+        "set canvas commands");
+  paint[0].rgb = 0x00FF00;
+  word[0] = 'X';
+  paint[0].as.rect.bounds.height = -1;
+  CHECK(crtui_canvas_set_commands(ctx, canvas, paint, 1) == CRTUI_ERROR_INVALID_ARGUMENT,
+        "invalid update preserves the canvas");
+
+  CHECK(crtui_image_create(ctx, win, &image) == CRTUI_OK, "image create");
+  const uint8_t bmp[58] = {
+    [0] = 'B', [1] = 'M', [2] = 58, [10] = 54, [14] = 40, [18] = 1, [22] = 1,
+    [26] = 1, [28] = 24, [54] = 0x22, [55] = 0x44, [56] = 0x88,
+  };
+  CHECK(crtui_image_set_bmp(ctx, image, bmp, sizeof(bmp)) == CRTUI_OK, "decode BMP");
+  CHECK(crtui_image_set_bmp(ctx, image, bmp, 57) == CRTUI_ERROR_INVALID_ARGUMENT, "reject truncated BMP");
+  crtui_widget_set_bounds(ctx, image, 176, 8, 42, 36);
+  CHECK(crtui_image_create(ctx, win, &png) == CRTUI_OK, "PNG image");
+  CHECK(crtui_image_create(ctx, win, &jpeg) == CRTUI_OK, "JPEG image");
+  CHECK(crtui_image_set_encoded(ctx, png, CRTUI_IMAGE_PNG, test_png, sizeof(test_png)) == CRTUI_OK, "decode PNG");
+  CHECK(crtui_image_set_encoded(ctx, jpeg, CRTUI_IMAGE_JPEG, test_jpeg, sizeof(test_jpeg)) == CRTUI_OK, "decode JPEG");
+  CHECK(crtui_image_set_encoded(ctx, png, CRTUI_IMAGE_PNG, test_png, 8) == CRTUI_ERROR_INVALID_ARGUMENT,
+        "reject truncated PNG");
+  crtui_widget_set_bounds(ctx, png, 88, 66, 16, 16);
+  crtui_widget_set_bounds(ctx, jpeg, 108, 66, 16, 16);
+
+
+  CHECK(crtui_rich_text_create(ctx, win, &rich) == CRTUI_OK, "rich text create");
+  crtui_widget_set_bounds(ctx, rich, 88, 4, 82, 58);
+  const crtui_text_span spans[] = {
+    {"CRT ", 0x008800, CRTUI_FONT_LARGE, CRTUI_TEXT_UNDERLINE},
+    {"text", 0x0000FF, CRTUI_FONT_DEFAULT, CRTUI_TEXT_STRIKE},
+  };
+  CHECK(crtui_rich_text_set_spans(ctx, rich, spans, 2) == CRTUI_OK, "rich spans");
+
+  CHECK(crtui_collection_create(ctx, win, CRTUI_COLLECTION_TABLE, &table) == CRTUI_OK, "create table");
+  crtui_widget_set_bounds(ctx, table, 4, 88, 76, 62);
+  const char* const cells[] = {"A", "1", "B", "2"};
+  CHECK(crtui_collection_set_items(ctx, table, cells, 2, 2, NULL) == CRTUI_OK, "table cells");
+  CHECK(crtui_collection_select(ctx, table, 1) == CRTUI_OK, "select second table row");
+
+  CHECK(crtui_value_create(ctx, win, CRTUI_VALUE_METER, 0, 100, 1, &meter) == CRTUI_OK, "create meter");
+  crtui_widget_set_bounds(ctx, meter, 176, 48, 48, 44);
+  CHECK(crtui_value_set(ctx, meter, 70) == CRTUI_OK, "set meter");
+  CHECK(crtui_pages_create(ctx, win, CRTUI_PAGES_MENU, &nav) == CRTUI_OK, "create menu");
+  crtui_widget_set_bounds(ctx, nav, 88, 88, 140, 62);
+  CHECK(crtui_pages_add(ctx, nav, "One", &first) == CRTUI_OK, "create first menu page");
+  CHECK(crtui_pages_add(ctx, nav, "Two", &second) == CRTUI_OK, "create second menu page");
+  CHECK(crtui_pages_set_active(ctx, nav, second) == CRTUI_OK, "select second menu page");
+
+  CHECK(crtui_barcode_create(ctx, win, "CRT 128", &barcode) == CRTUI_OK, "create Code 128");
+  CHECK(crtui_widget_set_text(ctx, barcode, "Invalid\n") == CRTUI_ERROR_INVALID_ARGUMENT,
+        "reject non-printable Code 128 payload");
+  crtui_widget_set_bounds(ctx, barcode, 4, 160, 228, 30);
+  CHECK(crtui_collection_create(ctx, win, CRTUI_COLLECTION_MATRIX, &matrix) == CRTUI_OK, "create matrix");
+  crtui_widget_set_bounds(ctx, matrix, 4, 194, 100, 24);
+  CHECK(crtui_collection_set_items(ctx, matrix, cells, 1, 2, NULL) == CRTUI_OK, "matrix cells");
+  CHECK(crtui_collection_select_cell(ctx, matrix, 0, 1) == CRTUI_OK, "select second matrix cell");
+
+  CHECK(crtui_image_button_create(ctx, win, &image_button) == CRTUI_OK, "create image button");
+  crtui_widget_set_bounds(ctx, image_button, 110, 194, 56, 24);
+  CHECK(crtui_image_set_encoded(ctx, image_button, CRTUI_IMAGE_PNG, test_png, sizeof(test_png)) == CRTUI_OK,
+        "load image button content");
+  CHECK(crtui_spinner_create(ctx, win, 400, &spinner) == CRTUI_OK, "create spinner");
+  crtui_widget_set_bounds(ctx, spinner, 188, 188, 32, 32);
+
+  void* snapshot = NULL;
+  int32_t width = 0, height = 0;
+  size_t stride = 0;
+  CHECK(crtui_window_snapshot(ctx, win, &snapshot, &width, &height, &stride) == CRTUI_OK &&
+        width == W && height == H && stride == STRIDE, "software snapshot");
+  if (snapshot != NULL) {
+    CHECK(rgb_at(snapshot, stride, 6, 6) == 0xFF0000, "owned canvas command and solid fill");
+    CHECK(rgb_at(snapshot, stride, 86, 70) == COLOR_BG, "canvas clipping");
+    CHECK(rgb_at(snapshot, stride, 12, 10) != rgb_at(snapshot, stride, 12, 35), "canvas gradient");
+    CHECK(rgb_at(snapshot, stride, 12, 46) == 0x00FF00, "canvas triangle");
+    CHECK(rgb_at(snapshot, stride, 50, 44) == 0x000000, "canvas line");
+    CHECK(rgb_at(snapshot, stride, 63, 60) == 0x44FFFF, "canvas cubic curve");
+    CHECK(rgb_at(snapshot, stride, 184, 16) == 0x884422, "BMP pixel");
+    CHECK(rgb_at(snapshot, stride, 94, 72) == 0x884222, "PNG pixel");
+    uint32_t lossy = rgb_at(snapshot, stride, 114, 72);
+    CHECK(((lossy >> 16) & 255) > 125 && ((lossy >> 16) & 255) < 147 &&
+          ((lossy >> 8) & 255) > 54 && ((lossy >> 8) & 255) < 79 &&
+          (lossy & 255) > 22 && (lossy & 255) < 46, "JPEG decode and channel order");
+
+    CHECK(rgb_at(snapshot, stride, 77, 147) == COLOR_BUTTON, "selected table row");
+    CHECK(rgb_at(snapshot, stride, 130, 147) == COLOR_BUTTON, "selected menu item");
+    CHECK(rgb_at(snapshot, stride, 136, 206) == 0x884222, "image button icon");
+    CHECK(rgb_at(snapshot, stride, 111, 206) == COLOR_BUTTON, "image button idle background");
+    CHECK(rgb_at(snapshot, stride, 92, 215) == COLOR_BUTTON &&
+          rgb_at(snapshot, stride, 44, 215) != COLOR_BUTTON, "matrix highlights one cell");
+    CHECK(rgb_at(snapshot, stride, 8, 174) == 0xFFFFFF &&
+          rgb_at(snapshot, stride, 228, 174) == 0xFFFFFF, "barcode quiet zones");
+    unsigned dark = 0;
+    for (int32_t x = 14; x < 222; ++x) dark += rgb_at(snapshot, stride, x, 174) == 0;
+    CHECK(dark > 20 && dark < 188, "barcode contains both bars and spaces");
+    free(snapshot);
+  }
+
+  uint32_t red = 0xFFFF0000u, blue = 0xFF0000FFu;
+  const crtui_image_frame frames[] = {{&red, 4, 50}, {&blue, 4, 50}};
+  CHECK(crtui_image_set_frames(ctx, image, 1, 1, frames, 2, 1) == CRTUI_OK, "set animated image");
+  CHECK(crtui_image_set_fit(ctx, image, CRTUI_IMAGE_TILE) == CRTUI_OK, "set fit mode");
+  blue = 0;
+  uint32_t spinner_before[32 * 32];
+  uint8_t pixels[STRIDE * H];
+  crtui_input press = {.window = win, .type = CRTUI_INPUT_POINTER_DOWN, .x = 136, .y = 206};
+  CHECK(crtui_context_send_input(ctx, &press) == CRTUI_OK, "press image button");
+  CHECK(crtui_window_render(ctx, win, pixels, STRIDE, W, H) == CRTUI_OK, "render spinner starting phase");
+  CHECK(rgb_at(pixels, STRIDE, 111, 206) != COLOR_BUTTON &&
+        rgb_at(pixels, STRIDE, 136, 206) == 0x884222, "image button pressed appearance");
+  for (size_t row = 0; row < 32; ++row) {
+    memcpy(&spinner_before[row * 32], pixels + (188 + row) * STRIDE + 188 * 4, 32 * 4);
+  }
+  CHECK(crtui_context_advance(ctx, 50) == CRTUI_OK, "advance animated image");
+  CHECK(crtui_window_render(ctx, win, pixels, STRIDE, W, H) == CRTUI_OK, "render second frame");
+  int spinner_changed = 0;
+  for (size_t row = 0; row < 32; ++row) {
+    spinner_changed |= memcmp(&spinner_before[row * 32], pixels + (188 + row) * STRIDE + 188 * 4, 32 * 4) != 0;
+  }
+  CHECK(spinner_changed, "spinner advances with the CRT clock");
+  CHECK(rgb_at(pixels, STRIDE, 190, 24) == 0x0000FF, "second frame uses its own copied pixels");
+  CHECK(crtui_context_advance(ctx, 50) == CRTUI_OK, "loop animated image");
+  CHECK(crtui_window_render(ctx, win, pixels, STRIDE, W, H) == CRTUI_OK, "render looped frame");
+  CHECK(rgb_at(pixels, STRIDE, 190, 24) == 0xFF0000, "first frame returns after one cycle");
+  CHECK(crtui_context_destroy(ctx) == CRTUI_OK, "destroy extended render context");
+}
+
+static void test_gif_playback(void) {
+  crtui_context* ctx = NULL;
+  crtui_window win;
+  crtui_widget image;
+  uint8_t pixels[16 * 16 * 4];
+  CHECK(crtui_context_create(&ctx) == CRTUI_OK, "GIF context");
+  CHECK(crtui_window_create(ctx, &win) == CRTUI_OK, "GIF window");
+  CHECK(crtui_window_set_size(ctx, win, 16, 16, 1) == CRTUI_OK, "GIF window size");
+  CHECK(crtui_image_create(ctx, win, &image) == CRTUI_OK, "GIF image");
+  CHECK(crtui_widget_set_bounds(ctx, image, 0, 0, 16, 16) == CRTUI_OK, "GIF image bounds");
+  CHECK(crtui_image_set_encoded(ctx, image, CRTUI_IMAGE_GIF, test_gif, sizeof(test_gif)) == CRTUI_OK, "GIF decode");
+  CHECK(crtui_image_set_encoded(ctx, image, CRTUI_IMAGE_GIF, test_gif, sizeof(test_gif) - 1) ==
+        CRTUI_ERROR_INVALID_ARGUMENT, "GIF rejects incomplete stream");
+  CHECK(crtui_window_render(ctx, win, pixels, 64, 16, 16) == CRTUI_OK &&
+        rgb_at(pixels, 64, 8, 8) == 0xE62040, "GIF begins with the first frame");
+  CHECK(crtui_context_advance(ctx, 40) == CRTUI_OK, "advance GIF to next frame");
+  CHECK(crtui_window_render(ctx, win, pixels, 64, 16, 16) == CRTUI_OK &&
+        rgb_at(pixels, 64, 8, 8) == 0x2546F0, "GIF displays the second frame");
+  CHECK(crtui_context_advance(ctx, 60) == CRTUI_OK, "repeat GIF once");
+  CHECK(crtui_window_render(ctx, win, pixels, 64, 16, 16) == CRTUI_OK &&
+        rgb_at(pixels, 64, 8, 8) == 0xE62040, "GIF returns to frame zero");
+  CHECK(crtui_context_advance(ctx, UINT32_MAX) == CRTUI_OK, "finish GIF after repeat count");
+  CHECK(crtui_window_render(ctx, win, pixels, 64, 16, 16) == CRTUI_OK &&
+        rgb_at(pixels, 64, 8, 8) == 0x2546F0, "finite GIF keeps its last frame");
+  CHECK(crtui_context_destroy(ctx) == CRTUI_OK, "destroy GIF context");
+}
+
+static void test_mesh_depth(void) {
+  crtui_context* ctx = NULL;
+  crtui_window win;
+  crtui_widget image;
+  uint8_t pixels[32 * 32 * 4];
+  const crtui_mesh_vertex vertices[] = {
+    {-0.8f, -0.8f, 0.8f}, {0.8f, -0.8f, 0.8f}, {0.0f, 0.8f, 0.8f},
+    {-0.4f, -0.4f, 0.2f}, {0.4f, -0.4f, 0.2f}, {0.0f, 0.4f, 0.2f},
+  };
+  const crtui_mesh_triangle faces[] = {{{5, 4, 3}, 0x00DD00}, {{0, 1, 2}, 0xDD0000}};
+  const crtui_mesh_triangle missing_vertex = {{0, 1, 6}, 0xffffff};
+  CHECK(crtui_context_create(&ctx) == CRTUI_OK, "mesh context");
+  CHECK(crtui_window_create(ctx, &win) == CRTUI_OK, "mesh window");
+  CHECK(crtui_window_set_size(ctx, win, 32, 32, 1) == CRTUI_OK, "mesh window size");
+  CHECK(crtui_image_create(ctx, win, &image) == CRTUI_OK, "mesh image");
+  CHECK(crtui_image_set_mesh(ctx, image, 32, 32, vertices, 6, faces, 2) == CRTUI_OK, "mesh renders");
+  CHECK(crtui_image_set_mesh(ctx, image, 32, 32, vertices, 6, &missing_vertex, 1) ==
+        CRTUI_ERROR_INVALID_ARGUMENT, "invalid mesh preserves previous output");
+  CHECK(crtui_window_render(ctx, win, pixels, 128, 32, 32) == CRTUI_OK, "composite mesh image");
+  CHECK(rgb_at(pixels, 128, 16, 16) == 0x00DD00, "near triangle wins regardless of order");
+  CHECK(rgb_at(pixels, 128, 16, 25) == 0xDD0000, "far triangle remains visible beyond overlap");
+  CHECK(rgb_at(pixels, 128, 1, 1) == COLOR_BG, "mesh background is transparent");
+  CHECK(crtui_context_destroy(ctx) == CRTUI_OK, "destroy mesh context");
+}
+
+static uint64_t glyph_signature(
+    crtui_context* ctx, crtui_window win, crtui_widget label, const char* text, crtui_font font) {
+  uint8_t pixels[64 * 36 * 4];
+  const crtui_style style = {.mask = CRTUI_STYLE_FONT, .font = font};
+  if (crtui_widget_set_style(ctx, label, &style) != CRTUI_OK ||
+      crtui_widget_set_text(ctx, label, text) != CRTUI_OK ||
+      crtui_window_render(ctx, win, pixels, 64 * 4, 64, 36) != CRTUI_OK) return 0;
+  uint64_t signature = UINT64_C(14695981039346656037);
+  unsigned ink = 0;
+  for (int32_t y = 0; y < 36; ++y) {
+    for (int32_t x = 0; x < 64; ++x) {
+      uint32_t color = rgb_at(pixels, 64 * 4, x, y);
+      ink += color != COLOR_BG;
+      signature = (signature ^ color) * UINT64_C(1099511628211);
+    }
+  }
+  return ink >= 12 ? signature : 0;
+}
+
+static void test_cjk_fallback(void) {
+  crtui_context* ctx = NULL;
+  crtui_window win;
+  crtui_widget label;
+  CHECK(crtui_context_create(&ctx) == CRTUI_OK, "CJK context");
+  CHECK(crtui_window_create(ctx, &win) == CRTUI_OK, "CJK window");
+  CHECK(crtui_window_set_size(ctx, win, 64, 36, 1) == CRTUI_OK, "CJK window size");
+  CHECK(crtui_text_create(ctx, win, "", &label) == CRTUI_OK, "CJK label");
+  CHECK(crtui_widget_set_bounds(ctx, label, 4, 3, 56, 30) == CRTUI_OK, "CJK label bounds");
+
+  /* Distinct signatures catch a renderer substituting the same tofu box.
+   * The repertoire covers Hangul, kana and simplified/traditional Han. */
+  const char* const glyphs[] = {"한", "글", "か", "カ", "简", "體"};
+  const crtui_font sizes[] = {CRTUI_FONT_SMALL, CRTUI_FONT_DEFAULT, CRTUI_FONT_LARGE};
+  for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); ++size) {
+    uint64_t signatures[sizeof(glyphs) / sizeof(glyphs[0])];
+    for (size_t i = 0; i < sizeof(glyphs) / sizeof(glyphs[0]); ++i) {
+      signatures[i] = glyph_signature(ctx, win, label, glyphs[i], sizes[size]);
+      CHECK(signatures[i] != 0, "CJK fallback draws ink at the requested size");
+      for (size_t j = 0; j < i; ++j) CHECK(signatures[i] != signatures[j], "CJK glyphs are visibly distinct");
+    }
+  }
+  CHECK(crtui_context_destroy(ctx) == CRTUI_OK, "destroy CJK context");
+}
+
 int main(void) {
   test_pixels();
   test_interaction_render();
   test_v1_render();
+  test_chart_and_qr();
+  test_extended_widgets();
+  test_gif_playback();
+  test_mesh_depth();
+  test_cjk_fallback();
   test_lifecycle();
   if (failures != 0) {
     fprintf(stderr, "crtui_render_test: %d failure(s)\n", failures);
@@ -611,6 +910,6 @@ int main(void) {
   }
   printf("crtui_render_test: ok pixels=pass background=pass label=pass button=pass slider=pass progress=pass "
          "rerender=pass stride=pass resize=pass focus_ring=pass pressed=pass slider_drag=pass relayout=pass "
-         "v1_layout=pass v1_style=pass v1_widgets=pass lifecycle=pass\n");
+         "v1_layout=pass v1_style=pass v1_widgets=pass chart_qr=pass extended_widgets=pass cjk_fallback=pass lifecycle=pass\n");
   return 0;
 }

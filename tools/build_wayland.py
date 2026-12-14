@@ -65,32 +65,23 @@ _XDG_SHELL_PROTOCOLS_REPO = "https://gitlab.freedesktop.org/wayland/wayland-prot
 _XDG_SHELL_PROTOCOLS_COMMIT = "ee78491a237eaff9389a0ccf8680521d074407d3"
 
 
-def ensure_xdg_shell_protocol(dest):
-    """Real, narrow sparse clone of wayland-protocols' own stable/xdg-shell
-    directory only (mirroring tools/build_skia.py's own
-    ensure_skia_external() sparse-checkout technique -- see that
-    function's own docstring for the shared reasoning: a real, bounded
-    --filter=blob:none + --depth 1 + cone-mode sparse-checkout fetch, not
-    a full wayland-protocols clone, which also contains dozens of other,
-    unrelated unstable/staging protocols this project has no use for).
-    Idempotent: skips the real clone entirely if xdg-shell.xml is already
-    present (so re-running this script across incremental CMake builds
-    does not re-fetch every time)."""
-    xml_path = dest / "stable" / "xdg-shell" / "xdg-shell.xml"
-    if xml_path.is_file():
-        return xml_path
-    dest.mkdir(parents=True, exist_ok=True)
-    run(
-        ["git", "clone", "--filter=blob:none", "--no-checkout", "--depth", "1", _XDG_SHELL_PROTOCOLS_REPO, str(dest)],
-        cwd=None,
-    )
-    run(["git", "sparse-checkout", "init", "--cone"], cwd=dest)
-    run(["git", "sparse-checkout", "set", "stable/xdg-shell"], cwd=dest)
-    run(["git", "fetch", "--depth", "1", "origin", _XDG_SHELL_PROTOCOLS_COMMIT], cwd=dest)
-    run(["git", "checkout", "--detach", "FETCH_HEAD"], cwd=dest)
-    if not xml_path.is_file():
-        raise SystemExit(f"xdg-shell.xml missing after fetch: {xml_path}")
-    return xml_path
+def ensure_window_protocols(dest):
+    """Fetch the pinned toplevel and text input client protocol descriptions."""
+    shell = dest / "stable/xdg-shell/xdg-shell.xml"
+    text_input = dest / "unstable/text-input/text-input-unstable-v3.xml"
+    if shell.is_file() and text_input.is_file():
+        return shell, text_input
+    if not (dest / ".git").is_dir():
+        dest.mkdir(parents=True, exist_ok=True)
+        run(["git", "clone", "--filter=blob:none", "--no-checkout", "--depth", "1",
+             _XDG_SHELL_PROTOCOLS_REPO, str(dest)])
+        run(["git", "sparse-checkout", "init", "--cone"], cwd=dest)
+        run(["git", "fetch", "--depth", "1", "origin", _XDG_SHELL_PROTOCOLS_COMMIT], cwd=dest)
+        run(["git", "checkout", "--detach", "FETCH_HEAD"], cwd=dest)
+    run(["git", "sparse-checkout", "set", "stable/xdg-shell", "unstable/text-input"], cwd=dest)
+    if not shell.is_file() or not text_input.is_file():
+        raise SystemExit(f"window protocol XML missing at {_XDG_SHELL_PROTOCOLS_COMMIT}: {dest}")
+    return shell, text_input
 
 
 def run(args, cwd=None, env=None):
@@ -401,7 +392,7 @@ def main():
     # a real xdg_wm_base/xdg_surface/xdg_toplevel toplevel window, a
     # separate, "stable" (not core) protocol extension -- generated the
     # same way, just from a second, separately-fetched XML (see
-    # ensure_xdg_shell_protocol() above), immediately below. ---
+    # ensure_window_protocols() above), immediately below. ---
     protocol_xml = source / "protocol" / "wayland.xml"
     client_protocol_core_h = generated / "wayland-client-protocol-core.h"
     client_protocol_h = generated / "wayland-client-protocol.h"
@@ -416,11 +407,15 @@ def main():
     # protocol XML, not just the core one, confirmed by reading its own
     # real src/scanner.c directly (nothing in it is wayland.xml-specific).
     xdg_shell_protocols_dir = build_dir / "xdg-shell-protocols"
-    xdg_shell_xml = ensure_xdg_shell_protocol(xdg_shell_protocols_dir)
+    xdg_shell_xml, text_input_xml = ensure_window_protocols(xdg_shell_protocols_dir)
     xdg_shell_client_h = generated / "xdg-shell-client-protocol.h"
     xdg_shell_protocol_c = generated / "xdg-shell-protocol.c"
-    run([str(scanner_bin), "client-header", str(xdg_shell_xml), str(xdg_shell_client_h)], cwd=root, env=env)
-    run([str(scanner_bin), "public-code", str(xdg_shell_xml), str(xdg_shell_protocol_c)], cwd=root, env=env)
+    text_input_client_h = generated / "text-input-v3-client-protocol.h"
+    text_input_protocol_c = generated / "text-input-v3-protocol.c"
+    for xml, header, source in ((xdg_shell_xml, xdg_shell_client_h, xdg_shell_protocol_c),
+                                (text_input_xml, text_input_client_h, text_input_protocol_c)):
+        run([str(scanner_bin), "client-header", str(xml), str(header)], cwd=root, env=env)
+        run([str(scanner_bin), "public-code", str(xml), str(source)], cwd=root, env=env)
 
     # --- Phase 3: compile wayland-client's own real sources against
     # this project's own expat is not needed here (only the scanner needs
@@ -445,6 +440,7 @@ def main():
         # avoids a second SONAME-versioning/link-ordering ceremony for
         # one small protocol's worth of marshaling glue.
         xdg_shell_protocol_c,
+        text_input_protocol_c,
     ]
     client_objs = []
     for source_file in client_sources:
@@ -476,14 +472,16 @@ def main():
     # wrappers, so it is safe and useful as a small standalone archive.
     xdg_shell_archive = lib_dir / "libxdg-shell-protocol.a"
     xdg_shell_obj = obj_dir / f"{xdg_shell_protocol_c.name}.client.o"
-    run([ar, "rcs", str(xdg_shell_archive), str(xdg_shell_obj)], cwd=root, env=env)
+    text_input_obj = obj_dir / f"{text_input_protocol_c.name}.client.o"
+    run([ar, "rcs", str(xdg_shell_archive), str(xdg_shell_obj), str(text_input_obj)], cwd=root, env=env)
     run([ranlib, str(xdg_shell_archive)], cwd=root, env=env)
 
     for header in ("wayland-util.h", "wayland-client.h", "wayland-client-core.h"):
         shutil.copy2(src / header, include_dir / header)
     shutil.copy2(client_protocol_h, include_dir / "wayland-client-protocol.h")
     shutil.copy2(client_protocol_core_h, include_dir / "wayland-client-protocol-core.h")
-    shutil.copy2(xdg_shell_client_h, include_dir / "xdg-shell-client-protocol.h")
+    shutil.copy2(xdg_shell_client_h, include_dir / xdg_shell_client_h.name)
+    shutil.copy2(text_input_client_h, include_dir / text_input_client_h.name)
     # wayland-client-core.h itself #includes "wayland-version.h" -- a
     # consumer compiling against the installed headers alone (not this
     # build's own -I.../generated) needs it installed alongside the
