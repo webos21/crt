@@ -29,31 +29,31 @@ stages. The SDK does not bundle a compiler or an OS SDK.
 | Linux/x86_64 | [`v0.6.0+linux.x64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Blinux.x64) |
 | Linux/aarch64 | [`v0.6.0+linux.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Blinux.arm64) |
 | macOS/arm64 (15.0 or later) | [`v0.6.0+macos.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bmacos.arm64) |
-| Windows/x64 | [`v0.6.0+windows.x64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bwindows.x64) |
-| Windows/arm64 | [`v0.6.0+windows.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bwindows.arm64) |
+| Windows/x64 | [`v0.6.0+windows.x64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bwindows.x64.2) |
+| Windows/arm64 | [`v0.6.0+windows.arm64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bwindows.arm64.2) |
 
-Use the published [CRT-CLI 0.5.0](https://github.com/webos21/crt-cli#download-crt-cli-050)
-for the C/C++ workflow. `port build zlib` with this SDK requires a CLI built
-from source with the zlib 1.4 adapter. See the
-[tested combinations](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#dev-sdk-060-adoption-exercised-combinations-d7-02-2026-12-10)
+Use the signed [CRT-CLI 0.6.0](https://github.com/webos21/crt-cli#download-crt-cli-060)
+for the C/C++ workflow and zlib 1.4 source builds. The Windows `.2` SDKs
+enable console Ctrl-C cancellation of running CLI jobs. The Windows/arm64
+zlib rerun after cancellation has an intermittent hang. See the
+[tested combinations and limits](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#cli-060-release-artifacts-with-the-public-dev-sdk-060-on-five-hosts-2026-12-13)
 and the [installation example](https://github.com/webos21/crt-cli#try-the-local-workflow).
-Use the exact host tag and the manifest digest from the
-[release qualification records](docs/acceptance/release_qualification.md#dev-sdk-060-public-releases-r06-03-r06-04-2026-12-10).
+Use the exact host tag and manifest digest for the selected release.
+[Initial SDK release records](docs/acceptance/release_qualification.md#dev-sdk-060-public-releases-r06-03-r06-04-2026-12-10) ·
+[Windows x64 replacement](docs/acceptance/release_qualification.md#windows-x64-console-ctrl-c-dev-sdk-replacement-2026-12-12) ·
+[Windows arm64 replacement](docs/acceptance/release_qualification.md#windows-arm64-console-ctrl-c-dev-sdk-replacement-2026-12-12).
 Verify each file you rely on with its detached signature and the independently
 trusted [publisher key](docs/security/publisher_signing.md). An archive
 signature does not cover the manifest, toolchain policy or source archives.
 
 [Signed Host Tools 0.6.0](docs/acceptance/host_tools_acceptance.md#host-tools-060-publication-2026-12-11)
-are separate regular releases for the five hosts. Select the exact host tag
-instead of the repository's `Latest` release, which is a Dev SDK. See the
-[consumer follow-up](TODO.md#host-tools-060-release) for CLI pin adoption. The signed
-[CRT for VS Code 0.5.0 VSIX](https://github.com/webos21/crt-vscode/releases/tag/v0.5.0)
-is also separate. Its installed replay used Dev SDK 0.5.0 on Linux/x86_64,
-macOS/arm64 and Windows/x64, not 0.6.0.
+are separate regular releases for the five hosts. Use the exact Host Tools
+tag for port builds. The signed [CRT for VS Code 0.5.0 VSIX](https://github.com/webos21/crt-vscode/releases/tag/v0.5.0)
+was verified with the public CLI and Dev SDK 0.6.0 on Linux/x86_64,
+macOS/arm64 and Windows/x64. [Editor evidence](https://github.com/webos21/crt-vscode/blob/main/STATUS.md#verified-editor-hosts).
 
 0.6.0 includes zlib 1.4, curl 8.24.0, the host-aware DNS resolver, and the
-Windows process-signal and Toybox `timeout` changes. This does not add Windows
-console Ctrl-C cancellation to the released CLI. See [STATUS](STATUS.md)
+Windows process-signal and Toybox `timeout` changes. See [STATUS](STATUS.md)
 for the verified scope. [The signed 0.5.0 releases](docs/acceptance/release_qualification.md#dev-sdk-050-public-releases-and-cli-handoff-2026-12-01)
 remain available for pinned projects.
 

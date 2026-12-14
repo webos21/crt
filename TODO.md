@@ -67,44 +67,15 @@ under an active tranche only to make its execution order legible.
 
 [Completed Windows child signal reporting (SIG-01, SIG-02) and the SIG-04 Windows/arm64 replay](HISTORY.md#windows-sigchld-reports-the-child-and-kill-errors-follow-the-target-sig-01-sig-02-sig-04).
 
+<a name="windows-cli-cancellation"></a>
+
+[Completed Host Tools 0.6.0 qualification and publication (HT06-01 and HT06-02)](docs/acceptance/host_tools_acceptance.md#host-tools-060-publication-2026-12-11) ·
+[Completed Windows CLI cancellation and Host Tools adoption (SDK-04 and HT06-03)](HISTORY.md#replay-the-published-cli-060-and-smoke-new-sdks-with-it-sdk-04-ht06-03).
+
 Task IDs are scoped to their topic heading. Refer to the repository and topic
 when a prefix such as `P1` or `V1` appears under multiple headings.
 
-## In Progress
-
-### Host Tools 0.6.0 release
-
-- [x] **HT06-01** Qualify the bundles from the signed public Dev SDK 0.6.0.
-  [All five hosts passed](docs/acceptance/host_tools_acceptance.md#host-tools-060-candidates-2026-12-11),
-  including cooperative `SIGTERM` in the relocated shell on Windows x64 and arm64.
-- [x] **HT06-02** Sign, publish and verify all five regular Host Tools releases
-  while retaining the Dev SDK as `Latest`.
-  [Public-byte verification](docs/acceptance/host_tools_acceptance.md#host-tools-060-publication-2026-12-11).
-- [x] **HT06-03** Promote the verified public pins in `crt-cli` and replay
-  native ports and Windows CLI cancellation with the published bundles.
-  Console Ctrl-C remains separate under SDK-04.
-  [Published CLI 0.6.0 replay](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/ci_acceptance.md#cli-060-signed-publication-and-public-replay-cli06-05-2026-12-13).
-
-### Windows CLI cancellation
-
-- [x] **SDK-04** Prepare the Windows replay tool in `crt-cli` in parallel.
-  After R06-04, use the signed, pinned 0.6.0 Dev SDK to build the real
-  `crt-cli.exe` and verify running-job cancellation and no surviving child
-  processes on Windows x64 and arm64. The published 0.5.0 SDK predates the
-  signal changes, and the [unofficial driver replay](HISTORY.md#unofficial-crt-cli-cancellation-replay-on-a-packaged-sdk-windows-11x64)
-  is not a substitute. Record exact inputs and results in the
-  [CLI compatibility ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#adoption-and-exercised-combinations).
-  This gates the Windows CLI cancellation claim, not Dev SDK publication.
-  Replayed with the signed, pinned `v0.6.0` SDK on both hosts: `SIGTERM` from a CRT parent passes 36/36 with no
-  surviving job processes on [Windows x64](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/lifecycle_acceptance.md#windowsx64-dev-sdk-060-replay-2026-12-10) and
-  [Windows arm64](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/lifecycle_acceptance.md#windowsarm64-dev-sdk-060-replay-2026-12-11)
-  ([ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#dev-sdk-060-adoption-exercised-combinations-d7-02-2026-12-10)). Console Ctrl-C leaves the job running on both,
-  with the public SDK 0.6.0. The corrected CRT/CLI candidates pass the
-  [console Ctrl-C test on x64 and arm64](https://github.com/webos21/crt-cli/blob/e2e382005b3e1ff36236f8dd0732205d04360b72/docs/acceptance/ci_acceptance.md#windows-console-ctrl-c-candidate-cli06-01-2026-12-11).
-  Publish and adopt corrected signed SDK pins and verify the CLI release package before advertising support.
-  Done with CLI 0.6.0 and the `.2` SDKs: both public Windows packages pass the
-  [public replay including console Ctrl-C](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/ci_acceptance.md#cli-060-signed-publication-and-public-replay-cli06-05-2026-12-13). Windows arm64 first failed on an unexplained
-  zlib rebuild hang and passed a second run; `crt-cli` TODO tracks it.
+<a name="in-progress"></a>
 
 ## Planned
 
