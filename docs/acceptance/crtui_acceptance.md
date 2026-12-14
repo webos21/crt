@@ -163,9 +163,8 @@ archives are preserved under `out/full-sdk-lvgl-package-linux/previous-crtui/`.
   the CRTUI adapter. The Linux native Wayland GPU window binds the pinned
   `text-input-v3` protocol. Direct static Linux consumers linking the host
   Wayland library use the existing `-Wl,--exclude-libs,ALL` boundary.
-  The legacy Wayland window and Windows IME adapters remain open.
-  The Linux desktop replay, embedded fallback and macOS adapter are recorded
-  below.
+  The legacy Wayland window adapter remains open. The Linux desktop replay,
+  embedded fallback, macOS adapter and Windows adapter are recorded below.
 
 Linux x64 passed all 9 in-tree tests and all 9 tests from an extracted
 `05-ui` source archive with the updated packaged in-tree `04-gfx-media`
@@ -237,6 +236,68 @@ consumer rebuilt from its headers and archive and passed the CJK pixel
 checks with host font discovery disabled. The isolated Linux `05-ui`
 source archive has SHA-256
 `e4d70bb329aadf7924857893a36c71fffa93c4ab61fd6eecaee9708556bf8c89`.
+
+### Windows x64 replay and IMM32 input method adapter (2026-12-14)
+
+The adapter (`libcrtgfx/src/arch/windows/window_win32_ime.c`) sits behind
+`crtgfx_window_set_text_input()`. It loads `imm32.dll` at run time, so a
+consumer's link line is unchanged, and turns each composition message into one
+`CRTGFX_EVENT_TEXT_EDIT` with UTF-8 offsets. It draws no system composition
+window while the editor is active and places the candidate window at the
+caret. With no active editor the default Windows behaviour is unchanged.
+
+Two existing defects were fixed with it:
+
+- The window used the ANSI window APIs, so typed non-ASCII text arrived in
+  the system code page and titles were not read as UTF-8. It now uses the
+  wide APIs.
+- `libcrtui/tests/vector_test.cc` did not compile in the Windows in-tree build
+  and now uses the C headers.
+
+Results on this host (Windows 11 x64, Clang 22.1.8):
+
+- `crtgfx_windows_text_input` sends composition messages to the real window
+  procedure with a substitute composition reader: preedit, commit at a
+  syllable boundary, surrogate pairs, selection replacement and cancellation.
+  It failed when surrounding-text replacement was removed on purpose.
+- In-tree, the 9 `crtui` tests and the 11 `crtgfx` tests passed.
+- `05-ui` packaged and verified. Its extracted archive passed distribution
+  verification, and separate C renderer and C++17 vector consumers and
+  `ui-basic` (30 frames) built and ran with only the SDK's DLLs on `PATH`.
+- The isolated `03-gfx-simple` source archive passed 3/3 including the new
+  test. The isolated `05-ui` source archive passed 9/9 with `ui-basic` and the
+  window demo presenting 30 frames. As on Linux and macOS, its predecessor was
+  the packaged in-tree `04-gfx-media` SDK with the isolated-predecessor check
+  skipped by a local driver.
+
+A probe built from the extracted SDK then ran with the installed Microsoft
+Korean input method, sending keys with `SendInput` only while its window was
+in the foreground; a person clicked the window to start it. The text input
+ended with `한글 하ab` and an empty preedit: composition from the first key,
+commit at each syllable boundary, Backspace inside a syllable, Return
+delivered once after its commit, and English typing after leaving Hangul
+mode. Captured frames show the composing jamo and the final text.
+
+This input method reports the composition caret before the syllable, where it
+would draw a block over the character. For a single Hangul syllable or jamo
+the adapter places the insertion bar after it, as on Linux and macOS; other
+scripts keep the reported position. The message test covers both, and the
+captured frame shows the bar after the composing jamo.
+
+Candidate window placement was checked with Hanja conversion. A second probe
+reported its caret at client x=240; the Microsoft Korean candidate list
+opened directly under that point, and choosing the first entry committed `韓`
+and left Return to the application.
+
+No person typed the Korean text. Japanese and Chinese input methods were not
+verified: Microsoft Japanese IME and Pinyin, added for the test, did not
+compose before a Windows restart, and they were removed again afterwards.
+Their candidate windows were not exercised. These archives were built from a tree with the changes not yet committed. The binary
+`05-ui` ZIP is 230,246,855 bytes, SHA-256
+`6f07a70fa68899063f770501b339148b75eb32f8d057b15c5ee71c5094b61127`; the
+`05-ui` source archive SHA-256 is
+`d1d934116597d89ee14ab16f26164ab89a36d5bdfd2d577cd347d49b64bfe497`. Logs are
+under `out/sdk021-windows-20261214/`.
 
 ### macOS arm64 replay and system IME (2026-12-14)
 

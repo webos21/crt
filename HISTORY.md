@@ -13,6 +13,15 @@ substantive update.
 
 ## 2026-12-14
 
+### Replay CRTUI on Windows x64 and add the IMM32 input adapter (SDK-02.1b, 02.1d)
+
+The expanded `05-ui` surface passed in-tree, from the extracted SDK and from
+isolated source archives. Added the IMM32 adapter and its message-level test.
+The window now uses the wide Windows APIs: typed non-ASCII text had arrived in
+the system code page. The installed SDK then passed a replay with the Microsoft
+Korean input method.
+[Windows evidence](docs/acceptance/crtui_acceptance.md#windows-x64-replay-and-imm32-input-method-adapter-2026-12-14).
+
 ### Replay CRTUI on macOS and add the system IME adapter (SDK-02.1b, 02.1d)
 
 The expanded `05-ui` surface did not build on stock Xcode, and two other

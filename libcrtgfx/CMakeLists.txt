@@ -1337,6 +1337,38 @@ set_tests_properties(crtgfx_synthetic_event_runs PROPERTIES
 )
 set_property(GLOBAL APPEND PROPERTY CRT_REGISTERED_TESTS crtgfx_synthetic_event_runs)
 
+if(CRT_TARGET_OS STREQUAL "windows")
+  # The IMM32 adapter, driven by window messages without an input method. Same
+  # shape as crtgfx_synthetic_event above.
+  add_executable(crtgfx_windows_text_input
+    ${CRT_STARTUP_OBJECTS}
+    tests/windows_text_input_test.c
+  )
+  target_link_libraries(crtgfx_windows_text_input PRIVATE crt_build_flags c crtgfx_window)
+  target_include_directories(crtgfx_windows_text_input PRIVATE
+    "${CMAKE_SOURCE_DIR}/libc/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  )
+  target_link_libraries(crtgfx_windows_text_input PRIVATE crt_compiler_rt_builtins)
+  target_link_options(crtgfx_windows_text_input PRIVATE
+    -nostdlib
+    -nostartfiles
+    -nodefaultlibs
+    -Wl,/entry:mainCRTStartup
+    -Wl,/subsystem:console
+    -Wl,/OPT:REF
+  )
+  target_link_libraries(crtgfx_windows_text_input PRIVATE ${CRT_WINDOWS_SYSTEM_LIBS})
+  crt_link_startup_end_objects(crtgfx_windows_text_input)
+  add_dependencies(crtgfx_windows_text_input c crt1)
+  add_test(NAME crtgfx_windows_text_input_runs COMMAND crtgfx_windows_text_input)
+  set_tests_properties(crtgfx_windows_text_input_runs PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    PASS_REGULAR_EXPRESSION "crtgfx_windows_text_input: ok"
+  )
+  set_property(GLOBAL APPEND PROPERTY CRT_REGISTERED_TESTS crtgfx_windows_text_input_runs)
+endif()
+
 if(CRT_TARGET_OS STREQUAL "macos")
   # The NSTextInputClient adapter, driven without an input method. Same shape
   # as crtgfx_synthetic_event above.
