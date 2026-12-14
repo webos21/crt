@@ -75,7 +75,7 @@ under an active tranche only to make its execution order legible.
 Task IDs are scoped to their topic heading. Refer to the repository and topic
 when a prefix such as `P1` or `V1` appears under multiple headings.
 
-<a name="in-progress"></a>
+## In Progress
 
 ## Planned
 
