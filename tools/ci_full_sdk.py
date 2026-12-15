@@ -196,7 +196,7 @@ def native_smoke(sdk, work, target):
     browser = web_build / ("crtweb_browser.exe" if windows else "crtweb_browser")
     subprocess.run([sys.executable, str(ROOT / "tools/test_stage_06_browser.py"), "--sdk-root", str(sdk),
                     "--program", str(browser), "--output", str(work / "web")],
-                   cwd=work, timeout=240, check=True)
+                   cwd=work, env=env, timeout=240, check=True)
 
 
 def build_receipt(args):

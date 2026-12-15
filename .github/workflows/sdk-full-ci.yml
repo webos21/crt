@@ -257,6 +257,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y --no-install-recommends libwayland-dev libvulkan-dev libva-dev libdrm-dev
+      - name: Bind the Windows SDK consumer to the hosted LLVM tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tools = @{ CRT_CC = 'clang.exe'; CRT_CXX = 'clang++.exe'; CRT_AR = 'llvm-ar.exe'; CRT_RANLIB = 'llvm-ranlib.exe' }
+          foreach ($name in $tools.Keys) {
+            $command = Get-Command $tools[$name] -CommandType Application -ErrorAction Stop | Select-Object -First 1
+            Add-Content $env:GITHUB_ENV "$name=$($command.Source)"
+          }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: full-sdk-assets-${{ matrix.host }}-${{ github.run_attempt }}
