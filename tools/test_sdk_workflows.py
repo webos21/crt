@@ -215,9 +215,21 @@ class FullSdkWorkflowRulesTest(unittest.TestCase):
         self.assertNotRegex(ci, r'(?m)^\s+(contents|packages|id-token|attestations):\s*write')
         self.assertIn('--target crt-full-release', ci)
         verify = ci.split('\n  verify:\n', 1)[1]
-        self.assertIn('needs: [plan, package]', verify)
+        self.assertIn('needs: [plan, package, linux-arm64-package]', verify)
         self.assertIn('full-sdk-assets-${{ matrix.host }}-${{ github.run_attempt }}', verify)
         self.assertIn('tools/ci_full_sdk.py verify', verify)
+
+    def test_linux_arm64_full_sdk_separates_build_and_verification_runners(self):
+        import ci_full_sdk
+        self.assertIn('linux-arm64', ci_full_sdk.HOSTS)
+        ci = (ROOT / '.github/workflows/sdk-full-ci.yml').read_text(encoding='utf-8')
+        _, rest = ci.split('\n  linux-arm64-inputs:\n', 1)
+        predecessor, rest = rest.split('\n  linux-arm64-package:\n', 1)
+        cross, verify = rest.split('\n  verify:\n', 1)
+        self.assertIn('runs-on: ${{ needs.plan.outputs.arm_runner }}', predecessor)
+        self.assertIn('runs-on: ${{ needs.plan.outputs.cross_runner }}', cross)
+        self.assertIn('--linux-system-lib-dir out/f/target-os-libs', cross)
+        self.assertIn('runs-on: ${{ matrix.verify_runner }}', verify)
 
     def test_only_protected_full_staging_has_write_access(self):
         release = (ROOT / '.github/workflows/sdk-full-release.yml').read_text(encoding='utf-8')

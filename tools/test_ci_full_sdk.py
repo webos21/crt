@@ -66,8 +66,11 @@ class ByteQualification(unittest.TestCase):
         self.assertTrue(full.identity("windows-x64", "1", VERSION)["archive"].endswith("06-web.zip"))
         pre = VERSION + "-full.ci.12345.1"
         self.assertEqual(pre, full.identity("linux-x64", "1", pre)["tag"])
+        arm = full.identity("linux-arm64", "1", VERSION)
+        self.assertEqual(f"{VERSION}+full.linux.arm64", arm["tag"])
+        self.assertEqual({"os": "linux", "arch": "aarch64"}, arm["target"])
         with self.assertRaisesRegex(signing.SigningError, "unsupported native"):
-            full.identity("linux-arm64", "1", VERSION)
+            full.identity("windows-arm64", "1", VERSION)
 
     def test_manifest_sums_and_exact_asset_set(self):
         files = full.byte_inventory(self.assets, self.info, COMMIT)
@@ -200,7 +203,7 @@ class ByteQualification(unittest.TestCase):
 class CrossRunTrust(unittest.TestCase):
     def setUp(self):
         self.run = {"id": 42, "head_sha": COMMIT, "head_repository": {"full_name": REPO},
-                    "head_branch": "main", "path": full.CI_PATH + "@refs/heads/main",
+                    "head_branch": "main", "path": ".github/workflows/sdk-full-ci.yml@refs/heads/main",
                     "event": "workflow_dispatch", "status": "completed", "conclusion": "success", "run_attempt": 3}
         names = [f"full-sdk-{kind}-{host}-3" for host in full.HOSTS for kind in ("assets", "verified")]
         self.items = [{"name": name, "id": i, "expired": False} for i, name in enumerate(names, 11)]
@@ -209,9 +212,9 @@ class CrossRunTrust(unittest.TestCase):
         with patch.object(signing, "api", side_effect=(self.run, [{"artifacts": self.items}])):
             return full.artifact_ids(REPO, "42")
 
-    def test_select_all_three_hosts_from_the_latest_attempt(self):
+    def test_select_all_targets_from_the_latest_attempt(self):
         commit, attempt, ids = self.select()
-        self.assertEqual((COMMIT, 3, 6), (commit, attempt, len(ids)))
+        self.assertEqual((COMMIT, 3, 2 * len(full.HOSTS)), (commit, attempt, len(ids)))
         self.items[-1]["name"] = self.items[-1]["name"][:-1] + "2"
         with self.assertRaisesRegex(signing.SigningError, "latest attempt"):
             self.select()

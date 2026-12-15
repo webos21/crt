@@ -24,7 +24,7 @@ and verify the public bytes before updating the consumer lock.
 | `host-tools.yml` | manual | assembles and replays the independent host-tools bundle | nothing (artifacts only) |
 | `sdk-integration.yml` | SDK-relevant push to `main`, weekly, manual | builds `crt-dev-release` on Linux x86_64/aarch64, macOS/arm64 and Windows/x64 and arm64, verifies the asset set from its bytes, runs the extracted archive as an external consumer with the producer checkout hidden | nothing (14-day artifacts) |
 | `sdk-release.yml` | manual, `dry_run` default true | plan -> package -> verify -> approval-gated draft | no public release; non-rehearsals issue a stage receipt |
-| `sdk-full-ci.yml` | manual on `main` | builds `crt-full-release` and replays the extracted `06-web` archive on each native host | nothing (14-day payload and verification artifacts) |
+| `sdk-full-ci.yml` | manual on `main` and Linux arm64 qualification branches | builds the Full SDK and replays the extracted `06-web` archive on each target | 14-day payload and verification artifacts |
 | `sdk-full-release.yml` | manual on `main`, `dry_run` default true | selects a qualified Full SDK CI attempt and stages its exact bytes under approval | a draft and, for a non-rehearsal run, a stage receipt |
 | `finalize-release.yml` | manual, eligible stage run ID | load the stage receipt, approve, verify all detached signatures and exact assets | the verified release with the draft's prerelease setting, without making it latest |
 
@@ -231,19 +231,22 @@ environment. Consumer pin promotion follows independent public-byte verification
 
 1. On `main`, run **Full SDK CI**. The default version is
    `v0.6.0-full.ci.<run_id>.<run_attempt>`. Check build time and recorded
-   disk use on Linux x64, macOS arm64 and Windows x64 before scheduling regular
-   runs. The Linux runner uses a virtual Wayland output for the producer's
-   graphical checks. Native desktop IME and Linux/arm64 cross packaging have
-   their own acceptance records.
+   disk use on each target before scheduling regular runs. The Linux
+   producers use a virtual Wayland output for their graphical checks.
+   For Linux arm64, the native runner builds Dev and `05-ui`, the Linux
+   x64 runner cross-builds `06-web`, and a fresh Linux arm64 runner verifies
+   the extracted Full SDK. Select `linux-arm64` to exercise just this path
+   with a CI version.
 2. Commit reviewed Full release notes using the
    [Full SDK template](../releases/full_sdk_release_notes_template.md).
    Dispatch **Full SDK CI** with `release_candidate=true` and the chosen
    serial. Every host embeds `v0.6.0`. The GitHub tags are
-   `v0.6.0+full.linux.x64`, `v0.6.0+full.macos.arm64` and
-   `v0.6.0+full.windows.x64`, followed by `.2` or higher for a replacement.
+   `v0.6.0+full.linux.x64`, `v0.6.0+full.linux.arm64`,
+   `v0.6.0+full.macos.arm64` and `v0.6.0+full.windows.x64`,
+   followed by `.2` or higher for a replacement.
    The source recipes and source offer use the same tag. The committed WebKit
    pin must pass the live advisory check and the existing Web release policy.
-   If a run needs a retry, rerun all jobs so the three payload and receipt
+   If a run needs a retry, rerun all jobs so all payload and receipt
    pairs come from the same attempt.
 3. Run **Full SDK release** with the successful CI run ID, one native host,
    the matching serial and the notes path at the producer SHA. Review the run,

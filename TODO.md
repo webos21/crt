@@ -86,10 +86,17 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 [CLI P2](https://github.com/webos21/crt-cli/blob/main/TODO.md#p2--full-sdk-060-consumer) ·
 [VS Code VF06](https://github.com/webos21/crt-vscode/blob/main/TODO.md#vf06--full-sdk-060-editor-replay)
 
-- [ ] **SDK-02.3** Add a GitHub Actions build and protected release flow
-  for Full SDK 0.6.0. Native scope is Linux x64, macOS arm64 and Windows x64.
-  Linux arm64 Web remains an x86_64 cross target.
-  - [ ] **SDK-02.3b** Rehearse the [protected draft](.github/workflows/sdk-full-release.yml)
+- [ ] **SDK-02.3** Qualify and rehearse the protected Full SDK 0.6.0 release
+  across Linux x64/arm64, macOS arm64 and Windows x64/arm64.
+  - [ ] **SDK-02.3c** Add Linux arm64 to Full SDK CI. Build the cumulative
+    ARM64 predecessor on Linux arm64, cross-build `06-web` on Linux x64,
+    and verify the extracted archive and CRTUI/Web execution on a fresh
+    Linux arm64 runner.
+  - [ ] **SDK-02.3d** Add Windows arm64 to Full SDK CI. Qualify the
+    `06-web` build-host tools, target packaging and extracted CRTUI/Web
+    execution on Windows arm64.
+  - [ ] **SDK-02.3b** After both ARM64 targets pass, rehearse the
+    [protected draft](.github/workflows/sdk-full-release.yml)
     from qualified CI bytes. Complete the offline signature and public download
     gates with the owner-approved publication.
   [Workflow and evidence](docs/acceptance/release_qualification.md#full-sdk-github-actions-sdk-023).

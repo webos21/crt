@@ -23,8 +23,8 @@ import release_signing as signing
 ROOT = Path(__file__).resolve().parent.parent
 STAGE = "06-web"
 SOURCE_STAGES = ("02-cxx", "03-gfx-simple", "04-gfx-media", "05-ui", STAGE)
-HOSTS = ("linux-x64", "macos-arm64", "windows-x64")
-CI_PATH = ".github/workflows/sdk-full.ci.yml"
+HOSTS = ("linux-x64", "linux-arm64", "macos-arm64", "windows-x64")
+CI_PATH = ".github/workflows/sdk-full-ci.yml"
 RECEIPT = "full-sdk-verification.json"
 NATIVE_CHECKS = ["crtui-render", "crtweb-browser"]
 
@@ -245,7 +245,7 @@ def artifact_ids(repo, run_id):
                 continue
             signing.require(name not in ids and not item["expired"], f"{name}: duplicate or expired artifact")
             ids[name] = signing.number(item["id"], "artifact ID")
-    signing.require(ids.keys() == wanted, "the latest attempt needs payload and verification artifacts for all three hosts")
+    signing.require(ids.keys() == wanted, "the latest attempt needs payload and verification artifacts for every Full SDK target")
     signing.require(len(set(ids.values())) == len(ids), "duplicate Full SDK CI artifact ID")
     return sdk_publish.require_commit(run["head_sha"]), attempt, ids
 
