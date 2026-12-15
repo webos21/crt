@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Classify packaged binary dependencies against the SDK manifest."""
 
+import os
+import struct
+from collections.abc import Collection
+from functools import cache
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from crt_elf import interpreter, needed_libraries
+from crt_elf import DT_RPATH, DT_RUNPATH, interpreter, needed_libraries, runtime_paths
 from crt_pe import imported_libraries
 from crt_pe import is_executable as pe_is_executable
 from crt_macho import MH_MAGIC, MH_MAGIC_64
@@ -11,9 +15,6 @@ from crt_macho import dependencies as macho_dependencies
 from crt_macho import dylib_id as macho_dylib_id
 from crt_macho import rpaths as macho_rpaths
 from crt_macho import is_executable as macho_is_executable
-
-import struct
-
 
 def binary_dependencies(path: Path, target_os: str) -> list[str]:
     if target_os == "linux":
@@ -86,7 +87,7 @@ def _is_target_binary(path: Path, target_os: str) -> bool:
 _SHARED_LIBC = {"linux": "libc.so", "windows": "libc.dll"}
 
 
-def mixed_runtime_executables(dist: Path, target_os: str) -> list[str]:
+def mixed_runtime_executables(dist: Path, target_os: str, external: Collection[str] = ()) -> list[str]:
     """Executables that load the shared CRT libc through a packaged library without linking it themselves.
 
     Such an executable carries its own static libc, so the process has two copies of the allocator, the pthread
@@ -95,28 +96,54 @@ def mixed_runtime_executables(dist: Path, target_os: str) -> list[str]:
     libc = _SHARED_LIBC.get(target_os)
     if libc is None:
         return []
+    dist = dist.absolute()
     normalize = str.lower if target_os == "windows" else str
     binaries = {path: [normalize(name) for name in binary_dependencies(path, target_os)]
                 for path in dist.rglob("*") if path.is_file() and _is_target_binary(path, target_os)}
-    packaged: dict[str, set[str]] = {}
-    for path, dependencies in binaries.items():
-        packaged.setdefault(normalize(path.name), set()).update(dependencies)
+    packaged: dict[str, list[Path]] = {}
+    for path in binaries:
+        packaged.setdefault(normalize(path.name), []).append(path)
+    overlapping = set(external).intersection(packaged) if target_os == "linux" else set()
+
+    @cache
+    def search_dirs(path):
+        if not overlapping:
+            return (), ()
+
+        def expand(entries):
+            origin = str(path.parent)
+            return tuple(Path(os.path.normpath(value.replace("${ORIGIN}", origin).replace("$ORIGIN", origin)))
+                         for entry in entries for value in entry.split(":") if value)
+
+        return (expand(runtime_paths(path, tags=(DT_RPATH,))),
+                expand(runtime_paths(path, tags=(DT_RUNPATH,))))
 
     failures = []
     for path, direct in binaries.items():
         executable = pe_is_executable(path) if target_os == "windows" else interpreter(path) is not None
         if not executable or libc in direct:
             continue
-        pending = [(name, name) for name in direct]
+        pending = [(path, (), None)]
         seen = set()
         while pending:
-            name, through = pending.pop()
-            if name == libc:
+            loader, inherited, through = pending.pop()
+            if loader in seen:
+                continue
+            seen.add(loader)
+            if libc in binaries[loader]:
                 failures.append(f"{path.relative_to(dist).as_posix()} -> {through}")
                 break
-            if name not in seen:
-                seen.add(name)
-                pending.extend((dependency, through) for dependency in packaged.get(name, ()))
+            rpath, runpath = search_dirs(loader)
+            inherited = inherited if runpath else rpath + inherited
+            for name in binaries[loader]:
+                candidates = packaged.get(name, ())
+                if name in overlapping:
+                    # The system library and a private package image can share a soname.
+                    # Only follow the private image when the requesting ELF can reach it.
+                    selected = next((directory / name for directory in runpath or inherited
+                                     if directory / name in candidates), None)
+                    candidates = (selected,) if selected is not None else ()
+                pending.extend((candidate, inherited, through or name) for candidate in candidates)
     return sorted(failures)
 
 
@@ -205,7 +232,7 @@ def validate_binary_dependencies(dist: Path, manifest: dict) -> None:
                         "@loader_path/@executable_path RPATH (stale after any future move)")
     if failures:
         raise SystemExit("unresolved packaged binary dependencies:\n  " + "\n  ".join(failures))
-    mixed = mixed_runtime_executables(dist, target_os)
+    mixed = mixed_runtime_executables(dist, target_os, external)
     if mixed:
         raise SystemExit("executables with a static libc that also load the shared one (link the shared "
                          "runtime, or only static libraries):\n  " + "\n  ".join(mixed))
