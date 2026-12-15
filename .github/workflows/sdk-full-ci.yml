@@ -142,7 +142,8 @@ jobs:
               }
             }
           }
-          $env:PERL5LIB = & (Join-Path $gitTools 'cygpath.exe') -m -- $overlay
+          # POSIX Perl splits PERL5LIB at colons, including a Windows drive colon.
+          $env:PERL5LIB = & (Join-Path $gitTools 'cygpath.exe') -u -- $overlay
           & $gitPerl @required
           if ($LASTEXITCODE -ne 0) { throw 'Git POSIX Perl could not load the OpenSSL host modules' }
           Add-Content $env:GITHUB_ENV "CRT_WEB_HOST_PERL_LIB=$overlay"
