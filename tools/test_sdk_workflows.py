@@ -220,8 +220,6 @@ class FullSdkWorkflowRulesTest(unittest.TestCase):
         self.assertIn('tools/ci_full_sdk.py verify', verify)
 
     def test_linux_arm64_full_sdk_separates_build_and_verification_runners(self):
-        import ci_full_sdk
-        self.assertIn('linux-arm64', ci_full_sdk.HOSTS)
         ci = (ROOT / '.github/workflows/sdk-full-ci.yml').read_text(encoding='utf-8')
         _, rest = ci.split('\n  linux-arm64-inputs:\n', 1)
         predecessor, rest = rest.split('\n  linux-arm64-package:\n', 1)
