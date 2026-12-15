@@ -613,9 +613,12 @@ def package_provenance(asset, staged, tree, sources, ordered, manifest, report, 
     # The offer inherited from 05-ui covers FFmpeg only; this stage also ships WebKit, so it is rendered again
     # from the SDK's own recipes (the asset carries the template and the release-time values).
     version = (staged / "VERSION").read_text(encoding="utf-8").strip()
+    config = crt_source_offer.load_config(asset)
+    stage_recipe = json.loads((staged / "stages/recipes/06-web.json").read_text(encoding="utf-8"))
+    source = stage_recipe["source"]
     offer = crt_source_offer.install_offer(staged, crt_source_offer.render_offer(
-        asset, crt_source_offer.load_config(asset), "06-web", version,
-        crt_source_offer.components_from_sdk(staged, "06-web"), recipe["product_source"]["commit"]))
+        asset, config, "06-web", version, crt_source_offer.components_from_sdk(staged, "06-web"),
+        source["source_commit"], download_tag=crt_source_offer.source_download_tag(config, source, version)))
     for dependency in deps:
         if dependency["name"] in ("webkit", "ffmpeg") and offer not in dependency["notices"]:
             dependency["notices"].append(offer)

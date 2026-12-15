@@ -130,8 +130,20 @@ def release_url(config: dict, version: str) -> str:
     return f"{config['repository_url']}/releases/tag/{version}"
 
 
+def source_download_tag(config: dict, source: dict, version: str) -> str:
+    """Read the GitHub publication tag from the executed source recipe."""
+    prefix = config["repository_url"].rstrip("/") + "/releases/download/"
+    url = source["url"]
+    if url.startswith(prefix):
+        tag, separator, archive = url[len(prefix):].partition("/")
+        if separator and archive == source["archive"] and re.fullmatch(
+                re.escape(version) + r"(\+[A-Za-z0-9.-]+)?", tag):
+            return tag
+    return version
+
+
 def render_offer(root: Path, config: dict, stage: str, version: str, components: list,
-                 commit: str | None = None) -> str:
+                 commit: str | None = None, *, download_tag: str | None = None) -> str:
     """The generated text; raises if the template or the inputs leave anything unresolved."""
     if not components:
         raise ValueError(f"stage {stage} has no LGPL component; no source offer is generated")
@@ -145,7 +157,7 @@ def render_offer(root: Path, config: dict, stage: str, version: str, components:
                  f"{config['repository_url']}" + (f" at commit `{commit}`." if commit else "."))
     else:
         where = (f"The corresponding-source bundle `crt-{version}-corresponding-source.tar.xz` is published with "
-                 f"this SDK on its release page, {release_url(config, version)}"
+                 f"this SDK on its release page, {release_url(config, download_tag or version)}"
                  + (f" (release commit `{commit}`)." if commit else "."))
     parts = []
     for item in components:
@@ -234,14 +246,14 @@ def bundle_name(version: str) -> str:
 
 
 def build_bundle(root: Path, config: dict, version: str, output_dir: Path, components: list,
-                 allow_dirty: bool = False) -> Path:
+                 allow_dirty: bool = False, *, download_tag: str | None = None) -> Path:
     """The tracked files of HEAD plus CORRESPONDING-SOURCE.json, as <output_dir>/crt-<version>-corresponding-source.tar.xz."""
     if git(root, "status", "--porcelain") and not allow_dirty:
         raise ValueError("the working tree has uncommitted changes; the bundle would not match the commit")
     commit = git(root, "rev-parse", "HEAD")
     manifest = {
         "format": 1, "version": version, "repository": config["repository_url"], "commit": commit,
-        "release": None if version == "development" else release_url(config, version),
+        "release": None if version == "development" else release_url(config, download_tag or version),
         "offer": {"issue_tracker": config["issue_tracker_url"], "years": config["offer_years"]},
         "upstream_archives": [{"name": item["name"], "version": item["version"], **item["archive"],
                                "license": item["license"], "carried_patches": item["patches"],

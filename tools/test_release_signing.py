@@ -226,6 +226,11 @@ class FinalizeFlow(unittest.TestCase):
         self.receipt = None
         self.refuse("no receipt artifact")
 
+    def test_full_staging_workflow_can_issue_an_eligible_receipt(self):
+        self.run_meta["path"] = ".github/workflows/sdk-full-release.yml@main"
+        result = signing.stage_receipt(self.repo, "123", self.work / "full-receipt")
+        self.assertEqual(result, self.receipt)
+
     def test_stale_receipt(self):
         self.receipt["attempt"] = 1
         self.refuse("receipt is for another run")

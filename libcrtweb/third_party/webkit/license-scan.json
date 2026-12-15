@@ -2,16 +2,16 @@
   "schema": 1,
   "source": {
     "role": "PlatformCRT product source",
-    "commit": "32717fabcb9dcad9aa00a54ef1f23e41ee64e849",
-    "tree": "952d1a2ab51b8c902861f5f3da1a3726b6b106b8",
+    "commit": "9210bc95b3f361491b2e5db814b4a6882807c7e0",
+    "tree": "e4ce64151cb457aa72ff9b1b6cf527a4810cc72c",
     "scanned_paths": [
       "Source"
     ]
   },
   "method": "tools/scan_webkit_headers.py: first 8 KiB of every file; SPDX tag, else standard license texts; never guessed (unmatched copyright text is 'unclassified-with-copyright')",
-  "files_scanned": 69600,
+  "files_scanned": 69603,
   "by_class": {
-    "BSD-2-Clause": 25047,
+    "BSD-2-Clause": 25050,
     "BSD-3-Clause": 19553,
     "no-license-header": 13038,
     "Apache-2.0": 3533,
@@ -87,7 +87,7 @@
       "no-license-header": 1
     },
     "JavaScriptCore": {
-      "BSD-2-Clause": 3291,
+      "BSD-2-Clause": 3293,
       "no-license-header": 201,
       "LGPL-2+": 197,
       "BSD-3-Clause": 104,
@@ -220,7 +220,7 @@
       "LGPL-2": 1
     },
     "WTF": {
-      "BSD-2-Clause": 704,
+      "BSD-2-Clause": 705,
       "Unicode-ICU": 198,
       "LGPL-2+": 99,
       "BSD-3-Clause": 82,
@@ -234,7 +234,7 @@
       "LGPL-2": 1
     },
     "WebCore": {
-      "BSD-2-Clause": 12110,
+      "BSD-2-Clause": 12108,
       "LGPL-2+": 2045,
       "BSD-3-Clause": 1092,
       "no-license-header": 336,
@@ -269,7 +269,7 @@
       "MIT": 3
     },
     "WebKit": {
-      "BSD-2-Clause": 5953,
+      "BSD-2-Clause": 5955,
       "LGPL-2+": 672,
       "no-license-header": 182,
       "LGPL-2.1+": 42,

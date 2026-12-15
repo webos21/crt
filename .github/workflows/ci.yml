@@ -319,6 +319,7 @@ jobs:
         if: matrix.name == 'linux-amd64'
         run: |
           python -m unittest discover -s tools -p test_ci_sdk_publish.py
+          python -m unittest discover -s tools -p test_ci_full_sdk.py
           python -m unittest discover -s tools -p test_release_signing.py
           python -m unittest tools.test_sdk_workflows
 

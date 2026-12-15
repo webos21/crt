@@ -1,10 +1,9 @@
-# Dev SDK CI and Release Workflows
+# SDK CI and Release Workflows
 
-This guide owns how GitHub Actions builds, verifies and (later) publishes the **Development SDK** of this repository. The
-contract of the SDK itself is the [SDK development contract](../design/sdk_development_contract.md); evidence of what actually ran
-is in [release qualification](../acceptance/release_qualification.md) and the [SDK acceptance](../acceptance/sdk_split_acceptance.md).
-The completed work and its order are in [HISTORY](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L1010-L1021); the Full SDK follow-up is in [TODO](../../TODO.md#sdk-workflow-beyond-the-first-preview). Full SDK delivery is a later,
-separate step that reuses this flow.
+GitHub Actions qualifies the Development and Full SDKs through separate producer
+workflows. Both use the protected draft and offline signature procedure. See the
+[SDK development contract](../design/sdk_development_contract.md) and the
+recorded [release qualification](../acceptance/release_qualification.md).
 
 ## Roles and who builds what
 
@@ -25,6 +24,8 @@ and verify the public bytes before updating the consumer lock.
 | `host-tools.yml` | manual | assembles and replays the independent host-tools bundle | nothing (artifacts only) |
 | `sdk-integration.yml` | SDK-relevant push to `main`, weekly, manual | builds `crt-dev-release` on Linux x86_64/aarch64, macOS/arm64 and Windows/x64 and arm64, verifies the asset set from its bytes, runs the extracted archive as an external consumer with the producer checkout hidden | nothing (14-day artifacts) |
 | `sdk-release.yml` | manual, `dry_run` default true | plan -> package -> verify -> approval-gated draft | no public release; non-rehearsals issue a stage receipt |
+| `sdk-full-ci.yml` | manual on `main` | builds `crt-full-release` and replays the extracted `06-web` archive on each native host | nothing (14-day payload and verification artifacts) |
+| `sdk-full-release.yml` | manual on `main`, `dry_run` default true | selects a qualified Full SDK CI attempt and stages its exact bytes under approval | a draft and, for a non-rehearsal run, a stage receipt |
 | `finalize-release.yml` | manual, eligible stage run ID | load the stage receipt, approve, verify all detached signatures and exact assets | the verified release with the draft's prerelease setting, without making it latest |
 
 `main` is protected by the repository ruleset `main requires CI gate` (the same shape as crt-cli's): the branch cannot be deleted or force-pushed and the
@@ -225,6 +226,41 @@ for all six assets, then dispatch `finalize-release.yml` with the stage run ID.
 Staging and finalization each require approval in the main-only `release`
 environment. Consumer pin promotion follows independent public-byte verification.
 
+
+## Qualifying and releasing a Full SDK
+
+1. On `main`, run **Full SDK CI**. The default version is
+   `v0.6.0-full.ci.<run_id>.<run_attempt>`. Check build time and recorded
+   disk use on Linux x64, macOS arm64 and Windows x64 before scheduling regular
+   runs. The Linux runner uses a virtual Wayland output for the producer's
+   graphical checks. Native desktop IME and Linux/arm64 cross packaging have
+   their own acceptance records.
+2. Commit reviewed Full release notes using the
+   [Full SDK template](../releases/full_sdk_release_notes_template.md).
+   Dispatch **Full SDK CI** with `release_candidate=true` and the chosen
+   serial. Every host embeds `v0.6.0`. The GitHub tags are
+   `v0.6.0+full.linux.x64`, `v0.6.0+full.macos.arm64` and
+   `v0.6.0+full.windows.x64`, followed by `.2` or higher for a replacement.
+   The source recipes and source offer use the same tag. The committed WebKit
+   pin must pass the live advisory check and the existing Web release policy.
+   If a run needs a retry, rerun all jobs so the three payload and receipt
+   pairs come from the same attempt.
+3. Run **Full SDK release** with the successful CI run ID, one native host,
+   the matching serial and the notes path at the producer SHA. Review the run,
+   commit, tag and native evidence before approving the `release` job.
+   It stages the already verified CI bytes. The default `dry_run=true`
+   creates a rehearsal draft without a finalization receipt. Clear an
+   abandoned rehearsal draft before staging that tag again.
+4. For an approved publication use `dry_run=false`. Attach one offline
+   `<asset>.sig` for every staged asset, including the manifest and
+   checksums. Run **Finalize signed release** with the Full staging run ID.
+   Approve the protected finalization job. It checks the signatures and
+   draft identity, publishes as a non-latest release and re-verifies the
+   downloads without credentials.
+
+Record the retained CI and staging receipts in
+[release qualification](../acceptance/release_qualification.md#full-sdk-github-actions-sdk-023).
+CLI and VS Code adoption use their own reviewed producer identities.
 
 ## Releasing Host Tools 0.6.0
 

@@ -391,7 +391,8 @@ def prepare(dist_root: Path, version: str, output_dir: Path,
             bundle_stage = "06-web" if "06-web" in stages else "04-gfx-media"
             bundle = crt_source_offer.build_bundle(
                 REPO_ROOT, crt_source_offer.load_config(REPO_ROOT), version, output_dir,
-                crt_source_offer.components_from_root(REPO_ROOT, bundle_stage, True), allow_dirty)
+                crt_source_offer.components_from_root(REPO_ROOT, bundle_stage, True), allow_dirty,
+                download_tag=download_tag)
             assets[bundle.name] = {"name": bundle.name, "kind": "corresponding-source"}
         for entry in assets.values():
             path = output_dir / entry["name"]

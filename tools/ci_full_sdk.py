@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""Verify native Full SDK CI artifacts and stage a protected release draft."""
+import argparse
+import json
+import lzma
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+
+import ci_sdk_publish as sdk_publish
+import ci_sdk_release as sdk_verify
+from crt_dev_profile import SIDECAR
+import crt_source_offer
+import prepare_release_assets as release
+import release_signing as signing
+
+ROOT = Path(__file__).resolve().parent.parent
+STAGE = "06-web"
+SOURCE_STAGES = ("02-cxx", "03-gfx-simple", "04-gfx-media", "05-ui", STAGE)
+HOSTS = ("linux-x64", "macos-arm64", "windows-x64")
+CI_PATH = ".github/workflows/sdk-full.ci.yml"
+RECEIPT = "full-sdk-verification.json"
+NATIVE_CHECKS = ["crtui-render", "crtweb-browser"]
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def identity(host, serial, version):
+    signing.require(host in HOSTS, "unsupported native Full SDK host")
+    dev = sdk_publish.names(host, serial)
+    release.validate_version(version)
+    signing.require(version == dev["version"] or version.startswith(dev["version"] + "-full.ci."),
+                    "unsupported Full SDK version")
+    tag = dev["tag"].replace("+", "+full.", 1) if version == dev["version"] else version
+    release.validate_download_tag(version, tag)
+    os_name, arch = dev["os"], dev["arch"]
+    return {
+        "host": host, "version": version, "tag": tag, "target": {"os": os_name, "arch": arch},
+        "archive": release.archive_base_name(version, os_name, arch, STAGE) + release.archive_suffix(os_name),
+        "manifest": f"release-manifest-{os_name}-{arch}.json",
+        "sums": release.checksum_file_name(os_name, arch),
+    }
+
+
+def expected_assets(info):
+    version, os_name = info["version"], info["target"]["os"]
+    return {
+        info["archive"]: "sdk",
+        crt_source_offer.bundle_name(version): "corresponding-source",
+        **{f"crt-{version}-{os_name}-{stage}-source.tar.xz": "stage-source" for stage in SOURCE_STAGES},
+    }
+
+
+def byte_inventory(assets, info, commit):
+    """Derive the exact publishable inventory independently of the upload step."""
+    kinds = expected_assets(info)
+    paths = {path.name: path for path in assets.iterdir()}
+    signing.require(paths.keys() == kinds.keys() | {info["manifest"], info["sums"]},
+                    "unexpected Full SDK release file set")
+    for path in paths.values():
+        signing.require(path.is_file() and not path.is_symlink(), f"{path.name}: expected a regular file")
+    manifest = read_json(paths[info["manifest"]])
+    signing.require(manifest["host"] == info["target"] and manifest["version"] == info["version"]
+                    and manifest["commit"] == commit and manifest["working_tree_dirty"] is False,
+                    "Full SDK manifest has the wrong target, version or clean producer commit")
+    if info["version"] == sdk_publish.SDK_VERSION:
+        signing.require(manifest["web_release"]["development_candidate"] is False,
+                        "the Web payload is still a development candidate")
+    entries = {item["name"]: item for item in manifest["assets"]}
+    signing.require(entries.keys() == kinds.keys() and len(entries) == len(manifest["assets"]),
+                    "Full SDK manifest asset set differs from the expected set")
+    sdk = entries[info["archive"]]
+    signing.require(sdk.get("stage") == STAGE and all(sdk.get(key) == value for key, value in info["target"].items()),
+                    "release manifest must identify one native 06-web SDK")
+    problems = sdk_verify.Problems()
+    sums = sdk_verify.parse_sums(paths[info["sums"]], problems)
+    signing.require(not problems and sums.keys() == kinds.keys(), "SHA256SUMS differs from the asset set")
+    result = {}
+    for name, path in sorted(paths.items()):
+        pin = {"size": path.stat().st_size, "sha256": sdk_verify.sha256_file(path)}
+        if name in kinds:
+            entry = entries[name]
+            signing.require(entry.get("kind") == kinds[name] and entry.get("size") == pin["size"]
+                            and entry.get("sha256") == sums[name] == pin["sha256"],
+                            f"{name}: manifest, checksums and file bytes differ")
+        result[name] = pin
+    return result
+
+
+def archive_json(archive, name, *, first=False):
+    # Source-stage metadata is its first entry. Avoid decompressing the source
+    # payload a second time just to read that record.
+    with tarfile.open(archive, "r|xz") as bundle:
+        for member in bundle:
+            if member.name == name:
+                signing.require(member.isfile() and member.size <= (1 << 20),
+                                f"{archive.name}: invalid {name}")
+                return json.load(bundle.extractfile(member))
+            if first:
+                break
+    raise signing.SigningError(f"{archive.name}: {name} is missing")
+
+
+def verify_extracted(sdk, assets, info, commit):
+    manifest, sources = release.check_sdk(sdk, STAGE, info["version"], assets, download_tag=info["tag"])
+    signing.require(manifest["target"] == info["target"] and manifest.get("source_commit") == commit
+                    and not (sdk / SIDECAR).exists(),
+                    "extracted SDK does not identify the expected Full producer and target")
+    expected_source_names = {name for name, kind in expected_assets(info).items() if kind == "stage-source"}
+    signing.require({path.name for path in sources} == expected_source_names, "incomplete Full stage-source chain")
+    config = crt_source_offer.load_config(ROOT)
+    for stage in SOURCE_STAGES:
+        recipe = read_json(sdk / "stages" / "recipes" / f"{stage}.json")
+        source = recipe["source"]
+        expected = f"crt-{info['version']}-{info['target']['os']}-{stage}-source.tar.xz"
+        expected_url = f"{config['repository_url']}/releases/download/{info['tag']}/{expected}"
+        signing.require(recipe["output_stage"] == stage and recipe["target"] == {"os": info["target"]["os"]}
+                        and source["archive"] == expected and source["url"] == expected_url
+                        and source["source_commit"] == commit, f"{stage}: inconsistent source recipe")
+        metadata = archive_json(assets / expected, "stage.json", first=True)
+        signing.require(metadata["stage"] == stage and metadata["target"] == recipe["target"]
+                        and metadata["source_commit"] == commit and metadata["working_tree_dirty"] is False,
+                        f"{stage}: source asset must come from the same clean producer commit")
+        if stage == STAGE:
+            signing.require(source["sha256"] == manifest["built_from"]["source_sha256"],
+                            "06-web does not identify the source archive it was built from")
+    version = info["version"]
+    bundle = archive_json(assets / crt_source_offer.bundle_name(version),
+                          f"crt-{version}/CORRESPONDING-SOURCE.json")
+    release_url = crt_source_offer.release_url(config, info["tag"])
+    signing.require(bundle["version"] == version and bundle["commit"] == commit and bundle["release"] == release_url
+                    and bundle["repository"] == config["repository_url"]
+                    and release_url in (sdk / crt_source_offer.OFFER_RELATIVE).read_text(encoding="utf-8"),
+                    "corresponding source bundle and SDK offer must identify this release")
+    components = crt_source_offer.components_from_sdk(sdk, STAGE)
+    signing.require(components == crt_source_offer.components_from_root(ROOT, STAGE, True),
+                    "the extracted dependency pins differ from the producer's recipes")
+    installed_pins = {item["name"]: (item["version"], item["archive"]) for item in components}
+    bundle_pins = {item["name"]: (item["version"], {key: item.get(key) for key in ("url", "sha256", "size")})
+                   for item in bundle["upstream_archives"]}
+    signing.require(installed_pins.keys() == {"FFmpeg", "WPE WebKit"} and installed_pins == bundle_pins,
+                    "corresponding source upstream pins differ from the installed SDK")
+    web = manifest["web_runtime"]
+    correspondence = read_json(sdk / "share/crt/web-source-correspondence.json")
+    product = next(item for item in components if item["name"] == "WPE WebKit")
+    signing.require(correspondence["source_commit"] == product["commit"]
+                    and correspondence["stage_source_sha256"] == manifest["built_from"]["source_sha256"],
+                    "Web source correspondence differs from the product commit or 06-web source archive")
+    package_decision = read_json(assets / info["manifest"])["web_release"]
+    signing.require(package_decision == {
+        "development_candidate": web["development_candidate"],
+        "reasons": web["release_decision"]["reasons"], "approval": web["release_decision"]["approval"],
+    }, "Web release decision differs from the extracted SDK")
+
+
+def native_smoke(sdk, work, target):
+    from build_stage_05_ui import runtime_env
+
+    raw_machine = platform.machine().lower()
+    machine = {"amd64": "x86_64", "arm64": "aarch64"}.get(raw_machine, raw_machine)
+    system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)
+    signing.require(target == {"os": system, "arch": machine}, "native smoke must run on the SDK target")
+    work.mkdir()
+    ui = work / "ui"
+    ui.mkdir()
+    for name in ("render_test.c", "encoded_images.h"):
+        shutil.copyfile(ROOT / "libcrtui/tests" / name, ui / name)
+    env = runtime_env(sdk, read_json(sdk / "manifest.json"))
+    windows = system == "windows"
+    wrapper = sdk / "tools" / ("crt-cc.cmd" if windows else "crt-cc")
+    program = ui / ("render.exe" if windows else "render")
+    with (ui / "build.log").open("w") as log:
+        subprocess.run([str(wrapper), "render_test.c", str(sdk / "lib/libcrtui.a"),
+                        "-o", str(program)], cwd=ui, env=env, stdout=log, stderr=subprocess.STDOUT,
+                       timeout=120, check=True)
+    with (ui / "run.log").open("w") as log:
+        subprocess.run([str(program)], cwd=ui, env=env, stdout=log, stderr=subprocess.STDOUT,
+                       timeout=120, check=True)
+    signing.require("crtui_render_test: ok pixels=pass" in (ui / "run.log").read_text(encoding="utf-8"),
+                    "CRTUI smoke did not report rendered pixels")
+    web_build = work / "browser"
+    with (work / "browser-build.log").open("w") as log:
+        subprocess.run(["cmake", "-S", str(sdk / "examples/web-browser"), "-B", str(web_build),
+                        "-G", "Ninja", f"-DCMAKE_TOOLCHAIN_FILE={(sdk / 'crt-toolchain.cmake').as_posix()}"],
+                       cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=120, check=True)
+        subprocess.run(["cmake", "--build", str(web_build), "--parallel", "2"],
+                       cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=240, check=True)
+    browser = web_build / ("crtweb_browser.exe" if windows else "crtweb_browser")
+    subprocess.run([sys.executable, str(ROOT / "tools/test_stage_06_browser.py"), "--sdk-root", str(sdk),
+                    "--program", str(browser), "--output", str(work / "web")],
+                   cwd=work, timeout=240, check=True)
+
+
+def build_receipt(args):
+    commit = sdk_publish.require_commit(args.commit)
+    info = identity(args.host, args.serial, args.version)
+    files = byte_inventory(args.assets, info, commit)
+    args.work.mkdir(parents=True)
+    problems = sdk_verify.Problems()
+    signing.require(sdk_verify.extract(args.assets / info["archive"], args.work, STAGE, problems,
+                                       max_entries=100000, max_bytes=8 << 30, max_file_bytes=2 << 30),
+                    "Full SDK extraction failed: " + "; ".join(problems))
+    sdk = args.work / STAGE
+    verify_extracted(sdk, args.assets, info, commit)
+    inventory = sdk_verify.inventory(sdk)
+    native_smoke(sdk, args.work / "smoke", info["target"])
+    receipt = {
+        "format": 1, "profile": "full", "stage": STAGE, "identity": info, "commit": commit,
+        "run_id": signing.number(args.run_id, "CI run ID"),
+        "attempt": signing.number(args.attempt, "CI attempt"),
+        "native_checks": NATIVE_CHECKS, "assets": files, **inventory,
+    }
+    with args.receipt.open("x", encoding="utf-8") as stream:
+        json.dump(receipt, stream, indent=2)
+        stream.write("\n")
+    print(f"{info['host']}: verified 06-web archive, source assets and native UI/Web consumers")
+    print(f"Full SDK content SHA-256: {receipt['content_sha256']}")
+
+
+def artifact_ids(repo, run_id):
+    run_id = signing.number(run_id, "CI run ID")
+    run = signing.api(repo, f"actions/runs/{run_id}")
+    path, _, ref = run["path"].partition("@")
+    signing.require(run["id"] == run_id and path == CI_PATH and ref in ("", "main", "refs/heads/main")
+                    and run["head_repository"]["full_name"] == repo and run["head_branch"] == "main"
+                    and run["event"] == "workflow_dispatch" and run["status"] == "completed"
+                    and run["conclusion"] == "success",
+                    "expected a successful Full SDK CI dispatch from this repository's main")
+    attempt = signing.number(run["run_attempt"], "CI attempt")
+    wanted = {f"full-sdk-{kind}-{host}-{attempt}" for host in HOSTS for kind in ("assets", "verified")}
+    pages = signing.api(repo, f"actions/runs/{run_id}/artifacts?per_page=100", "--paginate", "--slurp")
+    ids = {}
+    for page in pages:
+        for item in page["artifacts"]:
+            name = item["name"]
+            if name not in wanted:
+                continue
+            signing.require(name not in ids and not item["expired"], f"{name}: duplicate or expired artifact")
+            ids[name] = signing.number(item["id"], "artifact ID")
+    signing.require(ids.keys() == wanted, "the latest attempt needs payload and verification artifacts for all three hosts")
+    signing.require(len(set(ids.values())) == len(ids), "duplicate Full SDK CI artifact ID")
+    return sdk_publish.require_commit(run["head_sha"]), attempt, ids
+
+
+def publication_inputs(args):
+    info = identity(args.host, args.serial, sdk_publish.SDK_VERSION)
+    commit, attempt, ids = artifact_ids(args.repo, args.ci_run)
+    subprocess.run(["git", "merge-base", "--is-ancestor", commit, "refs/remotes/origin/main"],
+                   cwd=ROOT, check=True)
+    notes_path = sdk_publish.require_notes_path(args.notes_file)
+    notes = signing.run("git", "-C", ROOT, "show", f"{commit}:{notes_path}").decode("utf-8")
+    pins = {kind: ids[f"full-sdk-{kind}-{args.host}-{attempt}"] for kind in ("assets", "verified")}
+    return info, commit, attempt, pins, notes
+
+
+def output_plan(args):
+    info, commit, attempt, pins, template = publication_inputs(args)
+    signing.require_approval(args.repo)
+    signing.require(all(token in template for token in sdk_publish.NOTES_TOKENS),
+                    "reviewed Full SDK notes must contain all release note tokens")
+    with tempfile.TemporaryDirectory(prefix="full-sdk-receipt-") as scratch:
+        signing.gh("run", "download", args.ci_run, "--repo", args.repo,
+                   "--name", f"full-sdk-verified-{args.host}-{attempt}", "--dir", scratch)
+        read_receipt(Path(scratch), info, commit, args.ci_run, attempt)
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:
+        for key, value in {"commit": commit, "attempt": attempt, "tag": info["tag"],
+                           "assets_id": pins["assets"], "verified_id": pins["verified"]}.items():
+            print(f"{key}={value}", file=stream)
+    print(f"Stage `{info['tag']}` from `{commit}`, Full SDK CI run `{args.ci_run}` attempt `{attempt}`.")
+
+
+def read_receipt(directory, info, commit, run_id, attempt):
+    signing.require({path.name for path in directory.iterdir()} == {RECEIPT},
+                    "missing or unexpected Full SDK verification receipt")
+    path = directory / RECEIPT
+    signing.require(path.is_file() and not path.is_symlink(), "expected a regular Full SDK verification receipt")
+    receipt = read_json(path)
+    fixed = {"format": 1, "profile": "full", "stage": STAGE, "identity": info, "commit": commit,
+             "run_id": signing.number(run_id, "CI run ID"), "attempt": attempt,
+             "native_checks": NATIVE_CHECKS}
+    signing.require(all(receipt.get(key) == value for key, value in fixed.items())
+                    and signing.SHA.fullmatch(receipt.get("content_sha256", "")),
+                    "receipt must describe the final Full SDK and both native checks for this CI attempt")
+    return receipt
+
+
+def stage_draft(args):
+    info, commit, attempt, pins, template = publication_inputs(args)
+    signing.require((commit, attempt, pins["assets"], pins["verified"]) ==
+                    (args.commit, args.attempt, args.assets_id, args.verified_id),
+                    "the approved CI artifact selection has changed")
+    receipt = read_receipt(args.verified, info, commit, args.ci_run, attempt)
+    files = byte_inventory(args.assets, info, commit)
+    signing.require(receipt["assets"] == files, "downloaded release bytes differ from the qualified CI receipt")
+    signing.require(sdk_publish.gh("release", "view", info["tag"], "--repo", args.repo, check=False).returncode != 0,
+                    "release already exists; choose an unused serial and qualify it in CI")
+    tag, target = info["tag"], info["target"]
+    rendered = sdk_publish.render_notes(
+        template, tag=tag, commit=commit, manifest=files[info["manifest"]],
+        content_sha256=receipt["content_sha256"], assets=[{"name": name, **pin} for name, pin in files.items()],
+        target=f"{target['os']}/{target['arch']}",
+    )
+    notes = args.work.parent / "full-release-notes.md"
+    notes.write_text(rendered, encoding="utf-8")
+    signing.stage(args.repo, tag, commit, f"CRT Full SDK {info['version']} ({target['os']}/{target['arch']})",
+                  notes, [args.assets / name for name in files], args.work, args.receipt, args.dry_run,
+                  prerelease=False)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    verify = commands.add_parser("verify")
+    plan = commands.add_parser("plan")
+    stage = commands.add_parser("stage")
+    for command in (verify, plan, stage):
+        command.add_argument("--host", required=True, choices=HOSTS)
+        command.add_argument("--serial", default="1")
+    for command in (verify, stage):
+        command.add_argument("--assets", required=True, type=Path)
+        command.add_argument("--work", required=True, type=Path)
+        command.add_argument("--receipt", required=True, type=Path)
+        command.add_argument("--commit", required=True)
+        command.add_argument("--attempt", required=True, type=int)
+    verify.add_argument("--version", required=True)
+    verify.add_argument("--run-id", required=True)
+    for command in (plan, stage):
+        command.add_argument("--repo", required=True)
+        command.add_argument("--ci-run", required=True)
+        command.add_argument("--notes-file", required=True)
+    stage.add_argument("--verified", required=True, type=Path)
+    stage.add_argument("--assets-id", required=True, type=int)
+    stage.add_argument("--verified-id", required=True, type=int)
+    stage.add_argument("--dry-run", action="store_true")
+    try:
+        args = parser.parse_args(argv)
+        for name in ("assets", "work", "receipt", "verified"):
+            if hasattr(args, name):
+                setattr(args, name, getattr(args, name).resolve())
+        {"verify": build_receipt, "plan": output_plan, "stage": stage_draft}[args.command](args)
+    except (signing.SigningError, sdk_publish.ReleaseError, release.ReleaseError, OSError,
+            ValueError, KeyError, TypeError, subprocess.SubprocessError,
+            tarfile.TarError, zipfile.BadZipFile, lzma.LZMAError) as error:
+        print(f"Full SDK {args.command}: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

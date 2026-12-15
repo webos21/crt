@@ -80,40 +80,26 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 ### SDK-02 — Full SDK 0.6.0
 
 [CRTUI contract](docs/acceptance/crtui_acceptance.md#extended-crt-owned-widget-api) ·
+[Completed 05-ui native replay (SDK-02.1)](HISTORY.md#complete-the-05-ui-native-replay-sdk-021) ·
 [Full assembly rehearsal](docs/acceptance/release_qualification.md#final-combined-assembly-review-2026-10-28) ·
 [CLI P2](https://github.com/webos21/crt-cli/blob/main/TODO.md#p2--full-sdk-060-consumer) ·
 [VS Code VF06](https://github.com/webos21/crt-vscode/blob/main/TODO.md#vf06--full-sdk-060-editor-replay)
 
-- [ ] **SDK-02.1** Finish the CRT-owned `05-ui` contract and native replay for
-  the expanded widget and rendering surface. Linux x64 has a prior extracted
-  SDK replay. Verify each added capability through CRT headers and preserve
-  the renderer's private namespace.
-  - [x] **SDK-02.1a** Implement in-memory GIF, SVG and Lottie playback and
-    redistribution notices. Linux x64 exercised decode and playback.
-  - [x] **SDK-02.1b** Implement and replay the Windows IME adapter. Linux x64,
-    macOS arm64 and Windows x64 passed with their Korean input methods.
-    [Windows evidence](docs/acceptance/crtui_acceptance.md#windows-x64-replay-and-imm32-input-method-adapter-2026-12-14).
-  - [x] **SDK-02.1c** Add a CRT-owned depth-tested software mesh renderer
-    and verify geometry and UI composition on Linux x64.
-  - [x] **SDK-02.1d** Replay the expanded `05-ui` contract with installed SDKs
-    on Windows x64. Linux x64, macOS arm64 and Windows x64 passed.
-    [Advanced feature evidence](docs/acceptance/crtui_acceptance.md#advanced-assets-ime-and-mesh-rendering-sdk-021).
-- [ ] **SDK-02.2** Refresh the WebKit pin to the verified stable candidate.
-  Qualify cumulative `06-web` source/license evidence, worker and runtime
-  closure, native replay and parity with Dev from the same clean commit.
+- [ ] **SDK-02.2** Qualify cumulative `06-web` on the refreshed WebKit 2.54.5
+  pin. Replay the workers, runtime closure and parity with Dev from the same
+  clean commit.
   Measure runner time and disk before scheduling hosted builds.
   [WebKit source preflight](docs/acceptance/release_qualification.md#full-sdk-webkit-2545-source-preflight-2026-12-14).
 - [ ] **SDK-02.3** Add a GitHub Actions build and protected release flow
   for Full SDK 0.6.0. Native scope is Linux x64, macOS arm64 and Windows x64.
   Linux arm64 Web remains an x86_64 cross target.
-  - [ ] **SDK-02.3a** Add Full SDK CI using `crt-full-release`. Build the
-    cumulative `06-web` archives from the same clean producer commit and
-    verify extracted packages, source correspondence, profile and artifact
-    identity, and native UI/Web consumer execution.
-  - [ ] **SDK-02.3b** Add the Full SDK release gate. Re-verify the qualified
-    artifacts, stage a draft through the protected `release` environment,
-    and require verified offline signatures before publishing the exact
-    approved bytes. Verify the promoted public downloads.
+  - [ ] **SDK-02.3a** Replay [Full SDK CI](.github/workflows/sdk-full-ci.yml)
+    on all three native runners. Record build time, disk use and native
+    extracted SDK evidence.
+  - [ ] **SDK-02.3b** Rehearse the [protected draft](.github/workflows/sdk-full-release.yml)
+    from qualified CI bytes. Complete the offline signature and public download
+    gates with the owner-approved publication.
+  [Workflow and evidence](docs/acceptance/release_qualification.md#full-sdk-github-actions-sdk-023).
 - [ ] **SDK-02.4** Hand off the reviewed profile, stage, capabilities and
   immutable candidate identities to CLI P2. Record public consumer adoption
   after SDK promotion through the linked CLI and editor acceptance records.

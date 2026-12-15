@@ -14,11 +14,12 @@ import re
 import subprocess
 import sys
 import tempfile
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
+from urllib.request import urlopen
 
 PUBLISHER_SPKI = "59218576956e493476bc36f7385d8e01a03ff9b92946a531b013ad3937d43fa2"
 RECEIPT_NAME = "release-stage.json"
-STAGE_WORKFLOWS = {"crt": "sdk-release.yml", "crt-cli": "release.yml"}
+STAGE_WORKFLOWS = {"crt": ("sdk-release.yml", "sdk-full-release.yml"), "crt-cli": ("release.yml",)}
 SHA = re.compile(r"[0-9a-f]{64}")
 ASSET = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 # A tag may also carry "+" (v0.5.0+linux.x64). Asset names may not: GitHub rewrites special characters in them.
@@ -120,6 +121,22 @@ def download_release(repo, tag, directory, assets):
     verify_files(directory, assets)
 
 
+def verify_public_downloads(repo, tag, assets):
+    """Read the public Full SDK release URLs without repository credentials."""
+    for name, item in sorted(assets.items()):
+        url = f"https://github.com/{repo}/releases/download/{quote(tag, safe='')}/{quote(name, safe='')}"
+        size = 0
+        digest = hashlib.sha256()
+        with urlopen(url, timeout=60) as response:
+            require(urlsplit(response.geturl()).scheme == "https", f"{name}: public download left HTTPS")
+            for block in iter(lambda: response.read(1 << 20), b""):
+                size += len(block)
+                require(size <= item["size"], f"{name}: public download exceeds the staged size")
+                digest.update(block)
+        require(size == item["size"] and digest.hexdigest() == item["sha256"],
+                f"{name}: public download differs from the signed draft")
+
+
 def stage(repo, tag, commit, title, notes, files, work, receipt, dry_run, prerelease=True):
     require(TAG.fullmatch(tag), "unsafe release tag")
     require_approval(repo)
@@ -157,14 +174,15 @@ def stage(repo, tag, commit, title, notes, files, work, receipt, dry_run, prerel
 
 
 def stage_receipt(repo, run_id, directory):
-    workflow = STAGE_WORKFLOWS.get(repo.split("/")[-1])
-    require(workflow is not None, "unsupported release repository")
+    workflows = STAGE_WORKFLOWS.get(repo.split("/")[-1])
+    require(workflows is not None, "unsupported release repository")
     run_id = number(run_id, "stage run ID")
     info = api(repo, f"actions/runs/{run_id}")
     path, _, ref = info["path"].partition("@")
     require(info["id"] == run_id and info["event"] == "workflow_dispatch"
             and info["head_branch"] == "main" and info["head_repository"]["full_name"] == repo
-            and path == f".github/workflows/{workflow}" and ref in ("", "main", "refs/heads/main")
+            and path in {f".github/workflows/{workflow}" for workflow in workflows}
+            and ref in ("", "main", "refs/heads/main")
             and info["status"] == "completed" and info["conclusion"] == "success",
             "stage run must be a successful manual release run from this repository's main")
     attempt = number(info["run_attempt"], "stage run attempt")
@@ -222,7 +240,10 @@ def finalize(repo, run_id, key, work):
         verify_tag(repo, tag, commit, required=True)
         require(release_view(repo, release_id) == {**view, "draft": False},
                 "published release identity differs from the verified draft")
-        download_release(repo, tag, work / "published", view["assets"])
+        if repo.endswith("/crt") and "+full." in tag:
+            verify_public_downloads(repo, tag, view["assets"])
+        else:
+            download_release(repo, tag, work / "published", view["assets"])
     except (SigningError, OSError, ValueError, KeyError, TypeError) as error:
         raise SigningError(f"{tag}: publication occurred but post-publication verification failed: {error}") from error
     kind = "prerelease" if view["prerelease"] else "release"
