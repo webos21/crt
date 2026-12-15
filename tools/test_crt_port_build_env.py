@@ -2,7 +2,9 @@
 import importlib.util
 import os
 from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location('crt_port_build', Path(__file__).resolve().parent / 'crt-port-build.py')
 port_build = importlib.util.module_from_spec(SPEC)
@@ -55,6 +57,23 @@ class RuntimeLibrarySearchTest(unittest.TestCase):
         env = {'PATH': 'x'}
         port_build.apply_runtime_library_search(env, 'windows', LIB)
         self.assertEqual(env, {'PATH': 'x'})
+
+    def test_windows_mksh_configure_does_not_inherit_cxx_dll_linkage_for_c(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            recipe = {'name': 'icu', 'build': {'configure_args': []}}
+            env = dict(CRT_SYSROOT=str(root), CC='crt-cc', CXX='crt-c++',
+                       AR='llvm-ar', RANLIB='llvm-ranlib', NM='llvm-nm',
+                       CRT_CXX_RUNTIME_LINKAGE='shared')
+            with patch.object(port_build, 'is_native_windows_configure', return_value=True), \
+                 patch.object(port_build, 'run') as run:
+                port_build.build_configure_port(root, root, root, root / 'prefix',
+                                                recipe, env, 'windows', 'x86_64-w64-mingw32',
+                                                use_crt_shell=True, configure_only=True)
+                configure_env = run.call_args.args[2]
+                self.assertEqual(configure_env['CRT_RUNTIME_LINKAGE'], 'static')
+                self.assertEqual(configure_env['CRT_CXX_RUNTIME_LINKAGE'], 'shared')
+                self.assertNotIn('CRT_RUNTIME_LINKAGE', env)
 
 
 if __name__ == '__main__':
