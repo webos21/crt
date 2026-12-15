@@ -207,6 +207,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Preserve configure logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: full-sdk-configure-${{ matrix.host }}-${{ github.run_attempt }}
+          path: |
+            out/f/port-tests/build/work/**/config.log
+            out/f/isolated-web/run-*/driver/build/06-web/ports/work/**/config.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   verify:
     name: Verify extracted 06-web (${{ matrix.host }})
     needs: [plan, package]

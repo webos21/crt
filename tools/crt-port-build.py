@@ -1368,6 +1368,7 @@ def build_configure_port(root, preset_build_dir, work, port_prefix, recipe, env,
             # resolved.
             shell_argv = [shell, "-x"] if os.environ.get("CRT_PORT_SHELL_XTRACE") else [shell]
             interpreter = build.get("configure_interpreter")
+            configure_env = env
             if interpreter:
                 # A configure step that is a script of another language (OpenSSL's ./Configure is
                 # Perl) runs under that host interpreter; the compilers it records are still the
@@ -1376,7 +1377,14 @@ def build_configure_port(root, preset_build_dir, work, port_prefix, recipe, env,
                 if not found:
                     raise SystemExit(f"{port_name}: configure needs {interpreter} on the build host")
                 shell_argv = [found]
-            run(shell_argv + configure, configure_cwd, env, f"{port_name}: configure")
+            elif is_native_windows_configure(target_os):
+                # The CRT shell uses a guest PATH that the native PE loader
+                # cannot use to locate SDK DLLs. A C conftest must not inherit
+                # the C++ shared-runtime hint. Honor explicit C linkage and
+                # leave the subsequent build and port tests in their own env.
+                configure_env = dict(env)
+                configure_env.setdefault("CRT_RUNTIME_LINKAGE", "static")
+            run(shell_argv + configure, configure_cwd, configure_env, f"{port_name}: configure")
         elif is_native_windows_configure(target_os):
             shell = find_posix_shell(env)
             # configure re-executes itself as `exec $CONFIG_SHELL` (unquoted), so a shell under
