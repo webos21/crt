@@ -234,6 +234,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Keep the packaged browser observation on failure
+        if: failure() && runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: full-sdk-producer-browser-${{ matrix.host }}-${{ github.run_attempt }}
+          path: |
+            out/f/isolated-web/run-*/driver/build/06-web/packaged-browser-observation/*.log
+            out/f/isolated-web/run-*/driver/build/06-web/packaged-browser-observation/result.json
+          if-no-files-found: ignore
+          retention-days: 7
+
   verify:
     name: Verify extracted 06-web (${{ matrix.host }})
     needs: [plan, package]

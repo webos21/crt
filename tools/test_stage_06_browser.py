@@ -52,7 +52,7 @@ def anonymous_mapping(path, permissions, scratch):
 
 def processes():
     if sys.platform == "darwin":
-        snapshot = subprocess.run(["ps", "-wwaxo", "pid=,ppid=,lstart=,comm="],
+        snapshot = subprocess.run(["/bin/ps", "-wwaxo", "pid=,ppid=,lstart=,comm="],
                                   check=True, capture_output=True, text=True)
         result = {}
         for line in snapshot.stdout.splitlines():
@@ -230,7 +230,13 @@ def observe_windows(sdk, work, program, env):
 
 def observe_macos(sdk, work, program, env, font_cache):
     """Observe checkpointed native processes, with start-time-guarded cleanup."""
+    import ctypes
     from build_webkit_crt_port import macos_mapped_files
+
+    proc_pidpath = ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidpath
+    proc_pidpath.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    proc_pidpath.restype = ctypes.c_int
+    executable_path = ctypes.create_string_buffer(4096)
     checkpoint = work / "map-checkpoint"
     ready, release = Path(str(checkpoint) + ".ready"), Path(str(checkpoint) + ".release")
     for file in (ready, release):
@@ -238,6 +244,7 @@ def observe_macos(sdk, work, program, env, font_cache):
     env = dict(env, CRTWEB_SAMPLE_MAP_CHECKPOINT=str(checkpoint))
     roles = {"crtweb_host": "HostProcess", "WebProcess": "WebProcess", "NetworkProcess": "NetworkProcess"}
     owned, mapped, images, os_maps, violations = {}, set(), {}, set(), set()
+    checkpoint_processes = []
     anonymous = []
     verified = False
     with (work / "stdout.log").open("w") as stdout, (work / "stderr.log").open("w") as stderr:
@@ -251,18 +258,32 @@ def observe_macos(sdk, work, program, env, font_cache):
             for pid in descendants - {process.pid}:
                 if pid in snapshot:
                     owned[pid] = snapshot[pid][1]
-            if ready.exists():
-                try:
-                    verified = ready.read_text().strip() == str(process.pid)
-                except OSError:
-                    pass
+            try:
+                verified = ready.read_text().strip() == str(process.pid)
+            except OSError:
+                pass
+            if verified:
                 break
             time.sleep(0.02)
         if verified:
-            for pid, start in owned.items():
-                info = snapshot.get(pid)
-                role = roles.get(info[2]) if info else None
-                if not role or info[1] != start:
+            # Read the live tree after the checkpoint and identify each owned
+            # process by its executable, independently of ps display names.
+            snapshot = processes()
+            parents = {process.pid}
+            for _ in range(8):
+                parents.update(pid for pid, info in snapshot.items() if info[0] in parents)
+            for pid in sorted(parents - {process.pid}):
+                parent, start, name = snapshot[pid]
+                owned[pid] = start
+                found = proc_pidpath(pid, executable_path, len(executable_path))
+                executable = Path(os.fsdecode(executable_path.value)).resolve() if found > 0 else None
+                role = roles.get(executable.name if executable is not None else name)
+                checkpoint_processes.append({"pid": pid, "parent": parent, "name": name, "role": role,
+                                             "executable": str(executable) if executable is not None else None})
+                if role is None:
+                    continue
+                if executable is None or executable.parent != sdk / "libexec/crtweb":
+                    violations.add(f"{role}: cannot verify installed executable for {pid}")
                     continue
                 log = work / f"vmmap-{role}-{pid}.log"
                 try:
@@ -271,6 +292,9 @@ def observe_macos(sdk, work, program, env, font_cache):
                     anonymous.extend(dict(role=role, path=path) for path in ipc)
                 except (OSError, subprocess.TimeoutExpired) as error:
                     violations.add(f"{role}: vmmap failed: {error}")
+                    continue
+                if not paths:
+                    violations.add(f"{role}: vmmap returned no mapped paths")
                     continue
                 regions = re.findall(r"^.+?\s+[0-9a-fA-F]+-[0-9a-fA-F]+\s+\[[^]]+\]\s+"
                                      r"([rwx-]{3})/[rwx-]{3}\s+.*?\s(/.*)$", log.read_text(), re.M)
@@ -330,6 +354,7 @@ def observe_macos(sdk, work, program, env, font_cache):
               and "crtweb_browser: load=pass pixels=pass script=pass" in text,
               "checkpoint_verified": verified, "returncode": status, "timed_out": timed_out,
               "roles": observed_roles, "violations": sorted(violations),
+              "checkpoint_processes": checkpoint_processes,
               "remaining_owned_processes": sorted(remaining), "mapped_files": len(mapped),
               "single_cxx_runtime_per_role": not any("image" in value for value in violations),
               "anonymous_shared_memory": anonymous,
