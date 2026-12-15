@@ -58,10 +58,10 @@ class RuntimeLibrarySearchTest(unittest.TestCase):
         port_build.apply_runtime_library_search(env, 'windows', LIB)
         self.assertEqual(env, {'PATH': 'x'})
 
-    def test_windows_mksh_configure_does_not_inherit_cxx_dll_linkage_for_c(self):
+    def test_windows_mksh_build_does_not_inherit_cxx_dll_linkage_for_c(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
-            recipe = {'name': 'icu', 'build': {'configure_args': []}}
+            recipe = {'name': 'freetype', 'build': {'configure_args': [], 'make_args': []}}
             env = dict(CRT_SYSROOT=str(root), CC='crt-cc', CXX='crt-c++',
                        AR='llvm-ar', RANLIB='llvm-ranlib', NM='llvm-nm',
                        CRT_CXX_RUNTIME_LINKAGE='shared')
@@ -69,10 +69,12 @@ class RuntimeLibrarySearchTest(unittest.TestCase):
                  patch.object(port_build, 'run') as run:
                 port_build.build_configure_port(root, root, root, root / 'prefix',
                                                 recipe, env, 'windows', 'x86_64-w64-mingw32',
-                                                use_crt_shell=True, configure_only=True)
-                configure_env = run.call_args.args[2]
-                self.assertEqual(configure_env['CRT_RUNTIME_LINKAGE'], 'static')
-                self.assertEqual(configure_env['CRT_CXX_RUNTIME_LINKAGE'], 'shared')
+                                                use_crt_shell=True, jobs=2)
+                self.assertEqual([call.args[3].split(': ')[1] for call in run.call_args_list],
+                                 ['configure', 'make', 'make install'])
+                for call in run.call_args_list:
+                    self.assertEqual(call.args[2]['CRT_RUNTIME_LINKAGE'], 'static')
+                    self.assertEqual(call.args[2]['CRT_CXX_RUNTIME_LINKAGE'], 'shared')
                 self.assertNotIn('CRT_RUNTIME_LINKAGE', env)
 
 

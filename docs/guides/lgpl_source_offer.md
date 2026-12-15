@@ -27,7 +27,7 @@ libwpe, Skia, LVGL, the LLVM C++ runtime (Apache-2.0 with LLVM exception), and t
 
 | Component | Corresponding source |
 | --- | --- |
-| WebKit 2.54.5 | (a) the verified release archive and product commit in the [pinned recipe](../../libcrtweb/third_party/webkit/recipe.json). (b) the **23 carried patches** and their manifest (`libcrtweb/patches/`, shipped in the SDK as `share/crt/dependencies/webkit/patches/`) with the per-file SHA-256 before/after; (c) the CRT-owned port overlay `libcrtweb/port/` (shipped as `share/crt/dependencies/webkit/port/`); (d) the build recipes and drivers (`tools/crt-stage-build.py`, `tools/build_stage_06_web.py`, `porting/recipes/*` of the private dependency ports, listed in `share/crt/web-source-correspondence.json`) and the exact `06-web` source asset named there by SHA-256. |
+| WebKit 2.54.5 | (a) the verified release archive and product commit in the [pinned recipe](../../libcrtweb/third_party/webkit/recipe.json). (b) the carried patches and their manifest (`libcrtweb/patches/`, shipped in the SDK as `share/crt/dependencies/webkit/patches/`) with the per-file SHA-256 before/after; (c) the CRT-owned port overlay `libcrtweb/port/` (shipped as `share/crt/dependencies/webkit/port/`); (d) the build recipes and drivers (`tools/crt-stage-build.py`, `tools/build_stage_06_web.py`, `porting/recipes/*` of the private dependency ports, listed in `share/crt/web-source-correspondence.json`) and the exact `06-web` source asset named there by SHA-256. |
 | FFmpeg 8.1.2 | (a) the unmodified upstream archive `https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz` (SHA-256 `464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c`); (b) the build recipe `porting/recipes/ffmpeg.json` (configure options, no patches). |
 
 The CRT repository itself (`https://github.com/webos21/crt`) holds (b)-(d). Binary releases must name the repository
@@ -71,7 +71,7 @@ Where the text lands: `create_dist.py` writes it into stages that redistribute F
 fails an SDK whose offer is missing, still has `{{...}}`/placeholder text, names another version or stage, or lacks
 the SHA-256 of a component's archive. A development build points at the repository, not at a release page.
 
-**The bundle** `crt-<sdk-version>-corresponding-source.tar.xz` is the tracked tree of the release commit (CRT sources, the 23
+**The bundle** `crt-<sdk-version>-corresponding-source.tar.xz` is the tracked tree of the release commit (CRT sources, the
 carried patches, the PlatformCRT overlay, every recipe and build tool) plus `CORRESPONDING-SOURCE.json` (commit, tag,
 and each upstream archive with address and SHA-256). It is built from a clean tree only. Decision of 2026-10-20: the
 **upstream archives are not copied into the bundle**; the generated "Written offer" section therefore promises a copy

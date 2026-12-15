@@ -637,6 +637,23 @@
       ],
       "reason": "RealtimeMediaSource.cpp uses VideoFrame and VideoFrameRotation but only gets them through Cocoa or GStreamer platform headers; a MediaStream build for another port (PlatformCRT) fails with incomplete types.",
       "remove_when": "Upstream includes VideoFrame.h unconditionally."
+    },
+    {
+      "id": "0024-scope-weak-lsan-to-supported-object-format",
+      "patch": "0024-scope-weak-lsan-to-supported-object-format.patch",
+      "targets": [
+        "crt-port-macos"
+      ],
+      "files": [
+        {
+          "file": "Source/WTF/wtf/ScopedLeakSanitizerDisabler.h",
+          "sha256_before": "e75464e33b55c73da34b2a2f9bea26b6fadc8e4853ffa79cb591c34033101b47",
+          "sha256_after": "fa2ab0e552005f1caacdbb1094376694ae267394d794738ed498056de6e9e895",
+          "license": "BSD-2-Clause"
+        }
+      ],
+      "reason": "PlatformCRT on Mach-O uses a Linux-shaped OS persona. The optional weak ELF LSan imports in the common atom-string initializer therefore reach the Darwin link, which cannot resolve them without an LSan runtime.",
+      "remove_when": "Upstream limits these optional weak imports by object format or PlatformCRT may use the Darwin OS persona without pulling in Apple platform code."
     }
   ],
   "license_policy": {

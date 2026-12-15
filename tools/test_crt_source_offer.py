@@ -78,7 +78,8 @@ class RenderTests(unittest.TestCase):
         self.assertIn("3 years", text)
         self.assertIn(self.config["issue_tracker_url"], text)
         self.assertEqual([], offer.unresolved_problems(text))
-        self.assertIn("the 23 CRT patches", text)
+        webkit = next(item for item in components if item["name"] == "WPE WebKit")
+        self.assertIn(f"the {webkit['patches']} CRT patches", text)
 
     def test_web_stage_offer_names_the_mpl_and_bison_files_that_are_compiled_in(self) -> None:
         components = offer.components_from_root(ROOT, "06-web", True)
