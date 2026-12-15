@@ -492,11 +492,14 @@ The native Windows development path has passed installed/space-path and
 product-hidden consumer replay (see [Web acceptance](../acceptance/crtweb_acceptance.md#fresh-windows-full-stage-replay-after-pal-fixes));
 this is not public-release authorization.
 Its build-host tools additionally require Git Bash, native MinGW gcc/g++/make,
-and a compatible GNU patch (the replay uses Git's 2.7.6, not Strawberry's
+native `pkg-config.exe` (provided by pkgconf), and a compatible GNU patch (the replay uses Git's 2.7.6, not Strawberry's
 2.5.9, which asserts on a carried patch). Select host patch explicitly via
 PATH while retaining native Windows Perl precedence, for example prepend
 `C:/Strawberry/perl/bin;C:/Program Files/Git/usr/bin;` to the existing host
 PATH. This does not change the target port builder's CRT-only shell PATH.
+The Windows Full SDK CI pins the upstream x64 pkgconf installer and verifies
+its SHA-256. Fontconfig and WebKit use the host tool to read the CRT target
+dependency prefix's `.pc` files.
 The serializer's long input list is dispatched by the CRT-owned Windows
 CMake host-generator adapter through an argument file, without patching the
 upstream generator or shortening the SDK path.

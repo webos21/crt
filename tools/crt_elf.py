@@ -187,12 +187,12 @@ def archive_machine_ids(path: Path) -> set[int]:
     return machines
 
 
-def runtime_paths(path: Path) -> list[str]:
+def runtime_paths(path: Path, *, tags: tuple[int, ...] = (DT_RPATH, DT_RUNPATH)) -> list[str]:
     """Return DT_RPATH/DT_RUNPATH strings, or an empty list for non-ELF files."""
     data = _read_elf(path)
     if data is None:
         return []
-    return [value for _, _, value in _runtime_path_slots(data)]
+    return [value for _, _, value in _dynamic_string_slots(data, tags)]
 
 
 def needed_libraries(path: Path) -> list[str]:

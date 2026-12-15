@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from crt_binary_dependencies import mixed_runtime_executables, validate_binary_dependencies
-from crt_elf import needed_libraries
+from crt_elf import DT_RPATH, DT_RUNPATH, needed_libraries
 from crt_pe import imported_libraries
 from crt_macho import (
     dependencies as macho_dependencies,
@@ -20,7 +20,8 @@ from crt_macho import (
 from create_stage_source import STAGES, STAGE_VALIDATION_PROJECT_PATHS
 
 
-def write_elf(path: Path, needed: list[str], executable: bool = False) -> None:
+def write_elf(path: Path, needed: list[str], executable: bool = False,
+              search_path: str = "", search_tag: int = DT_RUNPATH) -> None:
     data = bytearray(768)
     ident = b"\x7fELF" + bytes((2, 1, 1, 0)) + bytes(8)
     struct.pack_into(
@@ -34,6 +35,10 @@ def write_elf(path: Path, needed: list[str], executable: bool = False) -> None:
         strings.extend(name.encode("utf-8") + b"\0")
     entries = [(5, 0x400200), (10, len(strings))]
     entries.extend((1, offset) for offset in offsets)
+    if search_path:
+        entries.append((search_tag, len(strings)))
+        strings.extend(search_path.encode("utf-8") + b"\0")
+        entries[1] = (10, len(strings))
     entries.append((0, 0))
     dynamic_size = len(entries) * 16
     struct.pack_into("<IIQQQQQQ", data, 64, 1, 4, 0, 0x400000, 0, 768, 768, 0x1000)
@@ -181,6 +186,32 @@ class BinaryDependencyTests(unittest.TestCase):
             self.assertEqual([], mixed_runtime_executables(dist, "windows"))
             write_pe(dist / "curl.exe", ["LibCurl.dll"])
             self.assertEqual(["curl.exe -> libcurl.dll"], mixed_runtime_executables(dist, "windows"))
+
+    def test_linux_external_soname_does_not_load_an_unreachable_private_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            dist = Path(temporary)
+            (dist / "lib").mkdir()
+            private = dist / "libexec" / "browser" / "lib"
+            private.mkdir(parents=True)
+            external = ["libva-drm.so.2"]
+            write_elf(dist / "lib" / "libc.so", [])
+            write_elf(private / "libva-drm.so.2", ["libc.so"])
+            write_elf(dist / "lib" / "libvideo.so", external)
+            app = dist / "player"
+            private_search = "$ORIGIN/libexec/browser/lib"
+            write_elf(app, external, executable=True, search_path="$ORIGIN/lib")
+            validate_binary_dependencies(dist, manifest("linux", external))
+
+            write_elf(app, external, executable=True, search_path=private_search)
+            with self.assertRaisesRegex(SystemExit, "static libc.*\n  player -> libva-drm.so.2"):
+                validate_binary_dependencies(dist, manifest("linux", external))
+
+            write_elf(app, ["libvideo.so"], executable=True, search_path=private_search + ":$ORIGIN/lib")
+            validate_binary_dependencies(dist, manifest("linux", external))
+            write_elf(app, ["libvideo.so"], executable=True, search_path=private_search + ":$ORIGIN/lib",
+                      search_tag=DT_RPATH)
+            with self.assertRaisesRegex(SystemExit, "static libc.*\n  player -> libvideo.so"):
+                validate_binary_dependencies(dist, manifest("linux", external))
 
     def test_elf_needed_parser_and_classification(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
