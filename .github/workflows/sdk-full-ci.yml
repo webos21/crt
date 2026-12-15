@@ -104,6 +104,22 @@ jobs:
             libvulkan-dev mesa-vulkan-drivers libva-dev libdrm-dev libegl-dev libgl-dev \
             libasound2-dev libpulse-dev
 
+      - name: Set up Windows pkg-config for target dependency discovery
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = '3.0.11'
+          $msi = Join-Path $env:RUNNER_TEMP "pkgconf-x64-$version.msi"
+          Invoke-WebRequest -Uri "https://github.com/pkgconf/pkgconf/releases/download/pkgconf-$version/pkgconf-x64-$version.msi" -OutFile $msi
+          $sha256 = 'EA99C87AB4A3DD8799D47EF196F66CA57D274EC4F49B25D2F48B7C9D9DF0EB96'
+          if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne $sha256) { throw 'pkgconf installer SHA-256 mismatch' }
+          $install = Start-Process -FilePath msiexec.exe -ArgumentList '/i', "`"$msi`"", '/quiet', '/norestart' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "pkgconf MSI exited $($install.ExitCode)" }
+          $pkgconf = Join-Path $env:ProgramFiles "pkgconf-$version"
+          & (Join-Path $pkgconf 'pkg-config.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Windows host pkg-config is unusable' }
+          Add-Content $env:GITHUB_PATH $pkgconf
+
       - name: Set up Windows native generators and Git POSIX Perl modules
         if: runner.os == 'Windows'
         shell: pwsh
