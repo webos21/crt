@@ -107,6 +107,13 @@ def unbundled_project_headers(stage: str, target_os: str) -> dict:
 
 
 class StageSourceClosure(unittest.TestCase):
+    def test_06_bundles_linux_shared_loader_preflight_sources(self):
+        spec = stage_source.STAGES["06-web"]
+        bundled = expand(stage_source.required_project_paths(spec, "linux"))
+        for source in (ROOT / "libstdc++/tests").glob("shared_loader_*.cc"):
+            with self.subTest(source=source.name):
+                self.assertIn(source.resolve(), bundled)
+
     def test_02_bundles_all_imported_runtime_smoke_sources(self):
         spec = stage_source.STAGES["02-cxx"]
         for target_os in ("linux", "macos", "windows"):

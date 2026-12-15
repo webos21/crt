@@ -82,6 +82,20 @@ class CLinkage(unittest.TestCase):
         self.assertEqual(argv, [])
         self.assertFalse((self.root / "program").exists())
 
+    def test_macos_apple_sdk_frameworks_are_system_headers(self):
+        apple_sdk = self.root / "Apple SDK"
+        xcrun = self.root / "xcrun"
+        xcrun.write_text('#!/bin/sh\nprintenv TEST_APPLE_SDK\n')
+        xcrun.chmod(0o700)
+        result, argv = self.invoke("aarch64", {
+            "CRT_TARGET_OS": "macos", "PATH": f"{self.root}:{os.environ['PATH']}",
+            "TEST_APPLE_SDK": str(apple_sdk),
+        }, ["-c", "-fcrt-real-apple-sdk"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        frameworks = str(apple_sdk / "System/Library/Frameworks")
+        self.assertEqual(argv[argv.index("-iframework") + 1], frameworks)
+        self.assertNotIn("-F" + frameworks, argv)
+
 
 @unittest.skipUnless(shutil.which("sh"), "needs a POSIX sh to run the wrapper")
 class WindowsCLinkage(unittest.TestCase):
