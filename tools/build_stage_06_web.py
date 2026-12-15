@@ -1020,6 +1020,11 @@ def main():
     (web_work / "fonts.conf").write_text(web.font_configuration(
         target_path(asset / "libcrtgfx/assets/fonts", target_os), target_path(work / "font-cache", target_os)))
     run_env = web.gate_environment(build, staged, prefix, web_work, env, target_os)
+    if target_os == "macos":
+        # The Web API gate loads macOS frameworks through crtmedia. A global
+        # dyld search path can replace their system libc++ with the CRT image.
+        # Use the linked paths here, as in the macOS media and packaged gates.
+        run_env.pop("DYLD_LIBRARY_PATH", None)
     if not cross:
         run([build / ("bin/crtweb_api_test" + exe)], run_env, work)
     native = work / "consumer-build"
