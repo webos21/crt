@@ -23,15 +23,7 @@
 #include "config.h"
 #include "SystemFontDatabase.h"
 
-#include <wtf/NeverDestroyed.h>
-
 namespace WebCore {
-
-SystemFontDatabase& SystemFontDatabase::singleton()
-{
-    static NeverDestroyed<SystemFontDatabase> database = SystemFontDatabase();
-    return database.get();
-}
 
 auto SystemFontDatabase::platformSystemFontShorthandInfo(FontShorthand fontShorthand) -> SystemFontShorthandInfo
 {

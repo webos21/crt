@@ -1,0 +1,10 @@
+--- a/Source/WTF/wtf/ScopedLeakSanitizerDisabler.h
++++ b/Source/WTF/wtf/ScopedLeakSanitizerDisabler.h
+@@ -29,7 +29,7 @@
+ #include <wtf/Noncopyable.h>
+ #include <wtf/Platform.h>
+
+-#if (OS(LINUX) || OS(FREEBSD) || OS(HURD)) && (COMPILER(GCC) || COMPILER(CLANG))
++#if (OS(LINUX) || OS(FREEBSD) || OS(HURD)) && (COMPILER(GCC) || COMPILER(CLANG)) && !defined(__MACH__)
+ #define HAVE_WEAK_LSAN 1
+ #endif

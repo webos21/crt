@@ -130,6 +130,7 @@ The 2.54.5 update refreshes the manifest hashes for seven patched files.
   input method: non-Cocoa builds have no composition entry point in the Web process. Removal: upstream offers a
   platform-neutral composition/insertion message.
 - `0023` includes `VideoFrame.h` in `RealtimeMediaSource.cpp` (only Cocoa/GStreamer headers brought it). Removal: upstream includes it.
+- `0024` excludes optional weak LSan imports on Mach-O. The CRT macOS build presents the Linux OS persona, which otherwise enables the imports and fails to link WebKit. Removal is tracked in the patch manifest.
 
 ## Playback engine (Tranche 8B)
 

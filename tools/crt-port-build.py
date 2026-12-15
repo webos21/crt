@@ -1069,6 +1069,13 @@ def build_configure_port(root, preset_build_dir, work, port_prefix, recipe, env,
     build = recipe["build"]
     sysroot = Path(env["CRT_SYSROOT"])
     shell = rootfs_mksh_path(preset_build_dir, target_os)
+    shell_env = env
+    if use_crt_shell and is_native_windows_configure(target_os):
+        # Native DLL loading cannot resolve the CRT shell's guest PATH.
+        # Build standalone C probes and generators such as FreeType's
+        # apinames without DLL imports. Shared library links still select
+        # the shared runtime in the wrapper. Keep port tests in their own env.
+        shell_env = {"CRT_RUNTIME_LINKAGE": "static", **env}
     if target_os != "windows":
         shell = Path(posix_command_alias(shell, "mksh"))
     # @PORT_PREFIX@ substitution, computed once up front so both
@@ -1362,13 +1369,14 @@ def build_configure_port(root, preset_build_dir, work, port_prefix, recipe, env,
             env["CONFIG_SHELL"] = "/system/bin/mksh"
             if not is_native_windows_configure(target_os):
                 env["CONFIG_SHELL"] = shell
+            shell_env["CONFIG_SHELL"] = env["CONFIG_SHELL"]
             # TEMPORARY diagnostic: set CRT_PORT_SHELL_XTRACE=1 to run configure
             # under `mksh -x` for tracing a silent (no-output) configure failure.
             # Remove once the Windows aarch64 zlib configure investigation is
             # resolved.
             shell_argv = [shell, "-x"] if os.environ.get("CRT_PORT_SHELL_XTRACE") else [shell]
             interpreter = build.get("configure_interpreter")
-            configure_env = env
+            configure_env = shell_env
             if interpreter:
                 # A configure step that is a script of another language (OpenSSL's ./Configure is
                 # Perl) runs under that host interpreter; the compilers it records are still the
@@ -1377,13 +1385,7 @@ def build_configure_port(root, preset_build_dir, work, port_prefix, recipe, env,
                 if not found:
                     raise SystemExit(f"{port_name}: configure needs {interpreter} on the build host")
                 shell_argv = [found]
-            elif is_native_windows_configure(target_os):
-                # The CRT shell uses a guest PATH that the native PE loader
-                # cannot use to locate SDK DLLs. A C conftest must not inherit
-                # the C++ shared-runtime hint. Honor explicit C linkage and
-                # leave the subsequent build and port tests in their own env.
-                configure_env = dict(env)
-                configure_env.setdefault("CRT_RUNTIME_LINKAGE", "static")
+                configure_env = env
             run(shell_argv + configure, configure_cwd, configure_env, f"{port_name}: configure")
         elif is_native_windows_configure(target_os):
             shell = find_posix_shell(env)
@@ -1588,8 +1590,8 @@ def build_configure_port(root, preset_build_dir, work, port_prefix, recipe, env,
         make_subdir = make_subdir.replace("@CRT_MINGW_TRIPLE@", mingw_triple)
     make_work = work / make_subdir if make_subdir else work
     if use_crt_shell:
-        run([str(shell), "-c", make_command_for_shell(make_args, target_os, use_crt_shell)], make_work, env, f"{port_name}: make")
-        run([str(shell), "-c", make_command_for_shell(install_args, target_os, use_crt_shell)], make_work, env, f"{port_name}: make install")
+        run([str(shell), "-c", make_command_for_shell(make_args, target_os, use_crt_shell)], make_work, shell_env, f"{port_name}: make")
+        run([str(shell), "-c", make_command_for_shell(install_args, target_os, use_crt_shell)], make_work, shell_env, f"{port_name}: make install")
     else:
         run(make_args, make_work, env, f"{port_name}: make")
         run(install_args, make_work, env, f"{port_name}: make install")
