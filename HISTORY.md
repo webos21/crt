@@ -11,6 +11,22 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-15
+
+### Complete the 05-ui native replay (SDK-02.1)
+
+Linux x64, macOS arm64 and Windows x64 completed the extracted `05-ui`
+replay and Korean desktop IME checks. The CRT-owned widget, GIF, SVG, Lottie,
+software mesh and CJK fallback evidence is recorded in the
+[CRTUI acceptance](docs/acceptance/crtui_acceptance.md#advanced-assets-ime-and-mesh-rendering-sdk-021).
+
+### Refresh the WebKit source pin to 2.54.5 (SDK-02.2)
+
+Verified the signed archive and annotated tag, full source tree, advisory
+snapshot, license inventories and before/after hashes for the carried patches.
+The [pin evidence](docs/acceptance/release_qualification.md#full-sdk-webkit-2545-source-preflight-2026-12-14)
+records the source baseline for the native `06-web` builds.
+
 ## 2026-12-14
 
 ### Replay CRTUI on Windows x64 and add the IMM32 input adapter (SDK-02.1b, 02.1d)

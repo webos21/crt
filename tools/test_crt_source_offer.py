@@ -88,6 +88,18 @@ class RenderTests(unittest.TestCase):
         media = offer.render_offer(ROOT, self.config, "05-ui", "v1", offer.components_from_root(ROOT, "05-ui", True))
         self.assertNotIn("Mozilla", media)
 
+    def test_full_offer_uses_the_executed_recipe_host_tag(self) -> None:
+        version = "v0.6.0"
+        tag = f"{version}+full.linux.x64.2"
+        archive = f"crt-{version}-linux-06-web-source.tar.xz"
+        source = {"archive": archive, "url": f"{self.config['repository_url']}/releases/download/{tag}/{archive}"}
+        download_tag = offer.source_download_tag(self.config, source, version)
+        self.assertEqual(tag, download_tag)
+        components = offer.components_from_root(ROOT, "06-web", True)
+        text = offer.render_offer(ROOT, self.config, "06-web", version, components, download_tag=download_tag)
+        self.assertIn(offer.release_url(self.config, tag), text)
+        self.assertIn(offer.bundle_name(version), text)
+
     def test_media_stage_offer_is_ffmpeg_only(self) -> None:
         text = offer.render_offer(ROOT, self.config, "05-ui", "v1", offer.components_from_root(ROOT, "05-ui", True))
         self.assertIn("FFmpeg", text)
@@ -138,13 +150,14 @@ class BundleTests(unittest.TestCase):
             run("commit", "-q", "-m", "x")
             config = {"repository_url": "https://example.org/r", "issue_tracker_url": "https://example.org/r/issues", "offer_years": 3}
             components = offer.components_from_root(ROOT, "06-web", True)
-            path = offer.build_bundle(repo, config, "v9", Path(tmp) / "out", components)
+            path = offer.build_bundle(repo, config, "v9", Path(tmp) / "out", components, download_tag="v9+full.linux.x64")
             self.assertEqual("crt-v9-corresponding-source.tar.xz", path.name)
             with lzma.open(path) as stream, tarfile.open(fileobj=io.BytesIO(stream.read())) as archive:
                 names = archive.getnames()
                 self.assertIn("crt-v9/a.txt", names)
                 manifest = json.load(archive.extractfile("crt-v9/CORRESPONDING-SOURCE.json"))
             self.assertEqual(offer.git(repo, "rev-parse", "HEAD"), manifest["commit"])
+            self.assertEqual("https://example.org/r/releases/tag/v9+full.linux.x64", manifest["release"])
             self.assertEqual({"FFmpeg", "WPE WebKit"}, {a["name"] for a in manifest["upstream_archives"]})
             self.assertTrue(all(len(a["sha256"]) == 64 for a in manifest["upstream_archives"]))
             (repo / "a.txt").write_text("changed\n")

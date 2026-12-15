@@ -308,7 +308,8 @@ class UiAndWebStages(TempCase):
         with mock.patch.object(release, "run_verify"), \
              mock.patch.object(release, "git_state", return_value=("abc123", False)), \
              mock.patch.object(release.crt_source_offer, "build_bundle",
-                               side_effect=lambda root, config, version, out, comps, allow=False: (out / "b.tar.xz").write_bytes(b"b") and out / "b.tar.xz"):
+                               side_effect=lambda root, config, version, out, comps, allow=False, **kwargs:
+                               (out / "b.tar.xz").write_bytes(b"b") and out / "b.tar.xz"):
             result = release.prepare(self.tmp / "dist", TAG, self.tmp / "out", ("06-web",), {"06-web": sdk}, sources, False, False)
         self.assertTrue(result["web_release"]["development_candidate"])
         self.assertIn("owner has not approved", result["web_release"]["reasons"][0])
@@ -355,8 +356,8 @@ class Prepare(TempCase):
         sdks = {"04-gfx-media": self._stage("04-gfx-media", sources)}
         built = []
 
-        def fake_bundle(root, config, version, output_dir, components, allow_dirty=False):
-            built.append((version, [c["name"] for c in components], allow_dirty))
+        def fake_bundle(root, config, version, output_dir, components, allow_dirty=False, *, download_tag=None):
+            built.append((version, [c["name"] for c in components], allow_dirty, download_tag))
             path = output_dir / release.crt_source_offer.bundle_name(version)
             path.write_bytes(b"bundle")
             return path
@@ -365,7 +366,7 @@ class Prepare(TempCase):
              mock.patch.object(release, "check_sdk", return_value=(
                  {"target": {"os": "windows", "arch": "x86_64"}}, [])):
             result, out = self._run(sdks)
-        self.assertEqual([(TAG, ["FFmpeg"], False)], built)
+        self.assertEqual([(TAG, ["FFmpeg"], False, TAG)], built)
         entry = next(a for a in result["assets"] if a["kind"] == "corresponding-source")
         self.assertEqual(f"crt-{TAG}-corresponding-source.tar.xz", entry["name"])
         self.assertEqual(hashlib.sha256(b"bundle").hexdigest(), entry["sha256"])

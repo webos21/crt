@@ -20,6 +20,7 @@ import json
 import lzma
 import os
 from pathlib import Path, PurePosixPath
+import posixpath
 import re
 import stat
 import sys
@@ -101,23 +102,23 @@ def safe_member(name, problems, label):
     return True
 
 
-def extract(archive, target, root, problems):
+def extract(archive, target, root, problems, *, max_entries=MAX_ENTRIES,
+            max_bytes=MAX_BYTES, max_file_bytes=MAX_FILE_BYTES):
     """Extract with explicit member validation (no absolute/parent paths, no links leaving the root, no devices) and bounds."""
     label = 'archive'
-    count = total = 0
+    total = 0
     if archive.name.endswith('.zip'):
         with zipfile.ZipFile(archive) as bundle:
             infos = bundle.infolist()
-            if len(infos) > MAX_ENTRIES:
-                problems.add('archive has %d entries (limit %d)' % (len(infos), MAX_ENTRIES))
+            if len(infos) > max_entries:
+                problems.add('archive has %d entries (limit %d)' % (len(infos), max_entries))
                 return False
             for info in infos:
-                count += 1
                 total += info.file_size
                 if not safe_member(info.filename, problems, label) or not (info.filename == root + '/' or info.filename.startswith(root + '/')):
                     problems.add('archive member outside the %s/ root: %r' % (root, info.filename))
                     return False
-                if info.file_size > MAX_FILE_BYTES or total > MAX_BYTES:
+                if info.file_size > max_file_bytes or total > max_bytes:
                     problems.add('archive exceeds the extraction bounds')
                     return False
                 mode = info.external_attr >> 16
@@ -128,11 +129,10 @@ def extract(archive, target, root, problems):
         return True
     with tarfile.open(archive, 'r:xz') as bundle:
         members = bundle.getmembers()
-        if len(members) > MAX_ENTRIES:
-            problems.add('archive has %d entries (limit %d)' % (len(members), MAX_ENTRIES))
+        if len(members) > max_entries:
+            problems.add('archive has %d entries (limit %d)' % (len(members), max_entries))
             return False
         for member in members:
-            count += 1
             total += member.size if member.isfile() else 0
             if not safe_member(member.name, problems, label) or not (member.name == root or member.name.startswith(root + '/')):
                 problems.add('archive member outside the %s/ root: %r' % (root, member.name))
@@ -141,11 +141,12 @@ def extract(archive, target, root, problems):
                 problems.add('archive member %r is a %s, only files, directories and symlinks are allowed' % (member.name, 'hard link' if member.islnk() else 'special file'))
                 return False
             if member.issym():
-                resolved = os.path.normpath(os.path.join(os.path.dirname(member.name), member.linkname))
-                if os.path.isabs(member.linkname) or not (resolved == root or resolved.startswith(root + '/')):
+                resolved = posixpath.normpath(posixpath.join(posixpath.dirname(member.name), member.linkname))
+                if ('\\' in member.linkname or ':' in member.linkname.split('/')[0]
+                        or not (resolved == root or resolved.startswith(root + '/'))):
                     problems.add('symlink %r points outside the SDK: %r' % (member.name, member.linkname))
                     return False
-            if member.size > MAX_FILE_BYTES or total > MAX_BYTES:
+            if member.size > max_file_bytes or total > max_bytes:
                 problems.add('archive exceeds the extraction bounds')
                 return False
         bundle.extractall(target, members=members, filter='data')

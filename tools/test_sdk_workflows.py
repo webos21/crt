@@ -206,6 +206,32 @@ class MacosMinimumRulesTest(unittest.TestCase):
         self.assertIn('    runs-on: ${{ needs.plan.outputs.verify_runner }}\n', verify)
 
 
+class FullSdkWorkflowRulesTest(unittest.TestCase):
+    def test_full_sdk_ci_is_manual_read_only_and_uses_extracted_assets(self):
+        ci = (ROOT / '.github/workflows/sdk-full-ci.yml').read_text(encoding='utf-8')
+        triggers = ci.split('\non:\n', 1)[1].split('\npermissions:', 1)[0]
+        self.assertIn('workflow_dispatch:', triggers)
+        self.assertNotRegex(triggers, r'(?m)^  (push|pull_request|schedule|workflow_run):')
+        self.assertNotRegex(ci, r'(?m)^\s+(contents|packages|id-token|attestations):\s*write')
+        self.assertIn('--target crt-full-release', ci)
+        verify = ci.split('\n  verify:\n', 1)[1]
+        self.assertIn('needs: [plan, package]', verify)
+        self.assertIn('full-sdk-assets-${{ matrix.host }}-${{ github.run_attempt }}', verify)
+        self.assertIn('tools/ci_full_sdk.py verify', verify)
+
+    def test_only_protected_full_staging_has_write_access(self):
+        release = (ROOT / '.github/workflows/sdk-full-release.yml').read_text(encoding='utf-8')
+        plan, stage = release.split('\n  stage:\n', 1)
+        self.assertIn('workflow_dispatch:', plan)
+        self.assertRegex(plan, r'(?m)^    if: github.ref == .refs/heads/main.$')
+        self.assertNotIn('contents: write', plan)
+        self.assertIn('    environment: release\n', stage)
+        self.assertIn('      contents: write\n', stage)
+        self.assertEqual(stage.count('artifact-ids:'), 2)
+        self.assertIn('tools/ci_full_sdk.py stage', stage)
+        self.assertIn('if: ${{ !inputs.dry_run }}', stage)
+
+
 class MatrixHostRulesTest(unittest.TestCase):
     """Every matrix host either has a pinned published CLI Preview for the consumer smoke or says, explicitly, that it has none."""
     TEXT = (ROOT / '.github/workflows/sdk-integration.yml').read_text(encoding='utf-8')

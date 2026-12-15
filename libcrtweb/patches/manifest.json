@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "upstream": "WPE WebKit 2.54.2 (libcrtweb/third_party/webkit/recipe.json)",
+  "upstream": "WPE WebKit 2.54.5 (libcrtweb/third_party/webkit/recipe.json)",
   "policy": "Nothing here is applied silently: tools/build_webkit_jsc.py verifies the SHA-256 of each file before the patch (or accepts the recorded result), applies it, verifies the result, and records it in the configure fingerprint. Add an entry only with a reason and a removal condition (docs/porting/crtweb_porting.md).",
   "patches": [
     {
@@ -124,8 +124,8 @@
         },
         {
           "file": "Source/JavaScriptCore/CMakeLists.txt",
-          "sha256_before": "750e70beabfa6c7e5c1f4016567a8aa26a3d37a7cbb22fdc99c7d9b247031ac8",
-          "sha256_after": "9bf67259929a93ff4db7c0cecddd06a1140cdeaf6795e74a200885b2e1aea867",
+          "sha256_before": "3cfedfb3b1d8bbaaa520bd86a660b8bcbf932d1ffefe48feabcabbb827a52a01",
+          "sha256_after": "de455c16e635ea695497919444eaf4e17936648dddf85cc6affc0fa168e6642e",
           "license": "no-license-header",
           "license_basis": "directory-level license file Source/JavaScriptCore/COPYING.LIB (GNU Library GPL, LGPL-2); the file has no header of its own"
         }
@@ -318,8 +318,8 @@
         },
         {
           "file": "Source/WebKit/Shared/NativeWebMouseEvent.h",
-          "sha256_before": "b53168113df0a0d733b70b3d7e523c2ce3510045dceabe681b56bfd1181384ea",
-          "sha256_after": "21e317767c6d863982ab9c4abddcd195d90f6067b98cd89de040113347cc3dfa",
+          "sha256_before": "995792b0d298905b00ca347a4af5fbdeec31d41ed27f6574767f856a2660b032",
+          "sha256_after": "b1633858cfd2fdc3c01309b91cea9983473f4fde1f9a77d43402c617a5c7817a",
           "license": "BSD-2-Clause"
         },
         {
@@ -354,20 +354,20 @@
         },
         {
           "file": "Source/WebKit/UIProcess/WebProcessPool.h",
-          "sha256_before": "7a314fd34a2882b362e70019d1b1bcc3e6e3f039fe476628f1739418c8d5b3ae",
-          "sha256_after": "c28f8b749ece193c3451e8e2f478e218cdb441c21be2e1d9fb3d4b242fd3168d",
+          "sha256_before": "528bbf91f4824cde3304ce64052ca034b28bc389c2c12bd8eb9f310f9b21b540",
+          "sha256_after": "454bac6f1f631a9ccf23931ecbd5f908bd166e60ae228451520ff85065a08e2d",
           "license": "BSD-2-Clause"
         },
         {
           "file": "Source/WebKit/UIProcess/WebProcessProxy.cpp",
-          "sha256_before": "46b898dd05b244f5ee15cca40882ff63bcf2d4c7a2e073ed49d4267309fd85b8",
-          "sha256_after": "1242b9fffa5bd91538a46b4264ee0d549727f8d2d08a95b0f889c5bed6b06c66",
+          "sha256_before": "b8d7c6bdd1ea4221ba22d5ad6d986b2153d75f4069089145c3816e1fd215fc34",
+          "sha256_after": "6a493c47d3588317c3ea68d6be1cd3128600a64ba1f0ae83046ecaad3eabd5eb",
           "license": "BSD-2-Clause"
         },
         {
           "file": "Source/WebKit/UIProcess/WebsiteData/WebsiteDataStore.cpp",
-          "sha256_before": "13ea096da98e756bd92575e2da8d5d5392ddd248a1104b240ef9c4ceed09d7b3",
-          "sha256_after": "6c3c94085fe4948ebde2b3ee4997afb4d07b9cfd834e2ac0ed36c81b6dfcdae7",
+          "sha256_before": "fa0f853ce410d9e560687593216d9f360a810a4c9357c6f613db69b69ba6a9d1",
+          "sha256_after": "b7d5654f3f6575c3d051cc1393ad7c7597da084a43e7056e97afce25f2475fc1",
           "license": "BSD-2-Clause"
         },
         {
@@ -390,8 +390,8 @@
         },
         {
           "file": "Source/WebKit/WebProcess/WebPage/WebPage.cpp",
-          "sha256_before": "650393d8976979fd9f2f7bfa8e47ad6f2cb1ca2b35e904b27862ce0771c3cca4",
-          "sha256_after": "11df443ff7513146db1229c26731a79ed813b2d80f585632ef679cb8cb239095",
+          "sha256_before": "93cbc93699a721da8845a0d8ea3ca10c26a220c4b51ab2f0d970967948171aab",
+          "sha256_after": "64d19dbc23c08df89606ecda3c2abc3568eb5d3fbe2638296b9edeb723ddfdc7",
           "license": "BSD-2-Clause"
         }
       ],
@@ -590,14 +590,14 @@
         },
         {
           "file": "Source/WebKit/WebProcess/WebPage/WebPage.h",
-          "sha256_before": "cb437153e4b2aa20bc5c321a61e56a6e16f188a1509317a33206f992fbc7293c",
-          "sha256_after": "bc63078cf544bef5a5798decfdc223e726508716362c90bd2fe5e679f07895bf",
+          "sha256_before": "ab30c050edf651a34192b66b402a7138e0294162f3d721609add627822563255",
+          "sha256_after": "949d5e0677b420942122e83fdaa6c350c8aa81b5728541c31b2fa848048ef075",
           "license": "BSD-2-Clause"
         },
         {
           "file": "Source/WebKit/WebProcess/WebPage/WebPage.cpp",
-          "sha256_before": "11df443ff7513146db1229c26731a79ed813b2d80f585632ef679cb8cb239095",
-          "sha256_after": "f857666d73170d074e2d358570dfc6aadf64d1bd551af0f0d5e94aa41fc7736c",
+          "sha256_before": "64d19dbc23c08df89606ecda3c2abc3568eb5d3fbe2638296b9edeb723ddfdc7",
+          "sha256_after": "14e7008b46d7abf4b0585ee9af217bee6e75ca91b374d726b1ee23fc8611b116",
           "license": "BSD-2-Clause"
         }
       ],

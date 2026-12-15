@@ -14,7 +14,7 @@ else is permissive or project-owned (see `share/licenses/*` and `share/crt/web-s
 
 | Component | Version | License evidence | In the SDK as | Linked how |
 | --- | --- | --- | --- | --- |
-| WPE WebKit (WebCore, JavaScriptCore, WTF, WebKit; the Skia and bmalloc inside are BSD) | 2.54.2 | The license scan of the pinned `Source/` tree (69,600 files) finds `LGPL-2+` 3,040, `LGPL-2.1+` 77, `LGPL-2` 14, `LGPL` 6 and `LGPL-2.1` 1 files next to BSD-2/3-Clause (44,600) and Apache-2.0 files. The counts are of the **source tree**, not of the objects in the binary. | `06-web` only: `libexec/crtweb/lib/libWebKit.dylib.SOVERSION` (`.so` on Linux, a DLL on Windows) and the helper processes `WebProcess`, `NetworkProcess`, `crtweb_host` | **Private shared library** beside its helpers. Applications link only `libcrtweb` (CRT's own API, BSD-style); they never link WebKit. |
+| WPE WebKit (WebCore, JavaScriptCore, WTF, WebKit; the Skia and bmalloc inside are BSD) | 2.54.5 | The license scan of the pinned `Source/` tree (69,603 files) finds `LGPL-2+` 3,040, `LGPL-2.1+` 77, `LGPL-2` 14, `LGPL` 6 and `LGPL-2.1` 1 files next to BSD-2/3-Clause (44,603) and Apache-2.0 files. The counts are of the **source tree**, not of the objects in the binary. | `06-web` only: `libexec/crtweb/lib/libWebKit.dylib.SOVERSION` (`.so` on Linux, a DLL on Windows) and the helper processes `WebProcess`, `NetworkProcess`, `crtweb_host` | **Private shared library** beside its helpers. Applications link only `libcrtweb` (CRT's own API, BSD-style); they never link WebKit. |
 | FFmpeg (libavcodec, libavformat, libavutil, libswresample) | 8.1.2 | Built with the recipe's narrow configuration, **never** `--enable-gpl`/`--enable-nonfree`; `configure` reports "License: LGPL version 2.1 or later". Text: `share/licenses/ffmpeg/COPYING.LGPLv2.1`. | `04-gfx-media` and later: static archives `lib/libavcodec.a`, `libavformat.a`, `libavutil.a`, `libswresample.a`, and the same code built into the shared `libcrtmedia` (`.dylib`/`.so`/`.dll`) | Static archives, separate from `libcrtmedia.a`; inside the shared `libcrtmedia` (private, not exported: only `crtmedia_*`). |
 
 Not LGPL and therefore outside this offer, but with their own notices in the SDK: OpenSSL (Apache-2.0), curl,
@@ -27,7 +27,7 @@ libwpe, Skia, LVGL, the LLVM C++ runtime (Apache-2.0 with LLVM exception), and t
 
 | Component | Corresponding source |
 | --- | --- |
-| WebKit 2.54.2 | (a) the upstream release archive `https://wpewebkit.org/releases/wpewebkit-2.54.2.tar.xz` (49,565,492 bytes, SHA-256 `f3284e19e47fcb5ac8c63c2e1c113dbd65b2423eb8a545f5b345707829004f56`; the upstream commit is `32717fabcb9dcad9aa00a54ef1f23e41ee64e849`); (b) the **23 carried patches** and their manifest (`libcrtweb/patches/`, shipped in the SDK as `share/crt/dependencies/webkit/patches/`) with the per-file SHA-256 before/after; (c) the CRT-owned port overlay `libcrtweb/port/` (shipped as `share/crt/dependencies/webkit/port/`); (d) the build recipes and drivers (`tools/crt-stage-build.py`, `tools/build_stage_06_web.py`, `porting/recipes/*` of the private dependency ports, listed in `share/crt/web-source-correspondence.json`) and the exact `06-web` source asset named there by SHA-256. |
+| WebKit 2.54.5 | (a) the verified release archive and product commit in the [pinned recipe](../../libcrtweb/third_party/webkit/recipe.json). (b) the **23 carried patches** and their manifest (`libcrtweb/patches/`, shipped in the SDK as `share/crt/dependencies/webkit/patches/`) with the per-file SHA-256 before/after; (c) the CRT-owned port overlay `libcrtweb/port/` (shipped as `share/crt/dependencies/webkit/port/`); (d) the build recipes and drivers (`tools/crt-stage-build.py`, `tools/build_stage_06_web.py`, `porting/recipes/*` of the private dependency ports, listed in `share/crt/web-source-correspondence.json`) and the exact `06-web` source asset named there by SHA-256. |
 | FFmpeg 8.1.2 | (a) the unmodified upstream archive `https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz` (SHA-256 `464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c`); (b) the build recipe `porting/recipes/ffmpeg.json` (configure options, no patches). |
 
 The CRT repository itself (`https://github.com/webos21/crt`) holds (b)-(d). Binary releases must name the repository
@@ -61,8 +61,8 @@ do).
 
 | Input | Source | Set by |
 | --- | --- | --- |
-| Version / tag, stage | the SDK's `VERSION` and manifest | the release (`--release-version`) |
-| Release page, bundle name | `repository_url` + `/releases/tag/<tag>`; `crt-<tag>-corresponding-source.tar.xz` | derived |
+| SDK version and stage | the SDK's `VERSION` and manifest | the build (`CRT_RELEASE_TAG`) |
+| Release page and bundle name | the release page uses `CRT_RELEASE_DOWNLOAD_TAG`. The bundle uses `crt-<sdk-version>-corresponding-source.tar.xz` | derived |
 | Upstream archive URL, SHA-256, size; number of carried patches; commit | `porting/recipes/ffmpeg.json`, `libcrtweb/third_party/webkit/recipe.json`, `libcrtweb/patches/manifest.json` (read from the installed SDK in `06-web`) | the pins |
 | Where to ask, how long | `third_party/crt-runtime/release.json`: `issue_tracker_url` (the project's GitHub issue tracker), `offer_years` (3, the LGPL minimum; lower values are rejected) | the owner, once |
 
@@ -71,7 +71,7 @@ Where the text lands: `create_dist.py` writes it into stages that redistribute F
 fails an SDK whose offer is missing, still has `{{...}}`/placeholder text, names another version or stage, or lacks
 the SHA-256 of a component's archive. A development build points at the repository, not at a release page.
 
-**The bundle** `crt-<tag>-corresponding-source.tar.xz` is the tracked tree of the release commit (CRT sources, the 23
+**The bundle** `crt-<sdk-version>-corresponding-source.tar.xz` is the tracked tree of the release commit (CRT sources, the 23
 carried patches, the PlatformCRT overlay, every recipe and build tool) plus `CORRESPONDING-SOURCE.json` (commit, tag,
 and each upstream archive with address and SHA-256). It is built from a clean tree only. Decision of 2026-10-20: the
 **upstream archives are not copied into the bundle**; the generated "Written offer" section therefore promises a copy

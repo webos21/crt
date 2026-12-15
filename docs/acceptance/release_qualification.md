@@ -60,10 +60,46 @@ matching after CRLF normalization, with zero content differences.
 Seven upstream files touched by CRT patches changed from `2.54.2`.
 Patch application on the authenticated candidate inputs passed with
 fuzz zero for Linux (17), macOS (22) and Windows (18).
-The tracked product pin, per-file patch hashes and license inventory
-still need a coordinated update before native compilation and release
-qualification. Local evidence is under
-`out/full-sdk-lvgl-package-linux/webkit-2.54.5-source/`.
+
+On 2026-12-15 the tracked pin was updated to this source. A clean sparse
+checkout reproduced the pinned commit, tree and listing digest. The archive
+inventory retains all 64 exact license and notice files. The Source header
+scanner classified 69,603 files, adding three BSD-2-Clause files. The 23
+carried patches kept their existing hunks. Regeneration changed 16 before/after
+digests, and strict replay verified the Linux, macOS and Windows selections
+including the stacked WebPage patch. The live advisory preflight passed and the
+release policy accepted the pin under the recorded owner's decision.
+
+Original evidence is under `out/full-sdk-lvgl-package-linux/webkit-2.54.5-source/`.
+The renewed checkout and advisory report are under `out/sdk-full-2545-qualification/`.
+The source checks are independent of native `06-web` compilation and packaging.
+
+## Full SDK GitHub Actions (SDK-02.3)
+
+[Full SDK CI](../../.github/workflows/sdk-full-ci.yml) is a manual, read-only
+producer workflow for Linux x64, macOS arm64 and Windows x64. It checks the
+WebKit pin before starting the matrix. All three builds use the same clean
+dispatch SHA. Fresh runners download the archived output and verify the exact
+asset set, the stage recipe chain, the CRT producer and WebKit identities,
+the LGPL source offer and the installed content hash. The consumer smoke
+rebuilds the CRTUI pixel/CJK fixture and CRT-Web browser against the installed
+SDK. The browser replay checks loading, script execution, pixels and worker
+process ownership.
+
+[Full SDK release](../../.github/workflows/sdk-full-release.yml) uses the
+latest complete attempt of a successful final-candidate run on `main`.
+The protected job downloads the selected files and receipt by artifact ID,
+checks their exact sizes and hashes and stages a draft under the existing
+`release` approval. The [shared finalizer](../../.github/workflows/finalize-release.yml)
+requires offline signatures and verifies each public Full SDK URL anonymously.
+See the [operator procedure](../guides/sdk_ci.md#qualifying-and-releasing-a-full-sdk).
+
+Local Linux replay rebuilt and ran `crtui_render_test` with a previously
+extracted `05-ui` SDK. Pixel, CJK and lifecycle checks passed. Workflow
+linting and offline regressions exercise identity mismatch, tampering,
+incomplete CI attempts and the protected draft selection. A cold hosted
+three-host run and protected draft rehearsal remain open, as do the timing
+and disk baselines and publication receipts.
 
 ## WebKit 2.54.2 source gate (2026-10-27)
 
