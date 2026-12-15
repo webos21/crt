@@ -11,6 +11,18 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-16
+
+### Qualify 06-web and Full SDK CI on three native hosts (SDK-02.2 and SDK-02.3a)
+
+Linux x64, macOS arm64 and Windows x64 completed package production and
+extracted SDK consumer replay in the same Full SDK CI attempt. The fixes
+covered WebKit link compatibility, native build helpers, SDK loader and
+process checks, and the Windows consumer toolchain activation. The
+[qualification evidence](docs/acceptance/release_qualification.md#three-host-full-sdk-ci-qualification-sdk-022-and-sdk-023a)
+records the producer commit, observed runtime closure, timings, disk use
+and verified content hashes.
+
 ## 2026-12-15
 
 ### Complete the 05-ui native replay (SDK-02.1)

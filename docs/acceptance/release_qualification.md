@@ -97,9 +97,38 @@ See the [operator procedure](../guides/sdk_ci.md#qualifying-and-releasing-a-full
 Local Linux replay rebuilt and ran `crtui_render_test` with a previously
 extracted `05-ui` SDK. Pixel, CJK and lifecycle checks passed. Workflow
 linting and offline regressions exercise identity mismatch, tampering,
-incomplete CI attempts and the protected draft selection. A cold hosted
-three-host run and protected draft rehearsal remain open, as do the timing
-and disk baselines and publication receipts.
+incomplete CI attempts and the protected draft selection.
+
+### Three-host Full SDK CI qualification (SDK-02.2 and SDK-02.3a)
+
+[Full SDK CI run 49569567688](https://github.com/webos21/crt/actions/runs/49569567688)
+completed on 2026-12-16 KST. Attempt 1 used clean CRT commit
+`0bcffb8c45a346e829412b6867d29250cf16ae95`, WPE WebKit 2.54.5 and SDK version
+`v0.6.0-full.ci.49569567688.1`. All three producers passed the Web API,
+packaged browser and HTTP/TLS tests. Release assembly verified that the
+inherited runtime bytes match the Dev SDK from the same commit.
+
+| Target | Producer job elapsed | Isolated Web build tree | Distribution tree | Extracted verification |
+| --- | ---: | ---: | ---: | --- |
+| Linux x64 | 1 h 42 min | 8.1 GiB | 1.5 GiB | [Passed](https://github.com/webos21/crt/actions/runs/49569567688/job/152740608579) |
+| macOS arm64 | 2 h 7 min | 8.0 GiB | 1.3 GiB | [Passed on macOS 15](https://github.com/webos21/crt/actions/runs/49569567688/job/152740608033) |
+| Windows x64 | 2 h 11 min | 9.7 GiB | 3.1 GiB | [Passed](https://github.com/webos21/crt/actions/runs/49569567688/job/152740608047) |
+
+The elapsed times cover the producer jobs through artifact upload. The disk
+figures come from the `du -sh` reports at the end of each producer job.
+All three fresh runners matched the SDK to the source archives, producer
+commit and corresponding source offer. The rebuilt CRTUI renderer and Web
+browser passed on each target. The browser observers verified Host, Web and
+Network process mappings and found no remaining owned processes after exit.
+
+| Target | Verified extracted content SHA-256 |
+| --- | --- |
+| Linux x64 | `78c1486effe8d1219060dd5096f4d16daec34d577df57623d954d96f913e6262` |
+| macOS arm64 | `a920d485ef02fe9e7a84fdedfa0fce512c256e2049c33648f99e4af733ba9efe` |
+| Windows x64 | `05c4ff239c2ed4abca669bb19b04e6b0c4b1093bb4e7548afe29879a3dda530d` |
+
+The protected final-candidate draft, offline signing and public download
+verification remain under SDK-02.3b.
 
 ## WebKit 2.54.2 source gate (2026-10-27)
 
