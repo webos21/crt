@@ -107,8 +107,6 @@ STAGES = {
             "libcrtgfx/src/wayland_weston_internal.h",
             "libcrtgfx/tests/window_smoke_test.c",
             "libcrtgfx/tests/synthetic_event_test.c",
-            "libcrtgfx/tests/macos_text_input_test.c",
-            "libcrtgfx/tests/windows_text_input_test.c",
             "libcrtgfx/tools/window_demo.c",
             "examples/README.md",
             "examples/gfx-simple/CMakeLists.txt",
@@ -119,12 +117,14 @@ STAGES = {
                 "libcrtgfx/src/arch/windows/window_win32_gpu.h",
                 "libcrtgfx/src/arch/windows/window_win32_ime.c",
                 "libcrtgfx/src/arch/windows/window_win32_ime.h",
+                "libcrtgfx/tests/windows_text_input_test.c",
             ),
             "macos": (
                 "libcrtgfx/src/arch/macos/window_cocoa.c",
                 "libcrtgfx/src/arch/macos/window_cocoa_ime.c",
                 "libcrtgfx/src/arch/macos/window_cocoa_ime.h",
                 "libcrtgfx/src/arch/macos/window_cocoa_gpu.h",
+                "libcrtgfx/tests/macos_text_input_test.c",
             ),
             "linux": (
                 "libcrtgfx/src/arch/linux/window_wayland.c",
@@ -408,6 +408,7 @@ STAGES = {
             "examples/web-browser", "distribution/stages/06-web",
             "libcrtgfx/assets/fonts",
             "libstdc++/tests/shared_loader_import_test.cc",
+            "libstdc++/tests/shared_loader_tls.cc",
             "libstdc++/tests/shared_loader_unresolved.cc",
             # Public SDK link interfaces, not predecessor implementation sources.
             "distribution/stages/05-ui/crt_upper_imports.cmake",

@@ -668,9 +668,12 @@ run_cc() {
   # failed with "use of undeclared identifier 'PATH_MAX'" the first time
   # this exact ordering was exercised on macOS after it was introduced.
   if [ -n "$apple_sdk_path" ]; then
+    # Mark Apple frameworks as system headers. FFmpeg's VideoToolbox probe
+    # treats availability warnings as errors, including newer declarations
+    # in Metal pulled in by the SDK's VideoToolbox headers.
     # shellcheck disable=SC2086
     exec "$cc" $common_flags -isysroot "$apple_sdk_path" \
-      "-F$apple_sdk_path/System/Library/Frameworks" \
+      -iframework "$apple_sdk_path/System/Library/Frameworks" \
       -isystem "$apple_sdk_path/usr/include" \
       "-isystem${CRT_SYSROOT}/include" \
       -isystem "$resource_dir/include" "$@"
