@@ -80,11 +80,12 @@ The 2.54.5 update refreshes the manifest hashes for seven patched files.
 - `0001` keeps Darwin's real `int64_t` identity while the macOS target uses the Linux-shaped
   source persona.
 - `0002` selects Mach-O assembler spelling for that macOS persona.
-- `0003` selects COFF assembler/calling-convention spelling for the Windows persona.
-- `0004` reserves x18 for the Darwin arm64 ABI even though WTF sees `OS(LINUX)`. It was required
-  by the macOS FTL/B3 replay: the Linux register table allocated x18 and generated code faulted
-  after a runtime call. `WTF_CRT_DARWIN_ARM64_ABI` is emitted only for macOS/arm64, so
-  Linux/aarch64 retains WebKit's Linux table.
+- `0003` selects COFF assembly and calling conventions for the Windows persona. On arm64 it
+  uses COFF relocations and baseline CPU features in the absence of the ELF auxiliary vector.
+- `0004` reserves x18 for the macOS and Windows arm64 ABIs while WTF sees `OS(LINUX)`.
+  `WTF_CRT_RESERVED_X18` selects WebKit's reserved-register table. The macOS FTL/B3
+  replay found that allocating x18 caused a fault after a runtime call. Windows also
+  [reserves x18](https://learn.microsoft.com/en-us/cpp/build/arm64-windows-abi-conventions?view=msvc-170#integer-registers).
 - `0005` registers `CRT` in `ALL_PORTS` (a port that is not upstream has to be registered).
 - `0007` widens nine `PLATFORM(PLAYSTATION)` sites in WebCore to `(PLATFORM(PLAYSTATION) ||
   PLATFORM(CRT))`: PlatformCRT compiles the PlayStation port's files for the same roles (the

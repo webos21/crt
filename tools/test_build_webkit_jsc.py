@@ -97,13 +97,12 @@ class BuildWebKitJSCModeTests(unittest.TestCase):
             self.assertIn("-DENABLE_SAMPLING_PROFILER=OFF", options)
             self.assertNotIn("-DENABLE_SAMPLING_PROFILER=ON", options)
 
-    def test_macos_arm64_reserves_the_darwin_platform_register(self):
-        arm64 = build_webkit_jsc.target_c_flags("macos", "arm64")
-        self.assertIn("-DWTF_CRT_DARWIN_ARM64_ABI=1", arm64)
-        self.assertNotIn("-DWTF_CRT_DARWIN_ARM64_ABI=1",
-                         build_webkit_jsc.target_c_flags("macos", "x86_64"))
-        self.assertNotIn("-DWTF_CRT_DARWIN_ARM64_ABI=1",
-                         build_webkit_jsc.target_c_flags("linux", "aarch64"))
+    def test_darwin_and_windows_arm64_reserve_the_platform_register(self):
+        flag = "-DWTF_CRT_RESERVED_X18=1"
+        for target in ("macos", "windows"):
+            self.assertIn(flag, build_webkit_jsc.target_c_flags(target, "aarch64"))
+            self.assertNotIn(flag, build_webkit_jsc.target_c_flags(target, "x86_64"))
+        self.assertNotIn(flag, build_webkit_jsc.target_c_flags("linux", "aarch64"))
 
 
 class MacMediaABIAuditTests(unittest.TestCase):

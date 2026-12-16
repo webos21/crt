@@ -5,7 +5,7 @@
  // return address" operations in CCallHelpers.
  
 -#if OS(LINUX)
-+#if OS(LINUX) && !defined(WTF_CRT_DARWIN_ARM64_ABI)
++#if OS(LINUX) && !defined(WTF_CRT_RESERVED_X18)
  #define FOR_EACH_GP_REGISTER(macro)                             \
      /* Parameter/result registers. */                           \
      macro(x0,  "x0"_s,  0, 0)                                     \

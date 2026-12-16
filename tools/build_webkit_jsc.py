@@ -411,11 +411,10 @@ def target_c_flags(target_os: str, arch: str):
     if target_os == "macos":
         flags += ["-D__linux__=1", "-DWTF_CRT_INT64_IS_LONG_LONG=1", "-DWTF_CRT_MACHO_ASM=1",
                   "-DENABLE_OFFLINE_ASM_ALT_ENTRY=1"]
-        if arch in ("aarch64", "arm64"):
-            # OS(LINUX) selects WebKit's portable source surface, but the generated code still
-            # follows Darwin arm64's ABI, where x18 is reserved for the platform. Patch 0004 uses
-            # this object-ABI trait without enabling WebKit's Apple SDK branches.
-            flags.append("-DWTF_CRT_DARWIN_ARM64_ABI=1")
+    if target_os in ("macos", "windows") and arch in ("aarch64", "arm64"):
+        # WebKit takes the Linux source path, but generated code still needs
+        # to reserve the platform register under the Darwin and Windows ABIs.
+        flags.append("-DWTF_CRT_RESERVED_X18=1")
     if target_os == "windows":
         flags += [f"-U{name}" for name in (
             "WIN32", "WIN64", "WINNT", "_WIN32", "_WIN64", "__WIN32", "__WIN32__", "__WIN64", "__WIN64__",

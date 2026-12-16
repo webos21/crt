@@ -229,6 +229,17 @@ class FullSdkWorkflowRulesTest(unittest.TestCase):
         self.assertIn('--linux-system-lib-dir out/f/target-os-libs', cross)
         self.assertIn('runs-on: ${{ matrix.verify_runner }}', verify)
 
+    def test_windows_arm64_selects_native_tools_in_both_full_sdk_jobs(self):
+        ci = (ROOT / '.github/workflows/sdk-full-ci.yml').read_text(encoding='utf-8')
+        self.assertIn('options: [all, linux-arm64, windows-arm64]', ci)
+        self.assertIn("'msvc_arch': tools.get('msvc_arch', ''), 'llvm_asset': tools.get('llvm_asset', '')", ci)
+        producer = ci.split('\n  package:\n', 1)[1].split('\n  linux-arm64-inputs:\n', 1)[0]
+        verify = ci.split('\n  verify:\n', 1)[1]
+        for job in (producer, verify):
+            self.assertIn('msvc_arch: ${{ matrix.msvc_arch }}', job)
+            self.assertIn('llvm_asset: ${{ matrix.llvm_asset }}', job)
+        self.assertIn("inputs.target == 'windows-arm64' && needs.linux-arm64-package.result == 'skipped'", verify)
+
     def test_only_protected_full_staging_has_write_access(self):
         release = (ROOT / '.github/workflows/sdk-full-release.yml').read_text(encoding='utf-8')
         plan, stage = release.split('\n  stage:\n', 1)

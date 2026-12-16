@@ -69,8 +69,22 @@ class ByteQualification(unittest.TestCase):
         arm = full.identity("linux-arm64", "1", VERSION)
         self.assertEqual(f"{VERSION}+full.linux.arm64", arm["tag"])
         self.assertEqual({"os": "linux", "arch": "aarch64"}, arm["target"])
-        with self.assertRaisesRegex(signing.SigningError, "unsupported native"):
-            full.identity("windows-arm64", "1", VERSION)
+        windows = full.identity("windows-arm64", "1", VERSION)
+        self.assertEqual(f"{VERSION}+full.windows.arm64", windows["tag"])
+        self.assertEqual({"os": "windows", "arch": "aarch64"}, windows["target"])
+        self.assertTrue(windows["archive"].endswith("windows-aarch64-06-web.zip"))
+
+    def test_windows_arm64_package_refuses_emulated_x64_images(self):
+        path = self.root / "tool.dll"
+
+        def pe(machine):
+            return b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0" + machine.to_bytes(2, "little") + bytes(18)
+
+        path.write_bytes(pe(0xAA64))
+        self.assertEqual(1, full.windows_arm64_images(self.root))
+        (self.root / "emulated-tool").write_bytes(pe(0x8664))
+        with self.assertRaisesRegex(signing.SigningError, "expected ARM64 PE image: emulated-tool"):
+            full.windows_arm64_images(self.root)
 
     def test_manifest_sums_and_exact_asset_set(self):
         files = full.byte_inventory(self.assets, self.info, COMMIT)

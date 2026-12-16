@@ -83,7 +83,7 @@
         {
           "file": "Source/JavaScriptCore/jit/ThunkGenerators.cpp",
           "sha256_before": "6b6f23ebdd96b9c2addc02fa9a28fcfc31f9585aa9afb3c45a2830206b0db2ce",
-          "sha256_after": "c417995d6b93267bedc55b8076896941c8df2b0ee7e33f17236d81f934ac612f",
+          "sha256_after": "fc28896e74fc5a35a1d55be5a346a60990582908cf1e9311e820e1b6e1fd8392",
           "license": "BSD-2-Clause"
         },
         {
@@ -119,7 +119,7 @@
         {
           "file": "Source/WTF/wtf/StackPointer.cpp",
           "sha256_before": "a5487bbf72869838bf50c422d7c2a2beffbccd59cf771c8774b504653f17b107",
-          "sha256_after": "fe65d8739dc287a46a1580ed747ef7a492e73fe2757fdbc50c160f4ce08d45e7",
+          "sha256_after": "9bddcce47862ad19374bff67cd904bb3b6513e10f827b4f1ea61f5cc43e5c547",
           "license": "BSD-2-Clause"
         },
         {
@@ -128,27 +128,40 @@
           "sha256_after": "de455c16e635ea695497919444eaf4e17936648dddf85cc6affc0fa168e6642e",
           "license": "no-license-header",
           "license_basis": "directory-level license file Source/JavaScriptCore/COPYING.LIB (GNU Library GPL, LGPL-2); the file has no header of its own"
+        },
+        {
+          "file": "Source/JavaScriptCore/offlineasm/arm64.rb",
+          "sha256_before": "a2469f60bc3709e9367322d3531d2c0f6d8b5882ceaef332dec259d283ad7240",
+          "license": "BSD-2-Clause",
+          "sha256_after": "a3230aebbc768bb0daa51d750e677d08b4bdcebd96fa6ae1ca356223f59cb437"
+        },
+        {
+          "file": "Source/JavaScriptCore/assembler/MacroAssemblerARM64.cpp",
+          "sha256_before": "f2a1c1a8dcaf5d426e04aef5cfbc2a6cf26ae41194f8bab84540d2d7c549a685",
+          "license": "BSD-2-Clause",
+          "sha256_after": "0cf7de45addf4de22bb457625f492c32e6f7c0e50b414461353dbd8ef4334d02"
         }
       ],
-      "reason": "CRT presents Windows to WebKit as a Linux-shaped platform (libcrtweb/cmake/crt_webkit_platform.cmake), so JavaScriptCore's offlineasm and inline assembly take their ELF branches, but the object format is COFF and the assembler rejects the ELF-only forms (found by the Windows baseline-jit build: `.hidden`, `.size` and `.type name, function` are `unknown directive`/`expected absolute expression`, `.previous` is an unknown directive, and a `name@plt` reference does not exist in COFF). Selected by -DWTF_CRT_COFF_ASM (compiler side) and the WTF_CRT_COFF_ASM environment variable (offlineasm side), both set by tools/build_webkit_jsc.py on Windows: HIDE_SYMBOL expands to nothing, GLOBAL_REFERENCE is the plain symbol, the ELF debug directives are not emitted, and the `.previous` after the probe trampolines and the unary-double thunks (an ELF section-stack directive; nothing follows them in the same asm block) is dropped. Mach-O has its own variant (0002).",
+      "reason": "CRT presents Windows to WebKit as a Linux-shaped platform (libcrtweb/cmake/crt_webkit_platform.cmake), so JavaScriptCore's offlineasm and inline assembly take their ELF branches, but the object format is COFF and the assembler rejects the ELF-only forms (found by the Windows baseline-jit build: `.hidden`, `.size` and `.type name, function` are `unknown directive`/`expected absolute expression`, `.previous` is an unknown directive, and a `name@plt` reference does not exist in COFF). Selected by -DWTF_CRT_COFF_ASM (compiler side) and the WTF_CRT_COFF_ASM environment variable (offlineasm side), both set by tools/build_webkit_jsc.py on Windows: HIDE_SYMBOL expands to nothing, GLOBAL_REFERENCE is the plain symbol, the ELF debug directives are not emitted, and the `.previous` after the probe trampolines and the unary-double thunks (an ELF section-stack directive; nothing follows them in the same asm block) is dropped. Mach-O has its own variant (0002). On ARM64 the existing Windows addressing and assembly branches also select COFF relocations and avoid the ELF section-stack directive. The Linux auxiliary-vector probe is omitted on COFF; JSC uses its baseline CPU feature defaults.",
       "remove_when": "WebKit selects these directives by object format (COFF/ELF/Mach-O) instead of OS(), or CRT presents Windows to WTF as OS(WINDOWS) without pulling in windows.h and the Microsoft C runtime."
     },
     {
       "id": "0004-darwin-arm64-reserved-x18",
       "patch": "0004-darwin-arm64-reserved-x18.patch",
       "targets": [
-        "macos"
+        "macos",
+        "windows"
       ],
       "files": [
         {
           "file": "Source/JavaScriptCore/assembler/ARM64Registers.h",
           "sha256_before": "61029ae32c6c2cefa8f179317ab2e06b3a5f22086c562f940d6617b38b6726e8",
-          "sha256_after": "ea7324312ba2fdad1dfa4906709f0fc4cb08af6d002abaa68887d175c4788966",
+          "sha256_after": "54e1a06944cc6cb781a4dee0f69dcea784c99e0f9aa9d5037ea808f4032512e3",
           "license": "BSD-2-Clause"
         }
       ],
-      "reason": "CRT presents macOS to WebKit as OS(LINUX) to select the Bionic/Linux-shaped source surface, but generated code still follows the actual Darwin arm64 object and calling-convention ABI. ARM64Registers.h's Linux branch marks x18 allocatable, while Darwin reserves x18 as the platform register. Under FTL/B3 register pressure that mismatch let generated code use x18 across a runtime call and produced a null-address write near operationStringFromCharCode. The harness defines WTF_CRT_DARWIN_ARM64_ABI only for macOS arm64, selecting WebKit's existing non-Linux register table without enabling Apple SDK source branches; Linux/aarch64 is unchanged.",
-      "remove_when": "WebKit derives the x18 reservation from the target ABI/object format rather than OS(LINUX), or CRT can select WebKit's Darwin ABI traits independently of its Apple SDK source surface."
+      "reason": "CRT presents macOS and Windows to WebKit as OS(LINUX) for the Bionic-shaped source surface. ARM64Registers.h allocates x18 in its Linux table, but both macOS and Windows reserve x18 for the platform. WTF_CRT_RESERVED_X18 chooses the existing reserved-register table on those ARM64 targets.",
+      "remove_when": "WebKit derives the x18 reservation from the target ABI independently of OS(LINUX)."
     },
     {
       "id": "0005-register-crt-port",

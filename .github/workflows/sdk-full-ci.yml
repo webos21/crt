@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Run the entire matrix or qualify the Linux arm64 target alone
+        description: Run the entire matrix or qualify one ARM64 target
         type: choice
-        options: [all, linux-arm64]
+        options: [all, linux-arm64, windows-arm64]
         default: all
       release_candidate:
         description: Build the final SDK version for the protected release workflow
@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   plan:
-    if: github.ref == 'refs/heads/main' || (inputs.target == 'linux-arm64' && !inputs.release_candidate)
+    if: github.ref == 'refs/heads/main' || (inputs.target != 'all' && !inputs.release_candidate)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -74,7 +74,8 @@ jobs:
               info = full.identity(host, serial, version)
               tools = HOSTS[host]
               hosts.append({'host': host, 'os': tools['os'], 'tag': info['tag'],
-                            'runner': tools['runner'], 'verify_runner': tools.get('verify_runner', tools['runner'])})
+                            'runner': tools['runner'], 'verify_runner': tools.get('verify_runner', tools['runner']),
+                            'msvc_arch': tools.get('msvc_arch', ''), 'llvm_asset': tools.get('llvm_asset', '')})
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               print(f'version={version}', file=output)
               print('hosts=' + json.dumps(hosts, separators=(',', ':')), file=output)
@@ -112,9 +113,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          # The Windows on ARM image ships native Python 3.13.
+          python-version: ${{ matrix.host == 'windows-arm64' && '3.13' || '3.12' }}
       - uses: ./.github/actions/sdk-host-tools
         with:
+          msvc_arch: ${{ matrix.msvc_arch }}
+          llvm_asset: ${{ matrix.llvm_asset }}
           github_token: ${{ github.token }}
 
       - name: Set up native Linux graphics and Web build prerequisites
@@ -127,11 +131,19 @@ jobs:
       - name: Set up Windows pkg-config for target dependency discovery
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          PKGCONF_ARCH: ${{ matrix.msvc_arch }}
         run: |
           $version = '3.0.11'
-          $msi = Join-Path $env:RUNNER_TEMP "pkgconf-x64-$version.msi"
-          Invoke-WebRequest -Uri "https://github.com/pkgconf/pkgconf/releases/download/pkgconf-$version/pkgconf-x64-$version.msi" -OutFile $msi
-          $sha256 = 'EA99C87AB4A3DD8799D47EF196F66CA57D274EC4F49B25D2F48B7C9D9DF0EB96'
+          $hashes = @{
+            x64 = 'EA99C87AB4A3DD8799D47EF196F66CA57D274EC4F49B25D2F48B7C9D9DF0EB96'
+            arm64 = 'DFCAD622E15FE712DDC39110117A5DC7BA8E3A681C326E2AE04A484766054C45'
+          }
+          $sha256 = $hashes[$env:PKGCONF_ARCH]
+          if (-not $sha256) { throw "No pinned pkgconf for $env:PKGCONF_ARCH" }
+          $asset = "pkgconf-$env:PKGCONF_ARCH-$version.msi"
+          $msi = Join-Path $env:RUNNER_TEMP $asset
+          Invoke-WebRequest -Uri "https://github.com/pkgconf/pkgconf/releases/download/pkgconf-$version/$asset" -OutFile $msi
           if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne $sha256) { throw 'pkgconf installer SHA-256 mismatch' }
           $install = Start-Process -FilePath msiexec.exe -ArgumentList '/i', "`"$msi`"", '/quiet', '/norestart' -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "pkgconf MSI exited $($install.ExitCode)" }
@@ -145,7 +157,10 @@ jobs:
         shell: pwsh
         run: |
           $gitTools = Join-Path $env:ProgramFiles 'Git/usr/bin'
-          $perl = (Get-Command perl.exe).Source
+          $perl = Join-Path 'C:/Strawberry/perl/bin' 'perl.exe'
+          if (-not (Test-Path $perl)) {
+            $perl = (Get-Command perl.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          }
           $perlBin = Split-Path $perl
           $gitPerl = Join-Path $gitTools 'perl.exe'
           & $perl -MEnglish -MFindBin -MJSON::PP -e 'print 1'
@@ -405,8 +420,10 @@ jobs:
     needs: [plan, package, linux-arm64-package]
     if: >-
       !cancelled() && needs.plan.result == 'success' &&
-      (needs.package.result == 'success' || needs.package.result == 'skipped') &&
-      needs.linux-arm64-package.result == 'success'
+      ((inputs.target == 'linux-arm64' && needs.package.result == 'skipped') ||
+       needs.package.result == 'success') &&
+      ((inputs.target == 'windows-arm64' && needs.linux-arm64-package.result == 'skipped') ||
+       needs.linux-arm64-package.result == 'success')
     strategy:
       fail-fast: false
       matrix:
@@ -419,9 +436,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          # The Windows on ARM image ships native Python 3.13.
+          python-version: ${{ matrix.host == 'windows-arm64' && '3.13' || '3.12' }}
       - uses: ./.github/actions/sdk-host-tools
         with:
+          msvc_arch: ${{ matrix.msvc_arch }}
+          llvm_asset: ${{ matrix.llvm_asset }}
           github_token: ${{ github.token }}
       - name: Install the Linux consumer toolchain prerequisites
         if: runner.os == 'Linux'
