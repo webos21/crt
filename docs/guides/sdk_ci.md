@@ -238,7 +238,8 @@ environment. Consumer pin promotion follows independent public-byte verification
    the extracted Full SDK. Select `linux-arm64` or `windows-arm64` to qualify
    one ARM64 lane with a CI version. Windows arm64 builds and verifies on
    `windows-11-arm` with ARM64 LLVM, and checks the machine type of packaged
-   PE images and rebuilt consumers.
+   PE images and rebuilt consumers. Skia m148 uses a pinned Windows x64 GN
+   generator under host emulation. The ARM64 target is passed to the CRT compiler.
 2. Commit reviewed Full release notes using the
    [Full SDK template](../releases/full_sdk_release_notes_template.md).
    Dispatch **Full SDK CI** with `release_candidate=true` and the chosen

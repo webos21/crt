@@ -199,6 +199,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Git POSIX Perl could not load the OpenSSL host modules' }
           Add-Content $env:GITHUB_ENV "CRT_WEB_HOST_PERL_LIB=$overlay"
 
+      - name: Prepare Skia's pinned build-host GN on Windows arm64
+        if: matrix.host == 'windows-arm64'
+        shell: pwsh
+        run: |
+          # Skia m148's matching GN revision is available for Windows x64.
+          # Run it under emulation as a generator for the ARM64 target.
+          $revision = 'b2afae122eeb6ce09c52d63f67dc53fc517dbdc8'
+          $archive = Join-Path $env:RUNNER_TEMP 'gn-windows-amd64.zip'
+          $directory = Join-Path $env:RUNNER_TEMP 'skia-host-gn'
+          $sha256 = '7249F55D6F22B55AFFA68AAF19D2F597C39946299216E12D78EAC6CC1469F8A1'
+          Invoke-WebRequest -Uri "https://chrome-infra-packages.appspot.com/dl/gn/gn/windows-amd64/+/git_revision:$revision" -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $sha256) { throw 'Skia host GN archive SHA-256 mismatch' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $directory
+          & (Join-Path $directory 'gn.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Skia host GN failed to run on Windows arm64' }
+          Add-Content $env:GITHUB_PATH $directory
+
       - name: Build the cumulative Full SDK and release assets
         shell: bash
         env:
