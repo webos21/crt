@@ -13,6 +13,14 @@ substantive update.
 
 ## 2026-12-16
 
+### Qualify Linux arm64 for Full SDK CI (SDK-02.3c)
+
+The Full SDK workflow builds Dev and `05-ui` inputs on Linux arm64, cross-builds
+`06-web` on Linux x64, and installs the resulting archive on a fresh arm64
+runner. The cross-build passed the target architecture audit. The extracted
+SDK passed source correspondence, CRTUI rendering and Web browser replay.
+[Linux arm64 evidence](docs/acceptance/release_qualification.md#linux-arm64-full-sdk-ci-qualification-sdk-023c).
+
 ### Qualify 06-web and Full SDK CI on three native hosts (SDK-02.2 and SDK-02.3a)
 
 Linux x64, macOS arm64 and Windows x64 completed package production and
