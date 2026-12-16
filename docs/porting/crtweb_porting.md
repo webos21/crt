@@ -81,7 +81,9 @@ The 2.54.5 update refreshes the manifest hashes for seven patched files.
   source persona.
 - `0002` selects Mach-O assembler spelling for that macOS persona.
 - `0003` selects COFF assembly and calling conventions for the Windows persona. On arm64 it
-  uses COFF relocations and baseline CPU features in the absence of the ELF auxiliary vector.
+  uses COFF relocations and baseline CPU features. WTF keeps the Windows ARM64 4 KiB page
+  ceiling and checks the page size through the CRT runtime.
+  [Windows page size reference](https://docs.nvidia.com/dgx/dgx-station-windows-guide/latest/porting/pagesize.html).
 - `0004` reserves x18 for the macOS and Windows arm64 ABIs while WTF sees `OS(LINUX)`.
   `WTF_CRT_RESERVED_X18` selects WebKit's reserved-register table. The macOS FTL/B3
   replay found that allocating x18 caused a fault after a runtime call. Windows also

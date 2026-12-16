@@ -229,3 +229,17 @@
      static std::once_flag onceKey;
      std::call_once(onceKey, [] {
          // A register for describing ARM64 CPU features are only accessible in kernel mode.
+--- a/Source/WTF/wtf/PageBlock.h
++++ b/Source/WTF/wtf/PageBlock.h
+@@ -51,7 +51,10 @@
+ // aarch64 by default. USE(64KB_PAGE_BLOCK) allows overriding this.
+ //
+ // Use 64 KiB for any unknown CPUs to be conservative.
+-#if OS(DARWIN) || PLATFORM(PLAYSTATION) || CPU(MIPS) || CPU(MIPS64) || CPU(LOONGARCH64) || (OS(LINUX) && CPU(ARM64) && !USE(64KB_PAGE_BLOCK))
++#if defined(WTF_CRT_COFF_ASM) && CPU(ARM64)
++// CRT uses the Linux source surface on Windows, which has 4 KiB pages on ARM64.
++constexpr size_t CeilingOnPageSize = 4 * KB;
++#elif OS(DARWIN) || PLATFORM(PLAYSTATION) || CPU(MIPS) || CPU(MIPS64) || CPU(LOONGARCH64) || (OS(LINUX) && CPU(ARM64) && !USE(64KB_PAGE_BLOCK))
+ constexpr size_t CeilingOnPageSize = 16 * KB;
+ #elif USE(64KB_PAGE_BLOCK) || CPU(PPC) || CPU(PPC64) || CPU(PPC64LE) || CPU(UNKNOWN)
+ constexpr size_t CeilingOnPageSize = 64 * KB;

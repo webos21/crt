@@ -248,6 +248,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DCRT_WEB_JOBS=2 \
             -DCRT_RELEASE_TAG="$VERSION" -DCRT_RELEASE_DOWNLOAD_TAG="$TAG"
           if [ "$TARGET" = windows-arm64 ]; then
+            python -c 'import mmap; print(f"Windows page size: {mmap.PAGESIZE}, allocation granularity: {mmap.ALLOCATIONGRANULARITY}")'
             cmake --build out/f --target crt-ui-dist crt-development-sdk-test
           else
             cmake --build out/f --target crt-full-release
