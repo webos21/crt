@@ -1,10 +1,12 @@
 """Build-host tool pinning for a reused Skia checkout."""
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools import build_skia
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_skia
 
 
 class SkiaHostPythonTests(unittest.TestCase):

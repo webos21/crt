@@ -191,8 +191,19 @@ used the Windows x64 build of Skia m148's pinned GN revision under host
 emulation after the corresponding ARM64 package returned HTTP 404. Target
 Skia and Web dependencies continued to use ARM64 LLVM. WebKit configured and
 started Ninja, which returned exit 1 without printing its compiler diagnostic.
-The workflow now retains the WebKit configure and build logs on failure.
-The Windows arm64 `06-web` package and extracted SDK replay remain under
+The workflow now streams WebKit configure and Ninja output and retains the
+logs on failure. [Run 49738881939](https://github.com/webos21/crt/actions/runs/49738881939)
+reached the job timeout in the `curl-openssl` configure step before WebKit
+compilation. The same configure step had passed in the earlier run.
+
+[Run 49781655073](https://github.com/webos21/crt/actions/runs/49781655073)
+passed the separate Dev SDK and `05-ui` build. Its second build invocation
+exposed a repeated substitution of the already pinned `python3.exe` path
+in Skia's GN rules. Pinning the complete launcher token fixes the repeated
+build and repairs the written path when it has already been duplicated.
+[Run 49789269150](https://github.com/webos21/crt/actions/runs/49789269150)
+passed the predecessor step and reused the Skia outputs on its second build
+invocation. The Windows arm64 package and extracted SDK replay remain under
 SDK-02.3d.
 
 ## WebKit 2.54.2 source gate (2026-10-27)
