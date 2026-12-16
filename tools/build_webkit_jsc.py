@@ -65,15 +65,17 @@ def run(command, env=None, cwd=None, check=True, capture=False, log=None):
     if log is None:
         return subprocess.run(command, env=env, cwd=cwd, check=check,
                               capture_output=capture, text=True, creationflags=flags)
-    with log.open("w", encoding="utf-8") as stream:
-        result = subprocess.run(command, env=env, cwd=cwd, stdout=stream,
-                                stderr=subprocess.STDOUT, creationflags=flags)
-    if result.returncode:
-        with log.open("rb") as stream:
-            stream.seek(max(0, log.stat().st_size - 16384))
-            print(stream.read().decode("utf-8", errors="replace"), flush=True)
-        if check:
-            result.check_returncode()
+    encoding = sys.stdout.encoding or "utf-8"
+    with log.open("wb") as stream, subprocess.Popen(
+            command, env=env, cwd=cwd, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, creationflags=flags) as process:
+        assert process.stdout is not None
+        for line in process.stdout:
+            stream.write(line)
+            print(line.decode(encoding, errors="backslashreplace"), end="", flush=True)
+        result = subprocess.CompletedProcess(command, process.wait())
+    if check:
+        result.check_returncode()
     return result
 
 

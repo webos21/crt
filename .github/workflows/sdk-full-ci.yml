@@ -216,9 +216,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Skia host GN failed to run on Windows arm64' }
           Add-Content $env:GITHUB_PATH $directory
 
-      - name: Build the cumulative Full SDK and release assets
+      - name: Build the cumulative SDK or prepare its Windows arm64 predecessor
         shell: bash
         env:
+          TARGET: ${{ matrix.host }}
           TARGET_OS: ${{ matrix.os }}
           VERSION: ${{ needs.plan.outputs.version }}
           TAG: ${{ matrix.tag }}
@@ -246,7 +247,16 @@ jobs:
           cmake --preset "${TARGET_OS}-host-ninja-debug" -B out/f \
             -DCMAKE_BUILD_TYPE=Release -DCRT_WEB_JOBS=2 \
             -DCRT_RELEASE_TAG="$VERSION" -DCRT_RELEASE_DOWNLOAD_TAG="$TAG"
-          cmake --build out/f --target crt-full-release
+          if [ "$TARGET" = windows-arm64 ]; then
+            cmake --build out/f --target crt-ui-dist crt-development-sdk-test
+          else
+            cmake --build out/f --target crt-full-release
+          fi
+
+      - name: Build and assemble Windows arm64 06-web
+        if: matrix.host == 'windows-arm64'
+        shell: bash
+        run: cmake --build out/f --target crt-full-release
 
       - name: Record producer disk usage
         if: always()

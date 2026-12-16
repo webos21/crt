@@ -26,7 +26,8 @@ class BuildOutputTests(unittest.TestCase):
                     log=log, check=False)
             self.assertEqual(result.returncode, 7)
             self.assertEqual(set(log.read_text().splitlines()), {"compile", "failed"})
-            self.assertIn("failed", show.call_args.args[0])
+            console_lines = {call.args[0].strip() for call in show.call_args_list}
+            self.assertTrue({"compile", "failed"}.issubset(console_lines))
 
 
 class HostPatchTests(unittest.TestCase):
