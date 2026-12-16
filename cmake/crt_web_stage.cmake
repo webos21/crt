@@ -70,7 +70,7 @@ if(Python3_Interpreter_FOUND)
     set(crt_web_arch aarch64)
   endif()
   if((CRT_TARGET_OS STREQUAL "linux" AND NOT crt_web_arch STREQUAL "x86_64") OR
-     (CRT_TARGET_OS STREQUAL "windows" AND NOT crt_web_arch STREQUAL "x86_64") OR
+     (CRT_TARGET_OS STREQUAL "windows" AND NOT crt_web_arch MATCHES "^(x86_64|aarch64)$") OR
      (CRT_TARGET_OS STREQUAL "macos" AND NOT crt_web_arch STREQUAL "aarch64"))
     # Unsupported pairs must fail before building a costly predecessor.
     set(crt_web_build_depends)

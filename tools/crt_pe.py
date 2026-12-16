@@ -81,10 +81,8 @@ def _cstring(data: bytes, offset: int) -> str:
 def _coff_header(path: Path) -> bytes | None:
     with path.open("rb") as stream:
         header = stream.read(0x40)
-        if header[:2] != b"MZ":
+        if len(header) < 0x40 or header[:2] != b"MZ":
             return None
-        if len(header) < 0x40:
-            raise ValueError("truncated PE DOS header")
         stream.seek(struct.unpack_from("<I", header, 0x3C)[0])
         coff = stream.read(24)
     if len(coff) < 24 or coff[:4] != b"PE\0\0":
