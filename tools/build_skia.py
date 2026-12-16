@@ -186,12 +186,14 @@ def pin_gcc_toolchain_python(source, host_python):
     # unquoted shape exactly -- without ever needing quoting (or hitting
     # this cmd.exe trap) at all, regardless of where Python is installed.
     python_path = windows_short_path(host_python).replace("\\", "/")
-    if python_path in text and "python3" not in text:
-        return
-    patched, count = re.subn(r"\bpython3\b", python_path, text)
+    # Replace the whole launcher immediately before Skia's copy/remove script.
+    # This also refreshes an older pin, including paths ending in python3.exe.
+    launcher = re.compile(r'(?m)^([ \t]*command = "(?:\$shell )?)[^\s"]+(?= \\"\$(?:cp|rm)_py\\")')
+    patched, count = launcher.subn(lambda match: match[1] + python_path, text)
     if count == 0:
-        raise SystemExit(f'{toolchain_file}: could not find any bare "python3" token to patch')
-    toolchain_file.write_text(patched, encoding="utf-8")
+        raise SystemExit(f"{toolchain_file}: could not find Skia's Python command for cp.py or rm.py")
+    if patched != text:
+        toolchain_file.write_text(patched, encoding="utf-8")
 
 
 def windows_short_path(path):
