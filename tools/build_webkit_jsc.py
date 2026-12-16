@@ -58,12 +58,23 @@ ACCEPTANCE_MAX_RSS_KB = 450 * 1024
 CYCLE_THREAD_COUNTS = (0, 1, 4, 8)
 
 
-def run(command, env=None, cwd=None, check=True, capture=False):
-    print("+", " ".join(str(part) for part in command), flush=True)
-    return subprocess.run(
-        [str(part) for part in command], env=env, cwd=cwd, check=check,
-        capture_output=capture, text=True,
-        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+def run(command, env=None, cwd=None, check=True, capture=False, log=None):
+    command = [str(part) for part in command]
+    print("+", " ".join(command), flush=True)
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    if log is None:
+        return subprocess.run(command, env=env, cwd=cwd, check=check,
+                              capture_output=capture, text=True, creationflags=flags)
+    with log.open("w", encoding="utf-8") as stream:
+        result = subprocess.run(command, env=env, cwd=cwd, stdout=stream,
+                                stderr=subprocess.STDOUT, creationflags=flags)
+    if result.returncode:
+        with log.open("rb") as stream:
+            stream.seek(max(0, log.stat().st_size - 16384))
+            print(stream.read().decode("utf-8", errors="replace"), flush=True)
+        if check:
+            result.check_returncode()
+    return result
 
 
 class Phases:

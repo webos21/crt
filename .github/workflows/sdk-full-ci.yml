@@ -283,6 +283,8 @@ jobs:
           path: |
             out/f/port-tests/build/work/**/config.log
             out/f/isolated-web/run-*/driver/build/06-web/ports/work/**/config.log
+            out/f/isolated-web/run-*/driver/build/06-web/webkit/configure.log
+            out/f/isolated-web/run-*/driver/build/06-web/webkit/build.log
           if-no-files-found: ignore
           retention-days: 7
 

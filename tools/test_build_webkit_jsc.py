@@ -16,6 +16,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_webkit_jsc
 
 
+class BuildOutputTests(unittest.TestCase):
+    def test_failed_tool_keeps_stdout_stderr_and_exit_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "build.log"
+            with mock.patch("builtins.print") as show:
+                result = build_webkit_jsc.run(
+                    [sys.executable, "-c", "import sys; print('compile'); print('failed', file=sys.stderr); sys.exit(7)"],
+                    log=log, check=False)
+            self.assertEqual(result.returncode, 7)
+            self.assertEqual(set(log.read_text().splitlines()), {"compile", "failed"})
+            self.assertIn("failed", show.call_args.args[0])
+
+
 class HostPatchTests(unittest.TestCase):
     def test_windows_selects_git_even_if_old_patch_is_on_path(self):
         with mock.patch.object(build_webkit_jsc.sys, "platform", "win32"), \
