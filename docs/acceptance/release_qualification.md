@@ -203,8 +203,43 @@ in Skia's GN rules. Pinning the complete launcher token fixes the repeated
 build and repairs the written path when it has already been duplicated.
 [Run 49789269150](https://github.com/webos21/crt/actions/runs/49789269150)
 passed the predecessor step and reused the Skia outputs on its second build
-invocation. The Windows arm64 package and extracted SDK replay remain under
-SDK-02.3d.
+invocation. WebKit's CRT COFF build then failed on the Linux ARM64 page-size
+alignment in `WTFConfig`. The native runner reported a 4 KiB page size and
+64 KiB allocation granularity. A local LLVM cross compile reproduced the
+alignment error and produced ARM64 COFF objects for `WTFConfig` and
+`LLIntData` after the patch selected the 4 KiB page bound. The patch retains
+the runtime page-size check.
+
+### Windows arm64 Full SDK CI qualification (SDK-02.3d)
+
+[Full SDK CI run 49809301751](https://github.com/webos21/crt/actions/runs/49809301751)
+used CRT commit `9d705498b2829b41b07644a0b0dd1ee234a87da3`, WPE WebKit 2.54.5,
+native LLVM 22.1.8 and SDK version `v0.6.0-full.ci.49809301751.1`.
+The [`windows-11-arm` producer](https://github.com/webos21/crt/actions/runs/49809301751/job/153461948297)
+completed Dev, `05-ui`, `06-web` and release assembly in 1 h 47 min. Its
+isolated Web build directory used 9.7 GiB. The `crtweb_api_test` and the
+installed browser passed, including the loopback HTTP and TLS trust checks.
+The producer repeated the browser tests after extracting the SDK archive.
+The completed log recorded `curl-openssl` and `libpsl` configure times of
+155.6 s and 39.8 s. The CI replay started while the live log was delayed
+was canceled after this run passed.
+
+The [fresh Windows arm64 replay](https://github.com/webos21/crt/actions/runs/49809301751/job/153541688779)
+verified the nine release assets, their source correspondence and 6,068
+extracted entries. All 251 packaged PE images and both rebuilt consumers
+were ARM64. The CRTUI renderer passed the pixel, CJK fallback and 40-cycle
+lifecycle checks. The browser passed load, pixel and script checks. The
+observer verified the Host, Network and Web processes with one CRT C++
+runtime set per role, no disallowed mappings and no processes left after exit.
+
+| CI asset or receipt | SHA-256 |
+| --- | --- |
+| `06-web` archive (359,310,349 bytes) | `b08c75c4b0cfb5bd5daa8904a37dd52d9ebf365bd17b355db8fbdb26f7f4c4a5` |
+| Extracted SDK content | `ac0bc1ee2a9cb51277eeaf7bc81b94b0e71f06cdb3235b74f7be1f9def7ab29a` |
+
+This replay covers the packaged CRTUI and CPU browser. The protected
+five-target candidate, offline signing and public download checks remain
+under SDK-02.3b.
 
 ## WebKit 2.54.2 source gate (2026-10-27)
 
