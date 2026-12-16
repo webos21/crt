@@ -77,12 +77,14 @@ The source checks are independent of native `06-web` compilation and packaging.
 ## Full SDK GitHub Actions (SDK-02.3)
 
 [Full SDK CI](../../.github/workflows/sdk-full-ci.yml) checks the WebKit pin
-before building Linux x64, Linux arm64, macOS arm64 and Windows x64 from the
-same clean dispatch commit. It runs manually with read-only repository
-permissions. The Linux arm64 path builds the Dev SDK and `05-ui` on an ARM64
-runner, then cross-builds `06-web` on an x64 runner. The cross-build uses the
-predecessor SDK and explicit target OS graphics link inputs, and audits the
-architecture of the packaged ELF binaries and static archives.
+before building Linux x64, Linux arm64, macOS arm64, Windows x64 and Windows
+arm64 from the same clean dispatch commit. It runs manually with read-only
+repository permissions. The Linux arm64 path builds the Dev SDK and `05-ui`
+on an ARM64 runner, then cross-builds `06-web` on an x64 runner. The cross-build
+uses the predecessor SDK and explicit target OS graphics link inputs, and audits
+the architecture of the packaged ELF binaries and static archives. On Windows
+arm64, the verifier checks that the packaged PE images and rebuilt consumers
+are ARM64.
 
 Fresh target runners verify the exact asset set, the stage recipe chain, the
 CRT producer and WebKit identities, the LGPL source offer and the extracted
@@ -175,8 +177,23 @@ outside this run.
 ran natively on `windows-11-arm`. The pinned ARM64 LLVM 22.1.8 reported the
 `aarch64-pc-windows-msvc` host toolchain triple. The x64 MinGW build tools
 produced and ran an x64 test executable under host emulation. Git's POSIX Perl
-needed additional pure Perl modules for OpenSSL configuration. The Windows
-arm64 `06-web` package and extracted SDK replay remain under SDK-02.3d.
+needed additional pure Perl modules for OpenSSL configuration.
+
+The [first Full SDK run](https://github.com/webos21/crt/actions/runs/49723708730)
+exposed an obsolete CMake architecture check that dropped `05-ui` from the
+Windows ARM64 Web build dependencies. Restoring that dependency allowed the
+producer to build its own matching predecessor.
+
+[Full SDK CI run 49728184667](https://github.com/webos21/crt/actions/runs/49728184667)
+passed the ARM64 `05-ui` distribution check and the `06-web` port tests,
+including ICU's generated data and OpenSSL's static TLS probe. The workflow
+used the Windows x64 build of Skia m148's pinned GN revision under host
+emulation after the corresponding ARM64 package returned HTTP 404. Target
+Skia and Web dependencies continued to use ARM64 LLVM. WebKit configured and
+started Ninja, which returned exit 1 without printing its compiler diagnostic.
+The workflow now retains the WebKit configure and build logs on failure.
+The Windows arm64 `06-web` package and extracted SDK replay remain under
+SDK-02.3d.
 
 ## WebKit 2.54.2 source gate (2026-10-27)
 
