@@ -2,6 +2,8 @@
 """Unit tests of the build-host fixture, separate from the CRT browser acceptance gate."""
 import http.client
 import os
+import socket
+import ssl
 import subprocess
 import tempfile
 import threading
@@ -44,13 +46,38 @@ class FixtureTest(unittest.TestCase):
             directory = Path(temp)
             fixture.make_pki(directory, "openssl")
             for name, expected in (("good", True), ("wrong", False), ("expired", False)):
-                completed = subprocess.run(["openssl", "verify", "-CAfile", str(directory / "ca.pem"),
+                completed = subprocess.run(["openssl", "verify", "-x509_strict", "-CAfile", str(directory / "ca.pem"),
                                             "-verify_ip", "127.0.0.1", str(directory / (name + ".pem"))],
                                            capture_output=True, timeout=10)
                 self.assertEqual(completed.returncode == 0, expected, name)
             unrelated = subprocess.run(["openssl", "verify", "-CAfile", str(directory / "other.pem"),
                                         str(directory / "good.pem")], capture_output=True, timeout=10)
             self.assertNotEqual(unrelated.returncode, 0)
+
+    def test_idle_tcp_client_does_not_block_tls_request(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            fixture.make_pki(directory, "openssl")
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(directory / "good.pem", directory / "good.key")
+            trust = ssl.create_default_context(cafile=str(directory / "ca.pem"))
+            trust.verify_flags |= ssl.VERIFY_X509_STRICT
+            with fixture.ThreadingTLSServer(("127.0.0.1", 0), context) as server:
+                thread = threading.Thread(target=server.serve_forever)
+                thread.start()
+                try:
+                    with socket.create_connection(server.server_address, timeout=3):
+                        connection = http.client.HTTPSConnection(*server.server_address, timeout=3, context=trust)
+                        try:
+                            connection.request("GET", "/page")
+                            with connection.getresponse() as response:
+                                self.assertEqual(response.status, 200)
+                                self.assertIn(b"network:pending", response.read())
+                        finally:
+                            connection.close()
+                finally:
+                    server.shutdown()
+                    thread.join()
 
     def test_gate_records_each_case(self):
         real_run = subprocess.run
