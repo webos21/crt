@@ -8,6 +8,10 @@ permissions:
   contents: read
   actions: read
 
+concurrency:
+  group: full-sdk-windows-replay
+  cancel-in-progress: true
+
 jobs:
   replay:
     name: Replay ${{ matrix.host }}
@@ -77,7 +81,7 @@ jobs:
           import sys
           sys.path.insert(0, 'tools')
           from build_stage_05_ui import runtime_env
-          from build_stage_06_web import validate_candidate
+          from build_stage_06_web import target_path, validate_candidate
           import ci_full_sdk as full
 
           temp = Path(os.environ['RUNNER_TEMP'])
@@ -102,8 +106,10 @@ jobs:
               print(f'Native Web API and HTTP/TLS replay {attempt}/5', flush=True)
               work = replay / f'pass-{attempt}'
               work.mkdir()
-              subprocess.run([str(api)], cwd=work, env=api_env, timeout=120, check=True)
               validate_candidate(sdk, work, Path.cwd(), env)
+              font_config = work / 'packaged-browser-observation/fonts.conf'
+              run_env = dict(api_env, FONTCONFIG_FILE=target_path(font_config, 'windows'), CRTWEB_API_TEST_TRACE='1')
+              subprocess.run([str(api)], cwd=work, env=run_env, timeout=120, check=True)
           PY
       - name: Keep native failure diagnostics
         if: always()
