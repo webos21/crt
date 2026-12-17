@@ -66,6 +66,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.response(404)
 
 
+class ThreadingTLSServer(http.server.ThreadingHTTPServer):
+    def __init__(self, address, context):
+        super().__init__(address, Handler)
+        self.context = context
+
+    def finish_request(self, request, client_address):
+        # Handshake in the request thread so an idle TCP client cannot block
+        # the accept loop. Apply the timeout before the handshake starts.
+        request.settimeout(10)
+        try:
+            secure = self.context.wrap_socket(request, server_side=True)
+        except (ConnectionError, TimeoutError, ssl.SSLError):
+            return
+        with secure:
+            super().finish_request(secure, client_address)
+
+
 def make_pki(directory, openssl):
     # Some native OpenSSL installations retain an absent build-machine
     # OPENSSLDIR. This fixture owns its configuration as well as its keys;
@@ -85,7 +102,7 @@ def make_pki(directory, openssl):
     for name in ("ca", "other"):
         run("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", name + ".key",
             "-out", name + ".pem", "-days", "2", "-subj", "/CN=CRT test " + name,
-            "-addext", "basicConstraints=critical,CA:TRUE")
+            "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign")
     for name, ip in (("good", "127.0.0.1"), ("wrong", "10.255.255.1"), ("expired", "127.0.0.1")):
         run("req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", name + ".key",
             "-out", name + ".csr", "-subj", "/CN=CRT loopback")
@@ -119,11 +136,13 @@ def run_gate(program, env=None, cwd=None, openssl="openssl", path_for_target=str
         make_pki(directory, openssl)
         try:
             for name in ("http", "good", "wrong", "expired"):
-                server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-                if name != "http":
+                address = ("127.0.0.1", 0)
+                if name == "http":
+                    server = http.server.ThreadingHTTPServer(address, Handler)
+                else:
                     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
                     context.load_cert_chain(directory / (name + ".pem"), directory / (name + ".key"))
-                    server.socket = context.wrap_socket(server.socket, server_side=True)
+                    server = ThreadingTLSServer(address, context)
                 servers.append(server)
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
