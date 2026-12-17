@@ -1,4 +1,4 @@
-name: Full SDK Windows x64 network replay
+name: Full SDK Windows network and API replay
 
 on:
   push:
@@ -10,7 +10,30 @@ permissions:
 
 jobs:
   replay:
-    runs-on: windows-latest
+    name: Replay ${{ matrix.host }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: windows-x64
+            runner: windows-latest
+            python: '3.12'
+            vc: x64
+            llvm: win64
+            run: '49569567688'
+            artifact: '16907218082'
+            version: v0.6.0-full.ci.49569567688.1
+            commit: 0bcffb8c45a346e829412b6867d29250cf16ae95
+          - host: windows-arm64
+            runner: windows-11-arm
+            python: '3.13'
+            vc: arm64
+            llvm: woa64
+            run: '50032362155'
+            artifact: '17137271182'
+            version: v0.6.0
+            commit: a953db8db5379d26b8a6886bd697e31c04a40fb8
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -18,11 +41,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python }}
       - uses: ./.github/actions/sdk-host-tools
         with:
-          msvc_arch: x64
-          llvm_asset: win64
+          msvc_arch: ${{ matrix.vc }}
+          llvm_asset: ${{ matrix.llvm }}
           github_token: ${{ github.token }}
       - name: Bind the LLVM tools
         shell: pwsh
@@ -35,17 +58,22 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           github-token: ${{ github.token }}
-          run-id: 50032362155
-          name: full-sdk-assets-windows-x64-1
+          run-id: ${{ matrix.run }}
+          artifact-ids: ${{ matrix.artifact }}
           path: ${{ runner.temp }}/full-assets
       - name: Replay the fixture regression and the installed browser gate
         shell: bash
+        env:
+          REPLAY_HOST: ${{ matrix.host }}
+          REPLAY_VERSION: ${{ matrix.version }}
+          REPLAY_COMMIT: ${{ matrix.commit }}
         run: |
           set -euo pipefail
           python tools/test_crtweb_network_fixture.py
           python - <<'PY'
           import os
           from pathlib import Path
+          import subprocess
           import sys
           sys.path.insert(0, 'tools')
           from build_stage_05_ui import runtime_env
@@ -54,8 +82,8 @@ jobs:
 
           temp = Path(os.environ['RUNNER_TEMP'])
           assets = temp / 'full-assets'
-          info = full.identity('windows-x64', '1', 'v0.6.0')
-          full.byte_inventory(assets, info, 'a953db8db5379d26b8a6886bd697e31c04a40fb8')
+          info = full.identity(os.environ['REPLAY_HOST'], '1', os.environ['REPLAY_VERSION'])
+          full.byte_inventory(assets, info, os.environ['REPLAY_COMMIT'])
           replay = temp / 'net-replay'
           replay.mkdir()
           problems = full.sdk_verify.Problems()
@@ -63,16 +91,24 @@ jobs:
           assert full.sdk_verify.extract(archive, replay, full.STAGE, problems), list(problems)
           sdk = replay / full.STAGE
           env = runtime_env(sdk, full.read_json(sdk / 'manifest.json'))
+          api = replay / 'crtweb_api_test.exe'
+          source = Path.cwd() / 'libcrtweb/tests/webkit/crtweb_api_test.cpp'
+          private = sdk / 'libexec/crtweb'
+          api_env = dict(env, CRTWEB_HOST=str(private / 'crtweb_host.exe'), CRTWEB_PROCESS_DIR=str(private))
+          api_env['PATH'] = os.pathsep.join((str(private / 'lib'), str(sdk / 'bin'), env['PATH']))
+          subprocess.run([str(sdk / 'tools/crt-c++.cmd'), str(source), '-I' + str(sdk / 'include'),
+                         '-L' + str(sdk / 'lib'), '-lcrtweb', '-o', str(api)], env=api_env, check=True)
           for attempt in range(1, 6):
-              print(f'Native HTTP/TLS replay {attempt}/5', flush=True)
+              print(f'Native Web API and HTTP/TLS replay {attempt}/5', flush=True)
               work = replay / f'pass-{attempt}'
               work.mkdir()
+              subprocess.run([str(api)], cwd=work, env=api_env, timeout=120, check=True)
               validate_candidate(sdk, work, Path.cwd(), env)
           PY
       - name: Keep native failure diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: full-sdk-windows-x64-network
+          name: full-sdk-${{ matrix.host }}-network
           path: ${{ runner.temp }}/net-replay/pass-*/packaged-network.json
           if-no-files-found: ignore
