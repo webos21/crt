@@ -46,7 +46,7 @@ class FixtureTest(unittest.TestCase):
             directory = Path(temp)
             fixture.make_pki(directory, "openssl")
             for name, expected in (("good", True), ("wrong", False), ("expired", False)):
-                completed = subprocess.run(["openssl", "verify", "-CAfile", str(directory / "ca.pem"),
+                completed = subprocess.run(["openssl", "verify", "-x509_strict", "-CAfile", str(directory / "ca.pem"),
                                             "-verify_ip", "127.0.0.1", str(directory / (name + ".pem"))],
                                            capture_output=True, timeout=10)
                 self.assertEqual(completed.returncode == 0, expected, name)
@@ -61,6 +61,7 @@ class FixtureTest(unittest.TestCase):
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(directory / "good.pem", directory / "good.key")
             trust = ssl.create_default_context(cafile=str(directory / "ca.pem"))
+            trust.verify_flags |= ssl.VERIFY_X509_STRICT
             with fixture.ThreadingTLSServer(("127.0.0.1", 0), context) as server:
                 thread = threading.Thread(target=server.serve_forever)
                 thread.start()
