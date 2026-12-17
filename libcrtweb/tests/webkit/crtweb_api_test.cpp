@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
 
 #include <functional>
 #include <string>
@@ -38,12 +39,11 @@ static crtweb_runtime* gRuntime;
 
 static bool pumpUntil(const std::function<bool()>& done, unsigned timeoutMs = 15000)
 {
-    unsigned waited = 0;
+    // The pump can deliver an event before its requested wait has elapsed.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     while (!done()) {
-        if (waited >= timeoutMs)
+        if (std::chrono::steady_clock::now() >= deadline || crtweb_runtime_pump(gRuntime, 20) != CRTWEB_OK)
             return false;
-        crtweb_runtime_pump(gRuntime, 20);
-        waited += 20;
     }
     return true;
 }
@@ -555,7 +555,14 @@ int main()
     crtweb_view_callbacks otherCallbacks = otherRecorder.callbacks();
     crtweb_view_set_callbacks(other, &otherCallbacks);
     CHECK(crtweb_view_load_html(other, "<title>second</title><body>2", nullptr) == CRTWEB_OK, "second load");
-    CHECK(pumpUntil([&] { return otherRecorder.title == "second"; }), "second title");
+    const bool secondTitle = pumpUntil([&] { return otherRecorder.title == "second"; });
+    if (!secondTitle) {
+        fprintf(stderr, "crtweb_api_test: second view title=%s url=%s frames=%u terminated=%u\n",
+                otherRecorder.title.c_str(), otherRecorder.url.c_str(), otherRecorder.frames, otherRecorder.terminated);
+        for (const auto& event : otherRecorder.loads)
+            fprintf(stderr, "crtweb_api_test: second view load %s\n", event.c_str());
+    }
+    CHECK(secondTitle, "second title");
     CHECK(recorder.title == "clicked", "the first view's state is its own");
     crtweb_view_destroy(other);
     unsigned before = otherRecorder.loads.size();
