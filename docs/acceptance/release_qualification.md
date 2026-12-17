@@ -76,15 +76,21 @@ The source checks are independent of native `06-web` compilation and packaging.
 
 ## Full SDK GitHub Actions (SDK-02.3)
 
-[Full SDK CI](../../.github/workflows/sdk-full-ci.yml) is a manual, read-only
-producer workflow for Linux x64, macOS arm64 and Windows x64. It checks the
-WebKit pin before starting the matrix. All three builds use the same clean
-dispatch SHA. Fresh runners download the archived output and verify the exact
-asset set, the stage recipe chain, the CRT producer and WebKit identities,
-the LGPL source offer and the installed content hash. The consumer smoke
-rebuilds the CRTUI pixel/CJK fixture and CRT-Web browser against the installed
-SDK. The browser replay checks loading, script execution, pixels and worker
-process ownership.
+[Full SDK CI](../../.github/workflows/sdk-full-ci.yml) checks the WebKit pin
+before building Linux x64, Linux arm64, macOS arm64, Windows x64 and Windows
+arm64 from the same clean dispatch commit. It runs manually with read-only
+repository permissions. The Linux arm64 path builds the Dev SDK and `05-ui`
+on an ARM64 runner, then cross-builds `06-web` on an x64 runner. The cross-build
+uses the predecessor SDK and explicit target OS graphics link inputs, and audits
+the architecture of the packaged ELF binaries and static archives. On Windows
+arm64, the verifier checks that the packaged PE images and rebuilt consumers
+are ARM64.
+
+Fresh target runners verify the exact asset set, the stage recipe chain, the
+CRT producer and WebKit identities, the LGPL source offer and the extracted
+content hash. The consumer smoke rebuilds the CRTUI pixel/CJK fixture and
+CRT-Web browser against the extracted SDK. The browser replay checks loading,
+script execution, pixels and worker process ownership.
 
 [Full SDK release](../../.github/workflows/sdk-full-release.yml) uses the
 latest complete attempt of a successful final-candidate run on `main`.
@@ -129,6 +135,111 @@ Network process mappings and found no remaining owned processes after exit.
 
 The protected final-candidate draft, offline signing and public download
 verification remain under SDK-02.3b.
+
+### Linux arm64 Full SDK CI qualification (SDK-02.3c)
+
+[Full SDK CI run 49676058257](https://github.com/webos21/crt/actions/runs/49676058257)
+used CRT commit `1a163bdbedea608d22f2a0e38de47a544e34295a`, WPE WebKit 2.54.5 and
+SDK version `v0.6.0-full.ci.49676058257.1`. The
+[Ubuntu 26.04 arm64 input job](https://github.com/webos21/crt/actions/runs/49676058257/job/153012815324)
+built the Dev SDK and `05-ui`, passed the Dev SDK test and transferred four
+AArch64 graphics libraries as target link inputs outside the SDK.
+
+The [Linux x64 cross-build job](https://github.com/webos21/crt/actions/runs/49676058257/job/153022092797)
+completed `06-web` and release assembly in 1 h 32 min. The isolated build
+used 7.2 GiB. All 174 ELF files and the objects in all 29 static archives
+were AArch64. `gperf`, ICU generators, Perl, Python and Ruby were x86-64.
+Fontconfig regenerated a matching header with the build-host tool.
+
+The [fresh Linux arm64 replay](https://github.com/webos21/crt/actions/runs/49676058257/job/153071575494)
+verified the nine release assets, source correspondence and 4,127 extracted
+entries. It rebuilt and ran the CRTUI renderer with pixel, CJK fallback and
+lifecycle checks. The rebuilt browser passed load, pixel and script checks.
+The observer verified the Host, Network and Web process mappings, with one
+CRT C++ runtime set per role and no processes left after exit.
+
+| CI asset or receipt | SHA-256 |
+| --- | --- |
+| `06-web` archive (121,205,368 bytes) | `d430ca2819f9cfda19901e57041294dac8798e151251bcd5513785eb283c57b2` |
+| Extracted SDK content | `6ce7723c691edc1e29402d38a6acbc040bd2b9448e8cf4d6f7722f4b324f1f46` |
+
+An independent Linux x64 build with the same ARM64 inputs also passed the
+architecture audit, release assembly and extracted source correspondence
+checks. Its extracted content SHA-256 was
+`a6c6c714fd7afd03fd6a9a044f369eca0afba74b4c84c9916854c486e4e570d3`.
+This ARM64 replay covers the packaged CRTUI and CPU browser. The standalone
+producer-side Web API and HTTP/TLS suite and GPU or peripheral replay were
+outside this run.
+
+### Windows arm64 build-tool preflight (SDK-02.3d)
+
+[Runner probe 49678961507](https://github.com/webos21/crt/actions/runs/49678961507/job/153022815372)
+ran natively on `windows-11-arm`. The pinned ARM64 LLVM 22.1.8 reported the
+`aarch64-pc-windows-msvc` host toolchain triple. The x64 MinGW build tools
+produced and ran an x64 test executable under host emulation. Git's POSIX Perl
+needed additional pure Perl modules for OpenSSL configuration.
+
+The [first Full SDK run](https://github.com/webos21/crt/actions/runs/49723708730)
+exposed an obsolete CMake architecture check that dropped `05-ui` from the
+Windows ARM64 Web build dependencies. Restoring that dependency allowed the
+producer to build its own matching predecessor.
+
+[Full SDK CI run 49728184667](https://github.com/webos21/crt/actions/runs/49728184667)
+passed the ARM64 `05-ui` distribution check and the `06-web` port tests,
+including ICU's generated data and OpenSSL's static TLS probe. The workflow
+used the Windows x64 build of Skia m148's pinned GN revision under host
+emulation after the corresponding ARM64 package returned HTTP 404. Target
+Skia and Web dependencies continued to use ARM64 LLVM. WebKit configured and
+started Ninja, which returned exit 1 without printing its compiler diagnostic.
+The workflow now streams WebKit configure and Ninja output and retains the
+logs on failure. [Run 49738881939](https://github.com/webos21/crt/actions/runs/49738881939)
+reached the job timeout in the `curl-openssl` configure step before WebKit
+compilation. The same configure step had passed in the earlier run.
+
+[Run 49781655073](https://github.com/webos21/crt/actions/runs/49781655073)
+passed the separate Dev SDK and `05-ui` build. Its second build invocation
+exposed a repeated substitution of the already pinned `python3.exe` path
+in Skia's GN rules. Pinning the complete launcher token fixes the repeated
+build and repairs the written path when it has already been duplicated.
+[Run 49789269150](https://github.com/webos21/crt/actions/runs/49789269150)
+passed the predecessor step and reused the Skia outputs on its second build
+invocation. WebKit's CRT COFF build then failed on the Linux ARM64 page-size
+alignment in `WTFConfig`. The native runner reported a 4 KiB page size and
+64 KiB allocation granularity. A local LLVM cross compile reproduced the
+alignment error and produced ARM64 COFF objects for `WTFConfig` and
+`LLIntData` after the patch selected the 4 KiB page bound. The patch retains
+the runtime page-size check.
+
+### Windows arm64 Full SDK CI qualification (SDK-02.3d)
+
+[Full SDK CI run 49809301751](https://github.com/webos21/crt/actions/runs/49809301751)
+used CRT commit `9d705498b2829b41b07644a0b0dd1ee234a87da3`, WPE WebKit 2.54.5,
+native LLVM 22.1.8 and SDK version `v0.6.0-full.ci.49809301751.1`.
+The [`windows-11-arm` producer](https://github.com/webos21/crt/actions/runs/49809301751/job/153461948297)
+completed Dev, `05-ui`, `06-web` and release assembly in 1 h 47 min. Its
+isolated Web build directory used 9.7 GiB. The `crtweb_api_test` and the
+installed browser passed, including the loopback HTTP and TLS trust checks.
+The producer repeated the browser tests after extracting the SDK archive.
+The completed log recorded `curl-openssl` and `libpsl` configure times of
+155.6 s and 39.8 s. The CI replay started while the live log was delayed
+was canceled after this run passed.
+
+The [fresh Windows arm64 replay](https://github.com/webos21/crt/actions/runs/49809301751/job/153541688779)
+verified the nine release assets, their source correspondence and 6,068
+extracted entries. All 251 packaged PE images and both rebuilt consumers
+were ARM64. The CRTUI renderer passed the pixel, CJK fallback and 40-cycle
+lifecycle checks. The browser passed load, pixel and script checks. The
+observer verified the Host, Network and Web processes with one CRT C++
+runtime set per role, no disallowed mappings and no processes left after exit.
+
+| CI asset or receipt | SHA-256 |
+| --- | --- |
+| `06-web` archive (359,310,349 bytes) | `b08c75c4b0cfb5bd5daa8904a37dd52d9ebf365bd17b355db8fbdb26f7f4c4a5` |
+| Extracted SDK content | `ac0bc1ee2a9cb51277eeaf7bc81b94b0e71f06cdb3235b74f7be1f9def7ab29a` |
+
+This replay covers the packaged CRTUI and CPU browser. The protected
+five-target candidate, offline signing and public download checks remain
+under SDK-02.3b.
 
 ## WebKit 2.54.2 source gate (2026-10-27)
 

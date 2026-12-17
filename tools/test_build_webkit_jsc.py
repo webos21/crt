@@ -16,6 +16,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_webkit_jsc
 
 
+class BuildOutputTests(unittest.TestCase):
+    def test_failed_tool_keeps_stdout_stderr_and_exit_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "build.log"
+            with mock.patch("builtins.print") as show:
+                result = build_webkit_jsc.run(
+                    [sys.executable, "-c", "import sys; print('compile'); print('failed', file=sys.stderr); sys.exit(7)"],
+                    log=log, check=False)
+            self.assertEqual(result.returncode, 7)
+            self.assertEqual(set(log.read_text().splitlines()), {"compile", "failed"})
+            console_lines = {call.args[0].strip() for call in show.call_args_list}
+            self.assertTrue({"compile", "failed"}.issubset(console_lines))
+
+
 class HostPatchTests(unittest.TestCase):
     def test_windows_selects_git_even_if_old_patch_is_on_path(self):
         with mock.patch.object(build_webkit_jsc.sys, "platform", "win32"), \
@@ -97,13 +111,12 @@ class BuildWebKitJSCModeTests(unittest.TestCase):
             self.assertIn("-DENABLE_SAMPLING_PROFILER=OFF", options)
             self.assertNotIn("-DENABLE_SAMPLING_PROFILER=ON", options)
 
-    def test_macos_arm64_reserves_the_darwin_platform_register(self):
-        arm64 = build_webkit_jsc.target_c_flags("macos", "arm64")
-        self.assertIn("-DWTF_CRT_DARWIN_ARM64_ABI=1", arm64)
-        self.assertNotIn("-DWTF_CRT_DARWIN_ARM64_ABI=1",
-                         build_webkit_jsc.target_c_flags("macos", "x86_64"))
-        self.assertNotIn("-DWTF_CRT_DARWIN_ARM64_ABI=1",
-                         build_webkit_jsc.target_c_flags("linux", "aarch64"))
+    def test_darwin_and_windows_arm64_reserve_the_platform_register(self):
+        flag = "-DWTF_CRT_RESERVED_X18=1"
+        for target in ("macos", "windows"):
+            self.assertIn(flag, build_webkit_jsc.target_c_flags(target, "aarch64"))
+            self.assertNotIn(flag, build_webkit_jsc.target_c_flags(target, "x86_64"))
+        self.assertNotIn(flag, build_webkit_jsc.target_c_flags("linux", "aarch64"))
 
 
 class MacMediaABIAuditTests(unittest.TestCase):

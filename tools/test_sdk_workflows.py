@@ -215,9 +215,30 @@ class FullSdkWorkflowRulesTest(unittest.TestCase):
         self.assertNotRegex(ci, r'(?m)^\s+(contents|packages|id-token|attestations):\s*write')
         self.assertIn('--target crt-full-release', ci)
         verify = ci.split('\n  verify:\n', 1)[1]
-        self.assertIn('needs: [plan, package]', verify)
+        self.assertIn('needs: [plan, package, linux-arm64-package]', verify)
         self.assertIn('full-sdk-assets-${{ matrix.host }}-${{ github.run_attempt }}', verify)
         self.assertIn('tools/ci_full_sdk.py verify', verify)
+
+    def test_linux_arm64_full_sdk_separates_build_and_verification_runners(self):
+        ci = (ROOT / '.github/workflows/sdk-full-ci.yml').read_text(encoding='utf-8')
+        _, rest = ci.split('\n  linux-arm64-inputs:\n', 1)
+        predecessor, rest = rest.split('\n  linux-arm64-package:\n', 1)
+        cross, verify = rest.split('\n  verify:\n', 1)
+        self.assertIn('runs-on: ${{ needs.plan.outputs.arm_runner }}', predecessor)
+        self.assertIn('runs-on: ${{ needs.plan.outputs.cross_runner }}', cross)
+        self.assertIn('--linux-system-lib-dir out/f/target-os-libs', cross)
+        self.assertIn('runs-on: ${{ matrix.verify_runner }}', verify)
+
+    def test_windows_arm64_selects_native_tools_in_both_full_sdk_jobs(self):
+        ci = (ROOT / '.github/workflows/sdk-full-ci.yml').read_text(encoding='utf-8')
+        self.assertIn('options: [all, linux-arm64, windows-arm64]', ci)
+        self.assertIn("'msvc_arch': tools.get('msvc_arch', ''), 'llvm_asset': tools.get('llvm_asset', '')", ci)
+        producer = ci.split('\n  package:\n', 1)[1].split('\n  linux-arm64-inputs:\n', 1)[0]
+        verify = ci.split('\n  verify:\n', 1)[1]
+        for job in (producer, verify):
+            self.assertIn('msvc_arch: ${{ matrix.msvc_arch }}', job)
+            self.assertIn('llvm_asset: ${{ matrix.llvm_asset }}', job)
+        self.assertIn("inputs.target == 'windows-arm64' && needs.linux-arm64-package.result == 'skipped'", verify)
 
     def test_only_protected_full_staging_has_write_access(self):
         release = (ROOT / '.github/workflows/sdk-full-release.yml').read_text(encoding='utf-8')

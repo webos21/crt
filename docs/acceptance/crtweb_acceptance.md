@@ -501,10 +501,9 @@ The first FTL run found an object-ABI mismatch in the Linux-shaped WebKit person
 ARM64 register table makes x18 allocatable, but Darwin arm64 reserves x18 as the platform
 register. Under B3/Air pressure generated code preserved a value there across a runtime call
 and later faulted near `operationStringFromCharCode`. Carried patch
-`0004-darwin-arm64-reserved-x18` is selected only by
-`WTF_CRT_DARWIN_ARM64_ABI` on macOS/arm64; it chooses WebKit's existing reserved-x18 table
-without enabling Apple SDK source branches. Linux/aarch64 is unchanged. The manifest records
-the exact before/after hashes and removal condition.
+`0004-darwin-arm64-reserved-x18` chose WebKit's reserved-x18 table for this replay.
+The [porting notes](../porting/crtweb_porting.md) describe the current use on macOS and
+Windows arm64. The manifest records the exact before/after hashes and removal condition.
 
 The first profiler worker run then exposed the same contract gap previously found on Windows:
 macOS learns a kernel-allocated worker stack only in the target wrapper, but `pthread_create()`

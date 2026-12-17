@@ -11,7 +11,27 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-17
+
+### Qualify Windows arm64 for Full SDK CI (SDK-02.3d)
+
+Added `windows-11-arm` to the Full SDK producer and extracted consumer
+matrix. Native LLVM builds the target, while the pinned x64 GN runs under
+host emulation. Fixed the Skia launcher substitution on a repeated build and
+adapted PlatformCRT's ARM64 COFF assembly, reserved register and page-size
+alignment. The native producer passed the Web API and browser HTTP/TLS
+suite. The fresh runner passed the package architecture check, CRTUI
+rendering and browser process replay. [Windows arm64 evidence](docs/acceptance/release_qualification.md#windows-arm64-full-sdk-ci-qualification-sdk-023d).
+
 ## 2026-12-16
+
+### Qualify Linux arm64 for Full SDK CI (SDK-02.3c)
+
+The Full SDK workflow builds Dev and `05-ui` inputs on Linux arm64, cross-builds
+`06-web` on Linux x64, and installs the resulting archive on a fresh arm64
+runner. The cross-build passed the target architecture audit. The extracted
+SDK passed source correspondence, CRTUI rendering and Web browser replay.
+[Linux arm64 evidence](docs/acceptance/release_qualification.md#linux-arm64-full-sdk-ci-qualification-sdk-023c).
 
 ### Qualify 06-web and Full SDK CI on three native hosts (SDK-02.2 and SDK-02.3a)
 

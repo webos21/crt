@@ -580,6 +580,10 @@ class PackagingTests(unittest.TestCase):
                          "cross-linux-aarch64")
         self.assertEqual(stage.build_kind({"os": "linux", "arch": "x86_64"}, "Linux", "amd64"),
                          "native")
+        self.assertEqual(stage.build_kind({"os": "windows", "arch": "aarch64"}, "Windows", "ARM64"),
+                         "native")
+        with self.assertRaisesRegex(ValueError, "Windows/aarch64"):
+            stage.build_kind({"os": "windows", "arch": "aarch64"}, "Windows", "AMD64")
         with self.assertRaisesRegex(ValueError, "x86_64-host -> Linux/aarch64-target"):
             stage.build_kind({"os": "linux", "arch": "aarch64"}, "Linux", "aarch64")
 

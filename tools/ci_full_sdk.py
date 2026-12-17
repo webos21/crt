@@ -16,6 +16,7 @@ import zipfile
 import ci_sdk_publish as sdk_publish
 import ci_sdk_release as sdk_verify
 from crt_dev_profile import SIDECAR
+import crt_pe
 import crt_source_offer
 import prepare_release_assets as release
 import release_signing as signing
@@ -23,8 +24,8 @@ import release_signing as signing
 ROOT = Path(__file__).resolve().parent.parent
 STAGE = "06-web"
 SOURCE_STAGES = ("02-cxx", "03-gfx-simple", "04-gfx-media", "05-ui", STAGE)
-HOSTS = ("linux-x64", "macos-arm64", "windows-x64")
-CI_PATH = ".github/workflows/sdk-full.ci.yml"
+HOSTS = ("linux-x64", "linux-arm64", "macos-arm64", "windows-x64", "windows-arm64")
+CI_PATH = ".github/workflows/sdk-full-ci.yml"
 RECEIPT = "full-sdk-verification.json"
 NATIVE_CHECKS = ["crtui-render", "crtweb-browser"]
 
@@ -161,6 +162,20 @@ def verify_extracted(sdk, assets, info, commit):
     }, "Web release decision differs from the extracted SDK")
 
 
+def windows_arm64_images(root):
+    """Reject foreign PE images even on a runner that can emulate them."""
+    count = 0
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        machine = crt_pe.machine_id(path)
+        if machine is not None or path.suffix.lower() in (".exe", ".dll"):
+            signing.require(machine == 0xAA64, f"expected ARM64 PE image: {path.relative_to(root)}")
+            count += 1
+    signing.require(count > 0, "Windows ARM64 SDK has no PE images")
+    return count
+
+
 def native_smoke(sdk, work, target):
     from build_stage_05_ui import runtime_env
 
@@ -181,6 +196,8 @@ def native_smoke(sdk, work, target):
         subprocess.run([str(wrapper), "render_test.c", str(sdk / "lib/libcrtui.a"),
                         "-o", str(program)], cwd=ui, env=env, stdout=log, stderr=subprocess.STDOUT,
                        timeout=120, check=True)
+    if windows and machine == "aarch64":
+        signing.require(crt_pe.machine_id(program) == 0xAA64, "CRTUI consumer must be ARM64 PE")
     with (ui / "run.log").open("w") as log:
         subprocess.run([str(program)], cwd=ui, env=env, stdout=log, stderr=subprocess.STDOUT,
                        timeout=120, check=True)
@@ -194,6 +211,8 @@ def native_smoke(sdk, work, target):
         subprocess.run(["cmake", "--build", str(web_build), "--parallel", "2"],
                        cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=240, check=True)
     browser = web_build / ("crtweb_browser.exe" if windows else "crtweb_browser")
+    if windows and machine == "aarch64":
+        signing.require(crt_pe.machine_id(browser) == 0xAA64, "CRT-Web consumer must be ARM64 PE")
     subprocess.run([sys.executable, str(ROOT / "tools/test_stage_06_browser.py"), "--sdk-root", str(sdk),
                     "--program", str(browser), "--output", str(work / "web")],
                    cwd=work, env=env, timeout=240, check=True)
@@ -211,6 +230,9 @@ def build_receipt(args):
     sdk = args.work / STAGE
     verify_extracted(sdk, args.assets, info, commit)
     inventory = sdk_verify.inventory(sdk)
+    if info["target"] == {"os": "windows", "arch": "aarch64"}:
+        inventory["arm64_pe_images"] = windows_arm64_images(sdk)
+        print(f"Windows ARM64 PE images: {inventory['arm64_pe_images']}")
     native_smoke(sdk, args.work / "smoke", info["target"])
     receipt = {
         "format": 1, "profile": "full", "stage": STAGE, "identity": info, "commit": commit,
@@ -245,7 +267,7 @@ def artifact_ids(repo, run_id):
                 continue
             signing.require(name not in ids and not item["expired"], f"{name}: duplicate or expired artifact")
             ids[name] = signing.number(item["id"], "artifact ID")
-    signing.require(ids.keys() == wanted, "the latest attempt needs payload and verification artifacts for all three hosts")
+    signing.require(ids.keys() == wanted, "the latest attempt needs payload and verification artifacts for every Full SDK target")
     signing.require(len(set(ids.values())) == len(ids), "duplicate Full SDK CI artifact ID")
     return sdk_publish.require_commit(run["head_sha"]), attempt, ids
 

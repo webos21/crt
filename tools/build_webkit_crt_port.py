@@ -1311,6 +1311,10 @@ def main() -> int:
         shutil.rmtree(build)
     if args.webkit:
         args.define.append("CRT_ENABLE_WEBKIT=ON")
+    # CREATE_NO_WINDOW children can lose inherited handles on hosted Windows.
+    # Give CMake and Ninja explicit handles that survive the build adapter.
+    configure_log = work / "configure.log" if target_os == "windows" else None
+    build_log = work / "build.log" if target_os == "windows" else None
     reconfigure = args.recompose and (build / "build.ninja").exists()
     if reconfigure:
         # Re-run cmake in the existing build directory with the (possibly changed) options.
@@ -1318,10 +1322,11 @@ def main() -> int:
         # must reach an existing build directory), then the explicit defines.
         fresh = configure_command(tree, build, sdk, prefix, arch, [], target_os)
         defines = [item for item in fresh if item.startswith("-D") and not item.startswith("-DCMAKE_TOOLCHAIN_FILE")]
-        jsc.run(["cmake"] + defines + [f"-D{d}" for d in args.define] + ["."], cwd=build, env=env)
+        jsc.run(["cmake"] + defines + [f"-D{d}" for d in args.define] + ["."],
+                cwd=build, env=env, log=configure_log)
     elif not (build / "build.ninja").exists() or not args.reuse_tree:
         jsc.run(configure_command(tree, build, sdk, prefix, arch, [f"-D{d}" for d in args.define], target_os),
-                env=env)
+                env=env, log=configure_log)
     if args.configure_only:
         return 0
     tests = ["crtweb_webcore_graph_test"] + (["crtweb_process_test"] if args.webkit else []) \
@@ -1345,7 +1350,7 @@ def main() -> int:
     if args.keep_going:
         command += ["-k", "0"]
     command += list(args.target or DEFAULT_TARGETS)
-    status = jsc.run(command, env=env, check=False).returncode
+    status = jsc.run(command, env=env, check=False, log=build_log).returncode
     if status != 0 or not (args.run_tests or args.run_gpu_tests or args.run_gpu_resource_tests or args.run_gpu_lifecycle_tests):
         return status
     gpu_results = {}

@@ -82,16 +82,18 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 [CRTUI contract](docs/acceptance/crtui_acceptance.md#extended-crt-owned-widget-api) ·
 [Completed 05-ui native replay (SDK-02.1)](HISTORY.md#complete-the-05-ui-native-replay-sdk-021) ·
 [Completed 06-web and Full SDK CI replay (SDK-02.2 and SDK-02.3a)](docs/acceptance/release_qualification.md#three-host-full-sdk-ci-qualification-sdk-022-and-sdk-023a) ·
+[Completed Linux arm64 Full SDK CI replay (SDK-02.3c)](docs/acceptance/release_qualification.md#linux-arm64-full-sdk-ci-qualification-sdk-023c) ·
+[Completed Windows arm64 Full SDK CI replay (SDK-02.3d)](docs/acceptance/release_qualification.md#windows-arm64-full-sdk-ci-qualification-sdk-023d) ·
 [Full assembly rehearsal](docs/acceptance/release_qualification.md#final-combined-assembly-review-2026-10-28) ·
 [CLI P2](https://github.com/webos21/crt-cli/blob/main/TODO.md#p2--full-sdk-060-consumer) ·
 [VS Code VF06](https://github.com/webos21/crt-vscode/blob/main/TODO.md#vf06--full-sdk-060-editor-replay)
 
-- [ ] **SDK-02.3** Add a GitHub Actions build and protected release flow
-  for Full SDK 0.6.0. Native scope is Linux x64, macOS arm64 and Windows x64.
-  Linux arm64 Web remains an x86_64 cross target.
-  - [ ] **SDK-02.3b** Rehearse the [protected draft](.github/workflows/sdk-full-release.yml)
-    from qualified CI bytes. Complete the offline signature and public download
-    gates with the owner-approved publication.
+- [ ] **SDK-02.3** Qualify and rehearse the protected Full SDK 0.6.0 release
+  across Linux x64/arm64, macOS arm64 and Windows x64/arm64.
+  - [ ] **SDK-02.3b** Rehearse the
+    [protected draft](.github/workflows/sdk-full-release.yml) from a qualified
+    five-target CI candidate. Complete the offline signature and public
+    download gates with the owner-approved publication.
   [Workflow and evidence](docs/acceptance/release_qualification.md#full-sdk-github-actions-sdk-023).
 - [ ] **SDK-02.4** Hand off the reviewed profile, stage, capabilities and
   immutable candidate identities to CLI P2. Record public consumer adoption

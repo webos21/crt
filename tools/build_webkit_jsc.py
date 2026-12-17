@@ -58,12 +58,25 @@ ACCEPTANCE_MAX_RSS_KB = 450 * 1024
 CYCLE_THREAD_COUNTS = (0, 1, 4, 8)
 
 
-def run(command, env=None, cwd=None, check=True, capture=False):
-    print("+", " ".join(str(part) for part in command), flush=True)
-    return subprocess.run(
-        [str(part) for part in command], env=env, cwd=cwd, check=check,
-        capture_output=capture, text=True,
-        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+def run(command, env=None, cwd=None, check=True, capture=False, log=None):
+    command = [str(part) for part in command]
+    print("+", " ".join(command), flush=True)
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    if log is None:
+        return subprocess.run(command, env=env, cwd=cwd, check=check,
+                              capture_output=capture, text=True, creationflags=flags)
+    encoding = sys.stdout.encoding or "utf-8"
+    with log.open("wb") as stream, subprocess.Popen(
+            command, env=env, cwd=cwd, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, creationflags=flags) as process:
+        assert process.stdout is not None
+        for line in process.stdout:
+            stream.write(line)
+            print(line.decode(encoding, errors="backslashreplace"), end="", flush=True)
+        result = subprocess.CompletedProcess(command, process.wait())
+    if check:
+        result.check_returncode()
+    return result
 
 
 class Phases:
@@ -411,11 +424,10 @@ def target_c_flags(target_os: str, arch: str):
     if target_os == "macos":
         flags += ["-D__linux__=1", "-DWTF_CRT_INT64_IS_LONG_LONG=1", "-DWTF_CRT_MACHO_ASM=1",
                   "-DENABLE_OFFLINE_ASM_ALT_ENTRY=1"]
-        if arch in ("aarch64", "arm64"):
-            # OS(LINUX) selects WebKit's portable source surface, but the generated code still
-            # follows Darwin arm64's ABI, where x18 is reserved for the platform. Patch 0004 uses
-            # this object-ABI trait without enabling WebKit's Apple SDK branches.
-            flags.append("-DWTF_CRT_DARWIN_ARM64_ABI=1")
+    if target_os in ("macos", "windows") and arch in ("aarch64", "arm64"):
+        # WebKit takes the Linux source path, but generated code still needs
+        # to reserve the platform register under the Darwin and Windows ABIs.
+        flags.append("-DWTF_CRT_RESERVED_X18=1")
     if target_os == "windows":
         flags += [f"-U{name}" for name in (
             "WIN32", "WIN64", "WINNT", "_WIN32", "_WIN64", "__WIN32", "__WIN32__", "__WIN64", "__WIN64__",
