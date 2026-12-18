@@ -85,6 +85,9 @@ jobs:
           import ci_full_sdk as full
           import test_crtweb_network as network
 
+          # The API test prints Korean; the runner's console encoding is cp1252.
+          sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+
           temp = Path(os.environ['RUNNER_TEMP'])
           assets = temp / 'full-assets'
           info = full.identity(os.environ['REPLAY_HOST'], '1', os.environ['REPLAY_VERSION'])
@@ -118,6 +121,7 @@ jobs:
               run_env = dict(api_env, FONTCONFIG_FILE=target_path(font_config, 'windows'), CRTWEB_API_TEST_TRACE='1')
               done = network.observed_run([str(api)], f'api-pass-{attempt}', run_env, work, 120)
               print(done.stdout + done.stderr, flush=True)
+              print(f'api pass {attempt} exit {done.returncode}', flush=True)
               if done.returncode:
                   failed.append(f'{attempt} api')
           print('failed passes:', failed, flush=True)
