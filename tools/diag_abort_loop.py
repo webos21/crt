@@ -28,12 +28,19 @@ def cdb_path():
 
 def write_cdb_scripts(directory, status):
     """Every process (the CRT may start itself again, and WebKit starts children) gets the breakpoint."""
-    register = "@x1" if os.environ.get("PROCESSOR_ARCHITECTURE") == "ARM64" else "@rdx"
-    scripts = {name: (directory / (name + ".txt")) for name in ("onexit", "setbp", "main")}
+    arm = os.environ.get("PROCESSOR_ARCHITECTURE") == "ARM64"
+    register = "@x1" if arm else "@rdx"
+    caller = "@lr" if arm else "poi(@rsp)"
+    scripts = {name: (directory / (name + ".txt")) for name in ("onexit", "onabort", "setbp", "main")}
+    # These DLLs carry DWARF unwind tables, so k stops at the first CRT frame: keep the raw stack
+    # words (dps) and every module base (lm) to find the callers afterwards.
     scripts["onexit"].write_text(
-        f".if (({register} & 0xffffffff) == {status:#x}) {{ .echo CRT-ABORT; |.; ~*kn 60; lm }}\ngc\n")
+        f".if (({register} & 0xffffffff) == {status:#x}) {{ .echo CRT-ABORT; |.; !peb; r; "
+        "dps @$csp L1000; ~*kn 60; lm }\ngc\n")
+    scripts["onabort"].write_text(f".echo CRT-ABORT-CALL; |.; ~.; ln {caller}; r; dps @$csp L200\ngc\n")
     scripts["setbp"].write_text(
-        f'bp ntdll!NtTerminateProcess "$$<{scripts["onexit"].as_posix()}"\ng\n')
+        f'bp ntdll!NtTerminateProcess "$$<{scripts["onexit"].as_posix()}"\n'
+        f'bu libc!abort "$$<{scripts["onabort"].as_posix()}"\nbl\ng\n')
     scripts["main"].write_text(
         f'sxe -c "$$<{scripts["setbp"].as_posix()}" ibp\n$$<{scripts["setbp"].as_posix()}\n')
     return scripts["main"]

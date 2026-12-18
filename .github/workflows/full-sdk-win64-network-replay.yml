@@ -119,7 +119,7 @@ jobs:
                          '-L' + str(sdk / 'lib'), '-lcrtweb', '-o', str(probe)], env=api_env, check=True)
           loop_env = dict(api_env, PYTHONPATH=str(Path.cwd() / 'tools'))
           subprocess.run([sys.executable, '-u', str(Path.cwd() / 'tools/diag_abort_loop.py'), str(probe),
-                         str(replay / 'stalls'), '720', '1200'], env=loop_env, check=True)
+                         str(replay / 'stalls'), '60', '1860'], env=loop_env, check=True)
           PY
       - name: Keep native failure diagnostics
         if: always()
