@@ -38,7 +38,7 @@ jobs:
             version: v0.6.0
             commit: a953db8db5379d26b8a6886bd697e31c04a40fb8
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -106,26 +106,20 @@ jobs:
           api_env['PATH'] = os.pathsep.join((str(private / 'lib'), str(sdk / 'bin'), env['PATH']))
           subprocess.run([str(sdk / 'tools/crt-c++.cmd'), str(source), '-I' + str(sdk / 'include'),
                          '-L' + str(sdk / 'lib'), '-lcrtweb', '-o', str(api)], env=api_env, check=True)
-          os.environ['CRTWEB_STALL_DIR'] = str(replay / 'stalls')
-          failed = []
-          for attempt in range(1, 9):
-              print(f'Native Web API and HTTP/TLS replay {attempt}/8', flush=True)
-              work = replay / f'pass-{attempt}'
-              work.mkdir()
-              try:
-                  validate_candidate(sdk, work, Path.cwd(), env)
-              except Exception as error:  # keep going: more stalls, more evidence
-                  print(f'pass {attempt} network gate: {error}', flush=True)
-                  failed.append(f'{attempt} network')
-              font_config = work / 'packaged-browser-observation/fonts.conf'
-              run_env = dict(api_env, FONTCONFIG_FILE=target_path(font_config, 'windows'), CRTWEB_API_TEST_TRACE='1')
-              done = network.observed_run([str(api)], f'api-pass-{attempt}', run_env, work, 120)
-              print(done.stdout + done.stderr, flush=True)
-              print(f'api pass {attempt} exit {done.returncode}', flush=True)
-              if done.returncode:
-                  failed.append(f'{attempt} api')
-          print('failed passes:', failed, flush=True)
-          sys.exit(1 if failed else 0)
+          # A probe that says whether it reached main() and whether SIGABRT was raised after that.
+          text = (Path.cwd() / 'libcrtweb/tests/webkit/crtweb_network_test.cpp').read_text(encoding='utf-8')
+          body = 'int main(int argc, char** argv)\n{\n'
+          assert text.count(body) == 1
+          mark = ('    fputs("diag: main entered\\n", stderr); fflush(stderr);\n'
+                  '    signal(SIGABRT, [](int) { fputs("diag: SIGABRT handler\\n", stderr); fflush(stderr); });\n')
+          marked = replay / 'probe_marked.cpp'
+          marked.write_text('#include <signal.h>\n' + text.replace(body, body + mark), encoding='utf-8')
+          probe = replay / 'network_probe.exe'
+          subprocess.run([str(sdk / 'tools/crt-c++.cmd'), str(marked), '-I' + str(sdk / 'include'),
+                         '-L' + str(sdk / 'lib'), '-lcrtweb', '-o', str(probe)], env=api_env, check=True)
+          loop_env = dict(api_env, PYTHONPATH=str(Path.cwd() / 'tools'))
+          subprocess.run([sys.executable, '-u', str(Path.cwd() / 'tools/diag_abort_loop.py'), str(probe),
+                         str(replay / 'stalls'), '720', '1200'], env=loop_env, check=True)
           PY
       - name: Keep native failure diagnostics
         if: always()

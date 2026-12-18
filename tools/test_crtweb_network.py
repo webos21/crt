@@ -52,8 +52,8 @@ def snapshot(pid):
         return "snapshot failed: " + repr(error)
 
 
-def observed_run(argv, label, env, cwd, timeout):
-    """subprocess.run(capture_output) that records the process tree while a run is still going at 10/18 s."""
+def observed_run(argv, label, env, cwd, timeout, marks=(15,)):
+    """subprocess.run(capture_output) that records the process tree while a run is still going at `marks` s."""
     directory = os.environ.get("CRTWEB_STALL_DIR")
     if not directory or os.name != "nt":
         return subprocess.run(argv, env=env, cwd=cwd, capture_output=True, text=True, timeout=timeout)
@@ -61,7 +61,7 @@ def observed_run(argv, label, env, cwd, timeout):
     event(label, "start")
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         process = subprocess.Popen(argv, env=env, cwd=cwd, stdout=out, stderr=err)
-        for mark in (10, 18):
+        for mark in marks:
             try:
                 process.wait(max(0, start + mark - time.monotonic()))
                 break
