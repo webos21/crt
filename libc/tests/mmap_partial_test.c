@@ -3,6 +3,8 @@
  * an aligned region, and it reserves multi-GiB regions it never fully uses. On Windows munmap()
  * released the whole VirtualAlloc allocation (or failed for an interior address) and PROT_NONE was
  * charged against the commit limit, so JavaScriptCore aborted in tryReserveUncommittedAligned. */
+#include <errno.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +31,84 @@ static int check(const unsigned char* p, size_t n, unsigned char seed) {
   size_t i;
   for (i = 0; i < n; ++i) if (p[i] != (unsigned char)(seed + i * 7)) return 0;
   return 1;
+}
+
+/* A trim must never give the kept pages back to the host, even for a moment: other threads are
+ * mapping memory all the time, and one that takes the range makes the trim fail (and the caller's
+ * reservation is no longer its own). */
+#define TRIM_ROUNDS 20000
+#define CHURN_THREADS 4
+
+static int churn_done;
+
+static void* churn(void* argument) {
+  (void)argument;
+  while (!__atomic_load_n(&churn_done, __ATOMIC_ACQUIRE)) {
+    void* held[16];
+    int i;
+
+    for (i = 0; i < 16; ++i) held[i] = mmap(0, UNIT, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    for (i = 0; i < 16; ++i)
+      if (held[i] != MAP_FAILED) munmap(held[i], UNIT);
+  }
+  return 0;
+}
+
+static void trim_while_other_threads_map(void) {
+  const size_t size = 16 * UNIT;
+  const size_t align = 16 * UNIT;
+  const size_t total = size + align;
+  pthread_t threads[CHURN_THREADS];
+  int started = 0;
+  int round;
+  int failed = 0;
+  int first_errno = 0;
+
+  while (started < CHURN_THREADS && pthread_create(&threads[started], 0, churn, 0) == 0) ++started;
+  CHECK(started == CHURN_THREADS, "the churn threads start");
+  for (round = 0; round < TRIM_ROUNDS; ++round) {
+    unsigned char* m = mmap(0, total, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    unsigned char* aligned;
+    size_t head;
+    size_t tail;
+    int bad;
+
+    if (m == MAP_FAILED) {
+      if (!failed++) first_errno = errno;
+      continue;
+    }
+    aligned = (unsigned char*)(((uintptr_t)m + align - 1) & ~(uintptr_t)(align - 1));
+    head = (size_t)(aligned - m);
+    tail = total - head - size;
+    bad = head != 0 && munmap(m, head) != 0;
+    if (!bad && tail != 0) bad = munmap(aligned + size, tail) != 0;
+    if (!bad) bad = munmap(aligned, size) != 0;
+    if (bad && !failed++) first_errno = errno;
+  }
+  __atomic_store_n(&churn_done, 1, __ATOMIC_RELEASE);
+  while (started > 0) pthread_join(threads[--started], 0);
+  if (failed != 0) fprintf(stderr, "mmap_partial_test: %d of %d trims failed, errno %d\n", failed, TRIM_ROUNDS, first_errno);
+  CHECK(failed == 0, "reserve-and-trim holds while other threads map memory");
+}
+
+/* Unmapped piece by piece, a reservation is given back as a whole: the same range can be mapped
+ * again. */
+static void released_when_every_piece_is_unmapped(void) {
+  const size_t total = 8 * UNIT;
+  unsigned char* m = mmap(0, total, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  void* again;
+
+  CHECK(m != MAP_FAILED, "a reservation to unmap in pieces");
+  if (m == MAP_FAILED) return;
+  CHECK(mprotect(m + 3 * UNIT, 2 * UNIT, PROT_READ | PROT_WRITE) == 0, "two units in the middle are committed");
+  CHECK(munmap(m + 6 * UNIT, 2 * UNIT) == 0, "the last piece");
+  CHECK(munmap(m, 2 * UNIT) == 0, "the first piece");
+  CHECK(munmap(m + 4 * UNIT, 2 * UNIT) == 0, "a middle piece");
+  CHECK(munmap(m + 4 * UNIT, 2 * UNIT) == 0, "the same piece again");
+  CHECK(munmap(m + 2 * UNIT, 2 * UNIT) == 0, "the last hole");
+  again = mmap(m, total, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+  CHECK(again == (void*)m, "the whole range is free again");
+  if (again != MAP_FAILED) CHECK(munmap(again, total) == 0, "and is released");
 }
 
 int main(void) {
@@ -72,6 +152,9 @@ int main(void) {
       CHECK(munmap(aligned + 3 * UNIT, 3 * UNIT) == 0, "the tail piece is unmapped");
     }
   }
+
+  released_when_every_piece_is_unmapped();
+  trim_while_other_threads_map();
 
   if (failures != 0) return 1;
   printf("mmap_partial_test: ok\n");

@@ -94,6 +94,8 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
     [protected draft](.github/workflows/sdk-full-release.yml) from a qualified
     five-target CI candidate. Complete the offline signature and public
     download gates with the owner-approved publication.
+    Rebuild the candidate first: it has to carry the Windows `munmap()` fix
+    ([HISTORY](HISTORY.md#2026-12-18)).
   [Workflow and evidence](docs/acceptance/release_qualification.md#full-sdk-github-actions-sdk-023).
 - [ ] **SDK-02.4** Hand off the reviewed profile, stage, capabilities and
   immutable candidate identities to CLI P2. Record public consumer adoption

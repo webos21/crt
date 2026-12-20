@@ -822,6 +822,7 @@ static HANDLE own_group_section;
 static crt_spinlock owned_spawn_lock = CRT_SPINLOCK_INIT;
 
 static int map_windows_error(DWORD error);
+static void unmapped_after_fork_child(void);
 
 static int owned_spawn_job_empty(HANDLE job) {
   struct crt_job_accounting info;
@@ -2868,6 +2869,7 @@ void __crt_fd_after_fork_child(void) {
     owned_spawn_pids[i] = 0;
   }
   crt_atomic_store_release(&owned_spawn_lock.state, 0);
+  unmapped_after_fork_child();
 }
 
 int __crt_fd_get_cloexec(int fd) {
@@ -8038,6 +8040,70 @@ static DWORD windows_mapping_access(int prot, int flags) {
   return access == 0 ? FILE_MAP_READ : access;
 }
 
+/* What munmap() has taken out of a reservation that is still held: a VirtualAlloc reservation can
+ * only be released whole, so the address range is kept until every part of it has been unmapped.
+ * Releasing it early and reserving the kept parts again would let another thread take them in
+ * between. A full table only means such a reservation is never released (address space, not
+ * memory). The fork() child does not get the parent's mappings and starts with an empty table. */
+#define CRT_UNMAPPED_SLOTS 4096
+
+struct crt_unmapped_range {
+  unsigned char* base; /* the reservation's AllocationBase */
+  unsigned char* start;
+  unsigned char* stop;
+};
+
+static struct crt_unmapped_range unmapped_ranges[CRT_UNMAPPED_SLOTS];
+static int unmapped_count;
+static crt_spinlock unmapped_lock = CRT_SPINLOCK_INIT;
+
+static void unmapped_after_fork_child(void) {
+  unmapped_count = 0;
+  crt_atomic_store_release(&unmapped_lock.state, 0);
+}
+
+/* Under unmapped_lock. A released or newly made reservation starts with nothing unmapped. */
+static void unmapped_forget(const unsigned char* base) {
+  int i = 0;
+
+  while (i < unmapped_count) {
+    if (unmapped_ranges[i].base == base) {
+      unmapped_ranges[i] = unmapped_ranges[--unmapped_count];
+    } else {
+      ++i;
+    }
+  }
+}
+
+/* Under unmapped_lock. Records [start, stop) of the reservation at base, merged with what touches
+ * it, and returns non-zero once nothing of [base, end) is left mapped. */
+static int unmapped_add(unsigned char* base, unsigned char* start, unsigned char* stop, const unsigned char* end) {
+  int i = 0;
+
+  while (i < unmapped_count) {
+    struct crt_unmapped_range* range = &unmapped_ranges[i];
+
+    if (range->base == base && range->start <= stop && start <= range->stop) {
+      if (range->start < start) start = range->start;
+      if (range->stop > stop) stop = range->stop;
+      *range = unmapped_ranges[--unmapped_count];
+      i = 0; /* the wider range may reach one already passed */
+    } else {
+      ++i;
+    }
+  }
+  if (start == base && stop >= end) {
+    return 1;
+  }
+  if (unmapped_count < CRT_UNMAPPED_SLOTS) {
+    unmapped_ranges[unmapped_count].base = base;
+    unmapped_ranges[unmapped_count].start = start;
+    unmapped_ranges[unmapped_count].stop = stop;
+    ++unmapped_count;
+  }
+  return 0;
+}
+
 void* __crt_sys_mmap(void* addr, size_t length, int prot, int flags, int fd, long long offset) {
   DWORD protect;
   void* result;
@@ -8059,6 +8125,10 @@ void* __crt_sys_mmap(void* addr, size_t length, int prot, int flags, int fd, lon
     if (result == 0) {
       return (void*)(intptr_t)-map_windows_error(GetLastError());
     }
+    /* Whatever was recorded for this address belonged to a reservation that is gone. */
+    crt_spin_lock(&unmapped_lock);
+    unmapped_forget((unsigned char*)result);
+    crt_spin_unlock(&unmapped_lock);
     return result;
   }
 
@@ -8148,24 +8218,15 @@ long __crt_sys_mprotect(void* addr, size_t length, int prot) {
 
 /* munmap(addr, length). A VirtualAlloc reservation can only be released whole, and only from its
  * base address, so a POSIX partial unmap (the head or tail trim that WTF::OSAllocator and every
- * "reserve more, keep the aligned part" allocator does) needs emulating:
- *  - the unmapped range is the whole allocation: release it;
- *  - otherwise, when everything that is kept is still plain reservation (no committed page, so
- *    no data to lose) and the kept pieces start on the 64 KiB allocation granularity, release the
- *    whole allocation and reserve the kept pieces again at the same addresses;
- *  - otherwise decommit the unmapped pages and leave the address space reserved: the memory is
- *    given back, the address range stays unusable (documented limitation, never a data loss).
- * File views (MEM_MAPPED) are unmapped whole, from their base. */
-#define CRT_ALLOCATION_GRANULARITY 0x10000UL
-
-long __crt_sys_munmap(void* addr, size_t length) {
+ * "reserve more, keep the aligned part" allocator does) decommits the pages: the memory is given
+ * back at once, what is kept never leaves the process, and the reservation is released when its
+ * last part is unmapped. Until then the unmapped range cannot be mapped again (documented
+ * limitation). File views (MEM_MAPPED) are unmapped whole, from their base. */
+static long unmap_reserved(unsigned char* start, size_t length) {
   struct crt_memory_basic_information info;
-  unsigned char* start = (unsigned char*)addr;
   unsigned char* stop;
   unsigned char* base;
   unsigned char* walk;
-  unsigned char* allocation_end;
-  int kept_is_plain_reservation = 1;
 
   if (VirtualQuery(start, &info, sizeof(info)) == 0) {
     return fail_last_error();
@@ -8173,59 +8234,53 @@ long __crt_sys_munmap(void* addr, size_t length) {
   if (info.State == MEM_FREE) {
     return 0; /* munmap of an unmapped range succeeds */
   }
-  if (info.Type == MEM_MAPPED) {
-    if (!UnmapViewOfFile(info.AllocationBase)) {
-      return fail_last_error();
-    }
-    return 0;
-  }
   base = (unsigned char*)info.AllocationBase;
   stop = start + ((length + 0xFFFUL) & ~0xFFFUL);
 
-  /* Find the end of the whole allocation and whether everything outside [start, stop) is only
-   * reserved. */
+  /* Find the end of the whole allocation. */
   walk = base;
   for (;;) {
     struct crt_memory_basic_information part;
-    unsigned char* part_end;
 
     if (VirtualQuery(walk, &part, sizeof(part)) == 0 || part.AllocationBase != (void*)base ||
         part.State == MEM_FREE) {
       break;
     }
-    part_end = (unsigned char*)part.BaseAddress + part.RegionSize;
-    if (part.State == MEM_COMMIT && ((unsigned char*)part.BaseAddress < start || part_end > stop)) {
-      kept_is_plain_reservation = 0; /* a committed page outside the range would lose its data */
-    }
-    walk = part_end;
+    walk = (unsigned char*)part.BaseAddress + part.RegionSize;
   }
-  allocation_end = walk;
-  if (stop > allocation_end) {
-    stop = allocation_end;
+  if (stop > walk) {
+    stop = walk;
   }
 
-  if (start == base && stop == allocation_end) {
-    return VirtualFree(base, 0, MEM_RELEASE) ? 0 : fail_last_error();
-  }
-  if (kept_is_plain_reservation &&
-      ((size_t)start % CRT_ALLOCATION_GRANULARITY) == 0 && ((size_t)stop % CRT_ALLOCATION_GRANULARITY) == 0 &&
-      (start == base || ((size_t)base % CRT_ALLOCATION_GRANULARITY) == 0)) {
-    /* Nothing committed outside the range: drop the allocation and reserve the kept pieces again. */
-    if (!VirtualFree(base, 0, MEM_RELEASE)) {
+  if (start != base || stop != walk) {
+    if (!VirtualFree(start, (size_t)(stop - start), MEM_DECOMMIT)) {
       return fail_last_error();
     }
-    if (start > base && VirtualAlloc(base, (size_t)(start - base), MEM_RESERVE, PAGE_NOACCESS) == 0) {
-      return -ENOMEM;
+    if (!unmapped_add(base, start, stop, walk)) {
+      return 0;
     }
-    if (stop < allocation_end && VirtualAlloc(stop, (size_t)(allocation_end - stop), MEM_RESERVE, PAGE_NOACCESS) == 0) {
-      return -ENOMEM;
+  }
+  unmapped_forget(base);
+  return VirtualFree(base, 0, MEM_RELEASE) ? 0 : fail_last_error();
+}
+
+long __crt_sys_munmap(void* addr, size_t length) {
+  struct crt_memory_basic_information info;
+  long result;
+
+  if (VirtualQuery(addr, &info, sizeof(info)) == 0) {
+    return fail_last_error();
+  }
+  if (info.State != MEM_FREE && info.Type == MEM_MAPPED) {
+    if (!UnmapViewOfFile(info.AllocationBase)) {
+      return fail_last_error();
     }
     return 0;
   }
-  if (!VirtualFree(start, (size_t)(stop - start), MEM_DECOMMIT)) {
-    return fail_last_error();
-  }
-  return 0;
+  crt_spin_lock(&unmapped_lock);
+  result = unmap_reserved((unsigned char*)addr, length);
+  crt_spin_unlock(&unmapped_lock);
+  return result;
 }
 
 long __crt_sys_msync(void* addr, size_t length, int flags) {
