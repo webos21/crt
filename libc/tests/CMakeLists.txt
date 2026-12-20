@@ -71,6 +71,11 @@ set_tests_properties(fd_errno_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "fd_errno_test: ok"
 )
 
+add_crt_test(syscall_futex_test syscall_futex_test.c)
+set_tests_properties(syscall_futex_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "syscall_futex_test: ok"
+)
+
 if(NOT CRT_TARGET_OS STREQUAL "windows")
   add_crt_test(open_nofollow_test open_nofollow_test.c)
   set_tests_properties(open_nofollow_test_runs PROPERTIES

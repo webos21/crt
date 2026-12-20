@@ -67,12 +67,108 @@ long syscall(long number, ...) {
  * those are mapped here and everything else stays an honest ENOSYS. (Windows: WTF decides which
  * thread is the main one with `getpid() == syscall(SYS_gettid)`, which was ENOSYS there and made
  * JavaScriptCore abort in WTF::initializeMainThread.) */
+#include <linux/futex.h>
+#include <private/crt_wait.h>
+#include <stdarg.h>
+#include <time.h>
+
+/* SYS_futex: WebKit's libpas (PAS_OS(LINUX) is true for CRT's Windows/macOS targets) waits on and wakes
+ * its locks with syscall(SYS_futex, ...). This used to be ENOSYS, which had two effects: the wait
+ * returned at once (every contended lock turned into a busy spin), and the failed call overwrote
+ * errno -- so a recvmsg() that had just reported EAGAIN looked like ENOSYS to WebKit's IPC reader,
+ * which then closed the connection ("Error receiving IPC message ... Function not implemented").
+ *
+ * Only the private and shared WAIT/WAKE commands exist; the rest of the futex API is ENOSYS.
+ * FUTEX_WAIT takes a relative timeout. Like the kernel, a wait whose word no longer holds `val`
+ * fails with EAGAIN. FUTEX_WAKE reports 0 woken (the OS wake primitives do not count waiters), which
+ * the in-tree callers ignore. */
+static long futex_wait(int* addr, int private_op, int val, const struct timespec* timeout) {
+  int error;
+
+  if (addr == 0) {
+    return __set_errno(EFAULT);
+  }
+  if (__atomic_load_n(addr, __ATOMIC_ACQUIRE) != val) {
+    return __set_errno(EAGAIN);
+  }
+  if (timeout != 0 && (timeout->tv_sec < 0 || timeout->tv_nsec < 0 || timeout->tv_nsec >= 1000000000L)) {
+    return __set_errno(EINVAL);
+  }
+  if (timeout == 0) {
+    error = private_op ? __crt_wait32(addr, val) : __crt_wait32_shared(addr, val);
+  } else {
+    error = private_op ? __crt_wait32_timed(addr, val, timeout)
+                       : __crt_wait32_timed_shared(addr, val, timeout);
+  }
+  if (error == 0) {
+    return 0;
+  }
+  return __set_errno(error == ENOTSUP ? ENOSYS : error);
+}
+
+static long futex_wake(int* addr, int private_op, int count) {
+  int error;
+
+  if (addr == 0) {
+    return __set_errno(EFAULT);
+  }
+  if (count < 0) {
+    return __set_errno(EINVAL);
+  }
+  if (count == 0) {
+    return 0;
+  }
+  if (count == 1) {
+    error = private_op ? __crt_wake32_one(addr) : __crt_wake32_one_shared(addr);
+  } else {
+    error = private_op ? __crt_wake32_all(addr) : __crt_wake32_all_shared(addr);
+  }
+  if (error != 0) {
+    return __set_errno(error == ENOTSUP ? ENOSYS : error);
+  }
+  return 0;
+}
+
+/* macOS and Windows have no Linux syscall table. Code written against Bionic (WTF, bmalloc, ...) calls
+ * syscall() only for a handful of numbers whose meaning CRT can provide through its own PAL;
+ * those are mapped here and everything else stays an honest ENOSYS. (Windows: WTF decides which
+ * thread is the main one with `getpid() == syscall(SYS_gettid)`, which was ENOSYS there and made
+ * JavaScriptCore abort in WTF::initializeMainThread.) A successful call leaves errno untouched. */
 long syscall(long number, ...) {
   switch (number) {
     case SYS_gettid:
       return (long)gettid();
     case SYS_getpid:
       return (long)getpid();
+    case SYS_futex: {
+      va_list ap;
+      int* addr;
+      int op;
+      int val;
+      const struct timespec* timeout;
+      int private_op;
+      long result;
+
+      va_start(ap, number);
+      addr = va_arg(ap, int*);
+      op = va_arg(ap, int);
+      val = va_arg(ap, int);
+      timeout = va_arg(ap, const struct timespec*);
+      va_end(ap);
+      private_op = (op & FUTEX_PRIVATE_FLAG) != 0;
+      switch (op & FUTEX_CMD_MASK) {
+        case FUTEX_WAIT:
+          result = futex_wait(addr, private_op, val, timeout);
+          break;
+        case FUTEX_WAKE:
+          result = futex_wake(addr, private_op, val);
+          break;
+        default:
+          result = __set_errno(ENOSYS);
+          break;
+      }
+      return result;
+    }
     default:
       return __set_errno(ENOSYS);
   }
