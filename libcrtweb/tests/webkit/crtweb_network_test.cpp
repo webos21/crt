@@ -8,7 +8,8 @@
 #include <string>
 
 static bool finished, failed;
-static std::string title;
+static int lastLoadEvent;
+static std::string title, loadMessage;
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "crtweb_network_test: FAILED line %d: %s\n", __LINE__, #c); ++failures; } } while (0)
 
@@ -63,7 +64,9 @@ int main(int argc, char** argv)
     if (!view) { crtweb_runtime_destroy(runtime); return 1; }
     crtweb_view_callbacks callbacks = { };
     callbacks.struct_size = sizeof callbacks;
-    callbacks.on_load = [](crtweb_view*, crtweb_load_event event, const char*, const char*, void*) {
+    callbacks.on_load = [](crtweb_view*, crtweb_load_event event, const char*, const char* message, void*) {
+        lastLoadEvent = event;
+        loadMessage = message ? message : "";
         finished |= event == CRTWEB_LOAD_FINISHED;
         failed |= event == CRTWEB_LOAD_FAILED;
     };
@@ -72,9 +75,14 @@ int main(int argc, char** argv)
     CHECK(crtweb_view_load_url(view, argv[3]) == CRTWEB_OK);
     bool success = !strcmp(argv[4], "success");
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-    while (std::chrono::steady_clock::now() < deadline && !failed && !(finished && title == "network:ok"))
-        crtweb_runtime_pump(runtime, 20);
-    CHECK(success ? (!failed && finished && title == "network:ok") : (failed && !finished));
+    crtweb_result pump = CRTWEB_OK;
+    while (std::chrono::steady_clock::now() < deadline && pump == CRTWEB_OK && !failed && !(finished && title == "network:ok"))
+        pump = crtweb_runtime_pump(runtime, 20);
+    const bool outcome = success ? (!failed && finished && title == "network:ok") : (failed && !finished);
+    if (!outcome || pump != CRTWEB_OK)
+        fprintf(stderr, "crtweb_network_test: expected=%s event=%d finished=%d failed=%d pump=%d title=%s message=%s\n",
+                argv[4], lastLoadEvent, finished, failed, static_cast<int>(pump), title.c_str(), loadMessage.c_str());
+    CHECK(outcome && pump == CRTWEB_OK);
     crtweb_runtime_destroy(runtime);
     CHECK(crtweb_network_configure(nullptr) == CRTWEB_ERROR_STATE);
     if (failures) return 1;

@@ -296,6 +296,8 @@ jobs:
             out/f/isolated-web/run-*/driver/build/06-web/ports/work/**/config.log
             out/f/isolated-web/run-*/driver/build/06-web/webkit/configure.log
             out/f/isolated-web/run-*/driver/build/06-web/webkit/build.log
+            out/f/isolated-web/run-*/driver/build/06-web/packaged-network.json
+            out/f/isolated-web/test-*/packaged-network.json
           if-no-files-found: ignore
           retention-days: 7
 
