@@ -11,6 +11,27 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-18
+
+### Keep a partially unmapped reservation in the Windows `munmap()`
+
+The Full SDK network gate failed now and then on Windows x64 and arm64: a
+process ended silently with SIGABRT (`0x4B110006`), or a page load produced no
+event for 20 s because a WebKit child had done so. `munmap()` of the head or
+tail of a reservation released the whole `VirtualAlloc` allocation and reserved
+the kept parts again; another thread could take the range in between, and
+`WTF::OSAllocator::tryReserveUncommittedAligned` aborted on the `ENOMEM`. The
+24 kept debugger records of diagnostic
+[run 50240496000](https://github.com/webos21/crt/actions/runs/50240496000) all
+end in that `abort()`.
+
+A partial `munmap()` now decommits, records the range, and releases the
+reservation when its last part is unmapped. Until then an unmapped range cannot
+be mapped again. `mmap_partial_test` now trims 20,000 reservations while four
+threads map memory (854 failures before the change) and checks that a range
+unmapped in pieces can be mapped again. The Full SDK 0.6.0 candidates built
+before this change carry the defect and have to be rebuilt.
+
 ## 2026-12-17
 
 ### Qualify Windows arm64 for Full SDK CI (SDK-02.3d)

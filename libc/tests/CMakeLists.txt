@@ -582,6 +582,7 @@ set_tests_properties(pthread_stack_bounds_test_runs PROPERTIES
 add_crt_test(mmap_partial_test mmap_partial_test.c)
 set_tests_properties(mmap_partial_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "mmap_partial_test: ok"
+  TIMEOUT 120
 )
 
 # Executable-memory contract for a JIT (Web Tranche 1C).
