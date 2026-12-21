@@ -260,6 +260,42 @@ This replay covers the packaged CRTUI and CPU browser. The protected
 five-target candidate, offline signing and public download checks remain
 under SDK-02.3b.
 
+### Five-target candidate and release rehearsal (SDK-02.3b)
+
+[Full SDK CI run 50780157897](https://github.com/webos21/crt/actions/runs/50780157897),
+attempt 1, built CRT commit `cf599ce42598ff0bce6ebc958de086d1dcb9f633` on
+2026-12-21 (`target=all`, `release_candidate=true`, `serial=1`). All five
+targets built natively, including the Windows `munmap()` fix, and each passed
+the fresh-runner replay of its extracted `06-web` archive.
+
+| Target | Build job |
+| --- | --- |
+| Linux x64 | 2 h 1 min |
+| Linux arm64 | 1 h 34 min |
+| macOS arm64 | 2 h 6 min |
+| Windows x64 | 2 h 19 min |
+| Windows arm64 | 2 h 45 min |
+
+[Full SDK release run 50811075841](https://github.com/webos21/crt/actions/runs/50811075841)
+rehearsed Linux x64 with `dry_run=true` and the
+[Full SDK 0.6.0 notes](../releases/release_notes_v0.6.0_full_sdk.md). After
+`release` environment approval it created a draft for
+`v0.6.0+full.linux.x64` at the producer commit with nine uploaded assets. The
+notes had no unfilled placeholder, and the SHA-256 values in their asset table
+matched the digests GitHub reported. No tag was created and no finalization
+receipt was issued. The draft was then deleted.
+
+| Rehearsed asset or content | SHA-256 |
+| --- | --- |
+| `06-web` archive (126,449,984 bytes) | `814240b9a7da7ee3b0c37dbba67ae76c0d687e2739da8cac048021f743320532` |
+| Release manifest (2,093 bytes) | `1222184c77a88cc4096aadc30ecfc413b3ab0c9089ef6b9e69349bbc8c815c64` |
+| Extracted SDK content | `d5cd897e1c6bf11e8538b1aa183137214aa439c5806477d7ac1f4c75fc72ae53` |
+
+The rehearsal did not download the draft assets, and the other four targets
+were not rehearsed. The candidate review, offline signatures, approved
+publication and public download checks remain. The CI release assets and
+verification receipts are retained for 14 days, through 2027-01-04.
+
 ## WebKit 2.54.2 source gate (2026-10-27)
 
 Starting CRT baseline: `2dfd37c`. The previous Windows/x64 candidate correctly
