@@ -69,7 +69,8 @@ if(Python3_Interpreter_FOUND)
   elseif(crt_web_arch STREQUAL "arm64")
     set(crt_web_arch aarch64)
   endif()
-  if((CRT_TARGET_OS STREQUAL "linux" AND NOT crt_web_arch STREQUAL "x86_64") OR
+  # Linux is native on both architectures; the x86_64 -> aarch64 cross build goes through crt-stage-build.py.
+  if((CRT_TARGET_OS STREQUAL "linux" AND (CMAKE_CROSSCOMPILING OR NOT crt_web_arch MATCHES "^(x86_64|aarch64)$")) OR
      (CRT_TARGET_OS STREQUAL "windows" AND NOT crt_web_arch MATCHES "^(x86_64|aarch64)$") OR
      (CRT_TARGET_OS STREQUAL "macos" AND NOT crt_web_arch STREQUAL "aarch64"))
     # Unsupported pairs must fail before building a costly predecessor.
