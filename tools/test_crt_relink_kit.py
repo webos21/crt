@@ -115,6 +115,24 @@ class Rewrite(unittest.TestCase):
         with self.assertRaises(SystemExit):
             kit.rewrite(["/sdk/tools/crt-cc", "-shared", "port-tests/install/lib/libx.a"], self.build, ["/sdk"], {}, {})
 
+    def test_searched_libraries_are_named_by_their_sdk_path(self):
+        sdk = Path(self.temp.name).resolve() / "sdk"
+        ports = Path(self.temp.name).resolve() / "port-prefix/lib"
+        (sdk / "lib").mkdir(parents=True)
+        ports.mkdir(parents=True)
+        for directory in (sdk / "lib", ports):
+            (directory / "libcurl.so").write_bytes(b"curl")
+        (sdk / "lib/libc++.so").write_bytes(b"runtime")
+        tokens = ["clang", f"-L{ports}", "-L", str(ports), "-L/usr/lib/x86_64-linux-gnu", "-lcurl", "-lc++", "-lobjc"]
+        self.assertEqual(["clang", "-L/usr/lib/x86_64-linux-gnu", "@SDK@/lib/libcurl.so", "@SDK@/lib/libc++.so",
+                          "-lobjc"], kit.rewrite(tokens, self.build, [str(sdk)], {}, {}))
+        (ports / "libcurl.so").write_bytes(b"another curl")
+        with self.assertRaisesRegex(SystemExit, "differs from build"):
+            kit.rewrite(tokens, self.build, [str(sdk)], {}, {})
+        (ports / "libextra.a").write_bytes(b"not installed")
+        with self.assertRaisesRegex(SystemExit, "not installed in the SDK"):
+            kit.rewrite(["clang", f"-L{ports}", "-lextra"], self.build, [str(sdk)], {}, {})
+
     def test_ninja_link_bookkeeping_is_removed_and_origin_is_preserved(self):
         command = (': && clang -shared -Xlinker --dependency-file=objects/link.d '
                    '-Wl,-rpath,"\\$ORIGIN:/temporary/build/lib:" '
@@ -233,6 +251,10 @@ class Installed(unittest.TestCase):
             (folder / "objects" / "a.c.o").write_bytes(b"tampered")
             self.assertTrue(any("differs" in problem for problem in kit.check_kit(sdk, "libcrtmedia")))
             (folder / "objects" / "a.c.o").write_bytes(b"object a")
+            (folder / "relink.json").write_text(json.dumps(
+                dict(recipe, args=recipe["args"] + ["-L/home/build/port-tests/install/lib"])))
+            self.assertTrue(any("build-machine directory" in problem for problem in kit.check_kit(sdk, "libcrtmedia")))
+            (folder / "relink.json").write_text(json.dumps(recipe))
             (sdk / "lib" / "libavutil.a").unlink()
             self.assertTrue(any("libavutil.a" in problem for problem in kit.check_kit(sdk, "libcrtmedia")))
             (folder / "relink.py").unlink()

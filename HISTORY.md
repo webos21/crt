@@ -11,6 +11,32 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-22
+
+### Fix the package defects found in the Full SDK pre-publication review
+
+Reading the five archives of
+[Full SDK CI run 50780157897](https://github.com/webos21/crt/actions/runs/50780157897)
+found defects that the build and replay gates had passed:
+
+- The Linux FFmpeg relink kit recorded `-lcurl`, `-lc++`, `-lc++abi` and
+  `-lunwind` with `-L` directories of the CI runner. Relinking the x64 kit in
+  WSL Ubuntu 26.04 failed with `cannot find -lcurl`; another host could have
+  linked its own curl or libc++ instead. `crt_relink_kit.py` now names SDK
+  libraries by their SDK path, drops build-machine search directories and
+  rejects a kit that keeps one. The same kit with the new rule relinked there
+  with the shipped library's NEEDED list, RUNPATH and 2,013 exports.
+- The Windows archives carried a fontconfig test cache under `tmp/`. The Web
+  stage now empties `tmp/` and `data/local/tmp/` after its smoke runs, and the
+  release check rejects files left there.
+- The prebuilt `crtmedia_player_demo` looked for its clip in the CI checkout.
+  It now finds `examples/media-player/test_video.mp4` beside itself first.
+- `test_license_choices.py` still passed an empty dependency list after the
+  license choices became per dependency, so its negative case tested nothing.
+
+The candidate has to be rebuilt before publication. Not fixed: the Windows
+relink commands name the Windows SDK 10.0.26100.0 import libraries by path.
+
 ## 2026-12-21
 
 ### Build the Linux arm64 Full SDK natively

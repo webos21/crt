@@ -203,9 +203,66 @@ def under_sdk(token: str, roots: list, windows: bool | None = None) -> str:
     return text
 
 
+# Directories of the host's own toolchain or OS SDK; a kit may name these, never a directory of the build machine.
+HOST_LIBRARY_PREFIXES = ("/usr/", "/lib/", "/lib64/", "/system/", "/library/", "/applications/")
+
+
+def is_host_directory(directory: str) -> bool:
+    text = directory.replace(chr(92), "/").lower().rstrip("/") + "/"
+    return text.startswith(HOST_LIBRARY_PREFIXES) or "/program files" in text or "/windows kits/" in text
+
+
+def library_names(name: str) -> tuple:
+    """File names `-l<name>` can resolve to, in the order a linker prefers them."""
+    return (f"lib{name}.dll.a", f"lib{name}.so", f"lib{name}.dylib", f"lib{name}.a", f"{name}.lib")
+
+
+def resolve_libraries(tokens: list, build: Path, sdk_roots: list) -> list:
+    """Name SDK libraries by their SDK path and drop the build machine's library search directories.
+
+    A recorded `-lcurl` with `-L<build prefix>` links on the build machine only: on a recipient's machine the
+    directory is gone and the compiler falls back to whatever the host has."""
+    directories, pairs = [], []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token == "-L" and index + 1 < len(tokens):
+            pairs.append((tokens[index:index + 2], tokens[index + 1]))
+            index += 2
+        else:
+            pairs.append(([token], token[2:] if token.startswith("-L") and len(token) > 2 else None))
+            index += 1
+    for _, directory in pairs:
+        if directory is not None and "@SDK@" not in under_sdk(directory, sdk_roots):
+            path = Path(directory)
+            directories.append(path if path.is_absolute() else build / path)
+    result = []
+    for original, directory in pairs:
+        if directory is not None:
+            if "@SDK@" in under_sdk(directory, sdk_roots) or is_host_directory(directory):
+                result += original
+            continue
+        token = original[0]
+        if token.startswith("-l") and len(token) > 2:
+            names = library_names(token[2:])
+            found = next((path / name for path in directories for name in names if (path / name).is_file()), None)
+            installed = next((path for root in sdk_roots for name in ([found.name] if found else names)
+                              if (path := Path(root) / "lib" / name).is_file()), None)
+            if installed is not None:
+                if found is not None and not installed_input_matches(found.resolve(), installed.resolve()):
+                    raise SystemExit(f"installed relink input differs from build: {found.name}")
+                result.append("@SDK@/lib/" + installed.name)
+                continue
+            if found is not None and not is_host_directory(str(found.parent)):
+                raise SystemExit(f"relink library is not installed in the SDK: {token} ({found})")
+        result.append(token)
+    return result
+
+
 def rewrite(tokens: list, build: Path, sdk_roots: list, objects: dict, support: dict) -> list:
     """Placeholders for everything that depends on where the build and the SDK live."""
     result, skip, value_of = [], False, ""
+    tokens = resolve_libraries(tokens, build, sdk_roots)
     for index, original in enumerate(tokens):
         if skip:
             skip = False
@@ -356,6 +413,12 @@ def check_kit(sdk: Path, name: str, kit_root: Path | None = None) -> list:
         path = kit / "objects" / object_name
         if not path.is_file() or sha256(path) != digest:
             problems.append(f"relink kit object {object_name} is missing or differs from its manifest")
+    previous = ""
+    for item in recipe["args"]:
+        directory = item if previous == "-L" else item[2:] if item.startswith("-L") else ""
+        previous = item
+        if directory and "@SDK@" not in directory and not is_host_directory(directory):
+            problems.append(f"relink kit searches a build-machine directory: {directory}")
     for item in [recipe["compiler"]] + recipe["args"]:
         if "@OBJ@/" in item and Path(item.split("@OBJ@/", 1)[1]).name not in manifest:
             problems.append(f"relink.json names an object that is not in the kit: {item}")

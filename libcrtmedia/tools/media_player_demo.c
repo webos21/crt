@@ -22,11 +22,11 @@
  * cleanly, printing "crtmedia_player_demo: presented=<n>", once it has shown
  * that many video frames (the fixture loops, so any limit is reachable).
  * Without it the demo plays until its window is closed. With no path
- * argument, plays the bundled libcrtmedia/assets/test_video.mp4
- * fixture (CRT_MEDIA_PLAYER_DEMO_DEFAULT_PATH, an absolute in-tree path
- * for the manual in-tree demo target; the packaged example instead
- * installs that same fixture right next to main.c, so the relative
- * default resolves there too -- see examples/media-player/CMakeLists.txt).
+ * argument, plays the bundled test_video.mp4 fixture: the SDK's prebuilt
+ * examples/bin program finds it in ../media-player beside itself;
+ * otherwise CRT_MEDIA_PLAYER_DEMO_DEFAULT_PATH is used (an absolute
+ * in-tree path for the manual in-tree demo target, or the plain file name
+ * for the packaged example's own build).
  *
  * Pipeline: crtmedia_extractor demuxes the container and hands out raw
  * encoded samples per track -> crtmedia_codec decodes each selected track
@@ -331,8 +331,32 @@ static void drain_audio(crtmedia_player* player, track* audio, crtmedia_audio_si
   }
 }
 
+/* The clip the SDK installs relative to examples/bin, when this program runs
+ * from there; the compiled-in default otherwise. A compiled-in path alone would
+ * name the machine that built the SDK. */
+static const char* default_clip(const char* program) {
+  static const char installed[] = "../media-player/test_video.mp4";
+  static char path[4096];
+  size_t directory = 0;
+  for (size_t i = 0; program != NULL && program[i] != '\0'; ++i) {
+    if (program[i] == '/' || program[i] == '\\') {
+      directory = i + 1;
+    }
+  }
+  if (directory != 0 && directory + sizeof(installed) <= sizeof(path)) {
+    memcpy(path, program, directory);
+    memcpy(path + directory, installed, sizeof(installed));
+    FILE* file = fopen(path, "rb");
+    if (file != NULL) {
+      fclose(file);
+      return path;
+    }
+  }
+  return CRT_MEDIA_PLAYER_DEMO_DEFAULT_PATH;
+}
+
 int main(int argc, char** argv) {
-  const char* path = argc > 1 ? argv[1] : CRT_MEDIA_PLAYER_DEMO_DEFAULT_PATH;
+  const char* path = argc > 1 ? argv[1] : default_clip(argc > 0 ? argv[0] : NULL);
   crtmedia_extractor* extractor = NULL;
   crtmedia_format* video_format = NULL;
   crtmedia_format* audio_format = NULL;

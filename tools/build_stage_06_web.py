@@ -670,6 +670,18 @@ def portable_web_macho(staged):
         run(["codesign", "--force", "--sign", "-", file])
 
 
+def empty_runtime_scratch(staged):
+    """Remove what port tests and smoke runs wrote into the SDK's writable directories.
+
+    On Windows the SDK is CRT_ROOTFS, so their /tmp files land inside it and would ship."""
+    for relative in ("tmp", "data/local/tmp"):
+        for entry in (staged / relative).glob("*"):
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+
+
 def validate_candidate(staged, work, asset, env):
     """Check a generated candidate without publishing or touching its inputs."""
     private = staged / "libexec/crtweb"
@@ -719,6 +731,7 @@ def validate_candidate(staged, work, asset, env):
     write_json(work / "packaged-host-abi.json", audit)
     if not audit["ok"]:
         raise ValueError("packaged browser Host ABI audit failed")
+    empty_runtime_scratch(staged)
     run([sys.executable, asset / "tools/verify_dist.py", "--dist", staged, "--stage", "06-web"], env)
 
 
@@ -862,6 +875,7 @@ def validate_cross_candidate(staged, work, asset, env):
         raise ValueError("cross-target SDK contains no ELF binaries")
     write_json(work / "target-elf-inventory.json", binaries)
     write_json(work / "target-archive-inventory.json", archives)
+    empty_runtime_scratch(staged)
     run([sys.executable, asset / "tools/verify_dist.py", "--dist", staged, "--stage", "06-web"], env)
 
 

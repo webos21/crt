@@ -77,6 +77,17 @@ class SecurityTests(unittest.TestCase):
 
 
 class PackagingTests(unittest.TestCase):
+    def test_runtime_scratch_is_emptied_but_its_directories_stay(self):
+        with tempfile.TemporaryDirectory() as temp:
+            sdk = Path(temp)
+            (sdk / "tmp/crt-fontconfig-test-cache").mkdir(parents=True)
+            (sdk / "tmp/crt-fontconfig-test-cache/a.cache-9").write_bytes(b"cache")
+            (sdk / "tmp/loose").write_bytes(b"x")
+            (sdk / "data/local/tmp").mkdir(parents=True)
+            stage.empty_runtime_scratch(sdk)
+            self.assertEqual([], list((sdk / "tmp").iterdir()))
+            self.assertTrue((sdk / "data/local/tmp").is_dir())
+
     def test_notices_ship_exact_pinned_bytes_and_reject_content_changes(self):
         import hashlib
         with tempfile.TemporaryDirectory() as directory:
