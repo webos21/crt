@@ -1121,6 +1121,8 @@ def main():
                     "predecessor_version": predecessor["version"]},
                     external_prerequisites=external_prerequisites_for(target_os, "06-web", target["arch"]))
     manifest["web_runtime"]["build_host_tools"] = "share/crt/web-host-tools.json"
+    # verify_dist demands the host/target split evidence unless the build was native.
+    manifest["web_runtime"]["build_host"] = {"os": target_os, "arch": "x86_64" if cross else target["arch"]}
     if cross:
         evidence = prove_linux_cross_split(staged, prefix, build, work, tools)
         write_json(staged / "share/crt/web-cross-build.json", evidence)

@@ -809,6 +809,18 @@ class PackagingTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "fontconfig generator"):
                 validate_web_stage(root, cross_manifest, redistributed, "")
             stage.write_json(cross_path, cross_proof)
+            native_manifest = copy.deepcopy(manifest)
+            native_manifest["target"] = {"os": "linux", "arch": "aarch64"}
+            native_manifest["web_runtime"]["build_host"] = {"os": "linux", "arch": "aarch64"}
+            validate_web_stage(root, native_manifest, redistributed, "")
+            foreign = root / "libexec/crtweb/WebProcess"
+            foreign.write_bytes(b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x02\x00\x3e\x00" + bytes(44))
+            with self.assertRaisesRegex(SystemExit, "foreign ELF"):
+                validate_web_stage(root, native_manifest, redistributed, "")
+            foreign.write_bytes(b"")
+            native_manifest["web_runtime"]["cross_build_evidence"] = "share/crt/web-cross-build.json"
+            with self.assertRaisesRegex(SystemExit, "cannot carry cross-build evidence"):
+                validate_web_stage(root, native_manifest, redistributed, "")
             missing_identity = copy.deepcopy(manifest)
             del missing_identity["built_from"]["predecessor_content_sha256"]
             with self.assertRaisesRegex(SystemExit, "predecessor content"):
