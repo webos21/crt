@@ -171,6 +171,25 @@ This ARM64 replay covers the packaged CRTUI and CPU browser. The standalone
 producer-side Web API and HTTP/TLS suite and GPU or peripheral replay were
 outside this run.
 
+### Native Linux arm64 Full SDK CI build
+
+[Full SDK CI run 50756128450](https://github.com/webos21/crt/actions/runs/50756128450)
+used CRT commit `5b49d4369a4ea3c2a0d6fcba056152a8dffe3706` on 2026-12-21
+(`target=linux-arm64`, `release_candidate=false`). It replaces the x64 cross
+build above: one `ubuntu-26.04-arm` job built the cumulative SDK through
+`06-web`, and a fresh runner of the same architecture verified the extracted
+archive. The build job took 1 h 3 min.
+
+Unlike the cross build, the native producer ran the Web API test, the browser
+smoke, the packaged process observation, the ten HTTP/TLS cases and the Host
+ABI audit. The fresh runner verified the `06-web` archive, the source assets
+and the native UI and Web consumers. GPU and peripheral replay were outside
+this run, as were the other four targets.
+
+The manifest records `web_runtime.build_host`. `verify_dist.py` requires the
+host/target split evidence for a Linux/aarch64 SDK unless that host is native.
+The x86_64-host cross procedure remains in the tools.
+
 ### Windows arm64 build-tool preflight (SDK-02.3d)
 
 [Runner probe 49678961507](https://github.com/webos21/crt/actions/runs/49678961507/job/153022815372)

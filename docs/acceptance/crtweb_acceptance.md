@@ -5059,7 +5059,8 @@ Limits: this proves the cross compile/link/package split only. No aarch64
 process was run, so browser, HTTP/TLS, Host ABI maps, GPU, audio and camera
 behavior on Linux/aarch64 were **unverified** at this point. The native in-tree run of 2026-10-21
 ([below](#inherited-runtime-notices-2026-10-20)) covers the browser, HTTP/TLS and Host ABI gates; audio playback, GPU
-and VA-API stay open for want of a suitable host, and the isolated `06-web` stage build is not provided natively. Public release remains open.
+and VA-API stay open for want of a suitable host. The isolated `06-web` stage build was not provided natively at that time;
+it is since 2026-12-21 ([evidence](release_qualification.md#native-linux-arm64-full-sdk-ci-build)). Public release remains open.
 
 #### WebKit 2.54.1 re-pin and Linux/x86_64 replay (2026-10-20)
 
@@ -5475,7 +5476,8 @@ VAAPI/hardware-decode tests time out because libva `dlopen`s Mesa's `virtio_gpu_
 and stalls at init inside the CRT process (with `LIBVA_DRIVER_NAME=x` the four hardware-decode tests that run pass and two
 skip), and `crtmedia_playback_pipeline_test` fails its wall-time floor because the guest has no audio sink to pace playback. Whether
 a host VA driver that pulls in the host libstdc++ is safe inside a CRT process is a separate open question for real hardware.
-Native Linux/aarch64 execution of the isolated `06-web` stage build is still not provided: `build_stage_06_web.py` rejects it by design.
+Native Linux/aarch64 execution of the isolated `06-web` stage build was not provided then (`build_stage_06_web.py` rejected it);
+see the [2026-12-21 native Full SDK build](release_qualification.md#native-linux-arm64-full-sdk-ci-build).
 
 *Native Linux/aarch64 run of the in-tree WebKit gates (2026-10-21).* `tools/build_webkit_crt_port.py --webkit --run-tests -j3` on the
 guest (4 CPU, 7.4 GB; 8,324 build steps in about 70 minutes) is the first execution of B4 and later on aarch64, because earlier

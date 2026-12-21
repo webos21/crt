@@ -11,6 +11,29 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-21
+
+### Build the Linux arm64 Full SDK natively
+
+Linux arm64 was the one Full SDK target not built like the others: a native job
+built `05-ui` and an x64 job cross-built `06-web`. `build_stage_06_web.py`, the
+CMake web stage and `verify_dist.py` each assumed that arrangement. Fixing them
+also exposed a defect in the in-tree build: `libcrtmedia.so` was linked without
+the compiler-rt builtins and kept the aarch64 `long double` helpers
+(`__addtf3`, `__multf3`) undefined. It now links them on Linux. arm64 SDKs
+built before this change very likely carry the defect; no shipped archive was
+inspected. [Evidence](docs/acceptance/release_qualification.md#native-linux-arm64-full-sdk-ci-build).
+
+### Implement `SYS_futex` in the Windows and macOS `syscall()`
+
+A dialog case of the Windows x64 Full SDK gate failed now and then with an IPC
+error. The CRT targets define `__linux__`, so WebKit's libpas calls
+`syscall(SYS_futex)` there, and the call returned `ENOSYS`. `syscall()` now
+serves `FUTEX_WAIT` and `FUTEX_WAKE` (private and shared);
+`syscall_futex_test` covers it. A local loop of 164 dialog runs had no failure,
+against 12 of 324 before. [Full SDK CI run 50697554175](https://github.com/webos21/crt/actions/runs/50697554175)
+then passed all five targets on `a514b715`.
+
 ## 2026-12-18
 
 ### Keep a partially unmapped reservation in the Windows `munmap()`
