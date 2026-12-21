@@ -233,9 +233,8 @@ environment. Consumer pin promotion follows independent public-byte verification
    `v0.6.0-full.ci.<run_id>.<run_attempt>`. Check build time and recorded
    disk use on each target before scheduling regular runs. The Linux
    producers use a virtual Wayland output for their graphical checks.
-   For Linux arm64, the native runner builds Dev and `05-ui`, the Linux
-   x64 runner cross-builds `06-web`, and a fresh Linux arm64 runner verifies
-   the extracted Full SDK. Select `linux-arm64` or `windows-arm64` to qualify
+   Every host builds natively, and a fresh runner of the same
+   architecture verifies the extracted Full SDK. Select `linux-arm64` or `windows-arm64` to qualify
    one ARM64 lane with a CI version. Windows arm64 builds and verifies on
    `windows-11-arm` with ARM64 LLVM, and checks the machine type of packaged
    PE images and rebuilt consumers. Skia m148 uses a pinned Windows x64 GN
