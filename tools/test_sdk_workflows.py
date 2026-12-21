@@ -221,6 +221,8 @@ class FullSdkWorkflowRulesTest(unittest.TestCase):
 
     def test_every_full_sdk_host_builds_natively_and_verifies_on_a_fresh_runner(self):
         ci = (ROOT / '.github/workflows/sdk-full-ci.yml').read_text(encoding='utf-8')
+        import sys
+        sys.path.insert(0, str(ROOT / 'tools'))
         import ci_sdk_publish
 
         producer, verify = ci.split('\n  package:\n', 1)[1].split('\n  verify:\n', 1)
