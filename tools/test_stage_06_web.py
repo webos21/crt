@@ -584,8 +584,10 @@ class PackagingTests(unittest.TestCase):
                          "native")
         with self.assertRaisesRegex(ValueError, "Windows/aarch64"):
             stage.build_kind({"os": "windows", "arch": "aarch64"}, "Windows", "AMD64")
+        self.assertEqual(stage.build_kind({"os": "linux", "arch": "aarch64"}, "Linux", "aarch64"),
+                         "native")
         with self.assertRaisesRegex(ValueError, "x86_64-host -> Linux/aarch64-target"):
-            stage.build_kind({"os": "linux", "arch": "aarch64"}, "Linux", "aarch64")
+            stage.build_kind({"os": "linux", "arch": "x86_64"}, "Linux", "aarch64")
 
     @unittest.skipIf(os.name == "nt", "runs the POSIX shell wrappers directly; a Windows build host uses the .cmd wrappers")
     def test_linux_wrappers_select_aarch64_on_an_x86_64_build_host(self):
