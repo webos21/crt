@@ -470,27 +470,30 @@ def validate_web_stage(dist: Path, manifest: dict, redistributed: dict, suffix: 
         if (dist / "bin" / (name + suffix)).exists():
             raise SystemExit(f"build-host tool leaked into target SDK: {name}")
     if manifest["target"] == {"os": "linux", "arch": "aarch64"}:
-        evidence_path = runtime.get("cross_build_evidence")
-        if evidence_path != "share/crt/web-cross-build.json":
-            raise SystemExit("Linux/aarch64 06-web requires x86_64-host cross-build evidence")
-        evidence = json.loads((dist / evidence_path).read_text())
-        if (evidence.get("passed") is not True or
-                evidence.get("build_host") != {"os": "linux", "arch": "x86_64"} or
-                evidence.get("target") != {"os": "linux", "arch": "aarch64"}):
-            raise SystemExit("Linux/aarch64 host/target split evidence is invalid")
-        if set(evidence.get("host_generators", {})) != {"gperf", "perl", "python", "ruby", "genrb", "icupkg", "pkgdata"}:
-            raise SystemExit("Linux/aarch64 cross-build evidence is missing a host generator")
-        if set(evidence.get("target_artifacts", {})) != {"icu", "libc++", "JavaScriptCore", "WebCore", "WebKit"}:
-            raise SystemExit("Linux/aarch64 cross-build evidence is missing a target artifact")
-        for collection, expected in (("host_generators", "x86_64"),
-                                     ("target_artifacts", "aarch64")):
-            for name, record in evidence[collection].items():
-                if record.get("machines") != [expected] or not re.fullmatch(r"[0-9a-f]{64}", record.get("sha256", "")):
-                    raise SystemExit(f"invalid cross-build architecture/hash: {collection}/{name}")
-        fontconfig = evidence.get("fontconfig_generator", {})
-        if (fontconfig.get("path") != evidence["host_generators"]["gperf"].get("path") or
-                not re.fullmatch(r"[0-9a-f]{64}", fontconfig.get("makefile_sha256", ""))):
-            raise SystemExit("fontconfig generator is not bound to the build-host gperf")
+        if runtime.get("build_host") != manifest["target"]:
+            evidence_path = runtime.get("cross_build_evidence")
+            if evidence_path != "share/crt/web-cross-build.json":
+                raise SystemExit("Linux/aarch64 06-web requires x86_64-host cross-build evidence")
+            evidence = json.loads((dist / evidence_path).read_text())
+            if (evidence.get("passed") is not True or
+                    evidence.get("build_host") != {"os": "linux", "arch": "x86_64"} or
+                    evidence.get("target") != {"os": "linux", "arch": "aarch64"}):
+                raise SystemExit("Linux/aarch64 host/target split evidence is invalid")
+            if set(evidence.get("host_generators", {})) != {"gperf", "perl", "python", "ruby", "genrb", "icupkg", "pkgdata"}:
+                raise SystemExit("Linux/aarch64 cross-build evidence is missing a host generator")
+            if set(evidence.get("target_artifacts", {})) != {"icu", "libc++", "JavaScriptCore", "WebCore", "WebKit"}:
+                raise SystemExit("Linux/aarch64 cross-build evidence is missing a target artifact")
+            for collection, expected in (("host_generators", "x86_64"),
+                                         ("target_artifacts", "aarch64")):
+                for name, record in evidence[collection].items():
+                    if record.get("machines") != [expected] or not re.fullmatch(r"[0-9a-f]{64}", record.get("sha256", "")):
+                        raise SystemExit(f"invalid cross-build architecture/hash: {collection}/{name}")
+            fontconfig = evidence.get("fontconfig_generator", {})
+            if (fontconfig.get("path") != evidence["host_generators"]["gperf"].get("path") or
+                    not re.fullmatch(r"[0-9a-f]{64}", fontconfig.get("makefile_sha256", ""))):
+                raise SystemExit("fontconfig generator is not bound to the build-host gperf")
+        elif "cross_build_evidence" in runtime:
+            raise SystemExit("native Linux/aarch64 06-web cannot carry cross-build evidence")
         from crt_elf import archive_machine_ids, machine_id
         for file in dist.rglob("*"):
             if file.is_file() and not file.is_symlink():

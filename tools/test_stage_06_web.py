@@ -584,8 +584,10 @@ class PackagingTests(unittest.TestCase):
                          "native")
         with self.assertRaisesRegex(ValueError, "Windows/aarch64"):
             stage.build_kind({"os": "windows", "arch": "aarch64"}, "Windows", "AMD64")
+        self.assertEqual(stage.build_kind({"os": "linux", "arch": "aarch64"}, "Linux", "aarch64"),
+                         "native")
         with self.assertRaisesRegex(ValueError, "x86_64-host -> Linux/aarch64-target"):
-            stage.build_kind({"os": "linux", "arch": "aarch64"}, "Linux", "aarch64")
+            stage.build_kind({"os": "linux", "arch": "x86_64"}, "Linux", "aarch64")
 
     @unittest.skipIf(os.name == "nt", "runs the POSIX shell wrappers directly; a Windows build host uses the .cmd wrappers")
     def test_linux_wrappers_select_aarch64_on_an_x86_64_build_host(self):
@@ -807,6 +809,18 @@ class PackagingTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "fontconfig generator"):
                 validate_web_stage(root, cross_manifest, redistributed, "")
             stage.write_json(cross_path, cross_proof)
+            native_manifest = copy.deepcopy(manifest)
+            native_manifest["target"] = {"os": "linux", "arch": "aarch64"}
+            native_manifest["web_runtime"]["build_host"] = {"os": "linux", "arch": "aarch64"}
+            validate_web_stage(root, native_manifest, redistributed, "")
+            foreign = root / "libexec/crtweb/WebProcess"
+            foreign.write_bytes(b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x02\x00\x3e\x00" + bytes(44))
+            with self.assertRaisesRegex(SystemExit, "foreign ELF"):
+                validate_web_stage(root, native_manifest, redistributed, "")
+            foreign.write_bytes(b"")
+            native_manifest["web_runtime"]["cross_build_evidence"] = "share/crt/web-cross-build.json"
+            with self.assertRaisesRegex(SystemExit, "cannot carry cross-build evidence"):
+                validate_web_stage(root, native_manifest, redistributed, "")
             missing_identity = copy.deepcopy(manifest)
             del missing_identity["built_from"]["predecessor_content_sha256"]
             with self.assertRaisesRegex(SystemExit, "predecessor content"):

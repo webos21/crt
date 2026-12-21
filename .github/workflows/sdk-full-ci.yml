@@ -29,10 +29,6 @@ jobs:
     outputs:
       version: ${{ steps.input.outputs.version }}
       hosts: ${{ steps.input.outputs.hosts }}
-      native_builds: ${{ steps.input.outputs.native_builds }}
-      arm_runner: ${{ steps.input.outputs.arm_runner }}
-      arm_tag: ${{ steps.input.outputs.arm_tag }}
-      cross_runner: ${{ steps.input.outputs.cross_runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,12 +75,6 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               print(f'version={version}', file=output)
               print('hosts=' + json.dumps(hosts, separators=(',', ':')), file=output)
-              print('native_builds=' + json.dumps([row for row in hosts if row['host'] != 'linux-arm64']), file=output)
-              for row in hosts:
-                  if row['host'] == 'linux-arm64':
-                      print('arm_runner=' + row['runner'], file=output)
-                      print('arm_tag=' + row['tag'], file=output)
-                      print('cross_runner=' + HOSTS['linux-x64']['runner'], file=output)
           PY
       - name: Keep the advisory preflight report
         if: always()
@@ -98,11 +88,10 @@ jobs:
   package:
     name: Build 06-web (${{ matrix.host }})
     needs: plan
-    if: needs.plan.outputs.native_builds != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.native_builds) }}
+        include: ${{ fromJSON(needs.plan.outputs.hosts) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 350
     env:
@@ -312,150 +301,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  linux-arm64-inputs:
-    name: Build Linux arm64 Dev and 05-ui inputs
-    needs: plan
-    if: needs.plan.outputs.arm_runner != ''
-    runs-on: ${{ needs.plan.outputs.arm_runner }}
-    timeout-minutes: 120
-    env:
-      CMAKE_BUILD_PARALLEL_LEVEL: '2'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - uses: ./.github/actions/sdk-host-tools
-        with:
-          github_token: ${{ github.token }}
-      - name: Install the Linux graphics build prerequisites
-        run: |
-          sudo apt-get install -y --no-install-recommends pkg-config libwayland-dev weston \
-            libvulkan-dev mesa-vulkan-drivers libva-dev libdrm-dev libegl-dev libgl-dev \
-            libasound2-dev libpulse-dev
-      - name: Build and transfer the ARM64 inputs
-        env:
-          VERSION: ${{ needs.plan.outputs.version }}
-          TAG: ${{ needs.plan.outputs.arm_tag }}
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = aarch64
-          test -z "$(git status --porcelain)"
-          export XDG_RUNTIME_DIR="$(mktemp -d "$RUNNER_TEMP/wayland.XXXXXX")"
-          export WAYLAND_DISPLAY=crt-ci
-          weston --backend=headless --renderer=pixman --socket="$WAYLAND_DISPLAY" --idle-time=0 \
-            > "$RUNNER_TEMP/weston.log" 2>&1 &
-          weston_pid=$!
-          trap 'kill "$weston_pid" 2>/dev/null || true' EXIT
-          for i in {1..30}; do
-            [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && break
-            kill -0 "$weston_pid"
-            sleep 1
-          done
-          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
-          cmake --preset linux-host-ninja-debug -B out/f -DCMAKE_BUILD_TYPE=Release \
-            -DCRT_RELEASE_TAG="$VERSION" -DCRT_RELEASE_DOWNLOAD_TAG="$TAG"
-          cmake --build out/f --target crt-ui-dist crt-development-sdk-test
-          mkdir out/f/target-os-libs
-          for lib in libvulkan.so.1 libwayland-client.so.0 libva.so.2 libva-drm.so.2; do
-            cp -L "/usr/lib/aarch64-linux-gnu/$lib" out/f/target-os-libs/
-          done
-          tar -C out/f -cf "$RUNNER_TEMP/linux-arm64-inputs.tar" \
-            dist/05-ui dist/dev stage-sources target-os-libs
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: full-sdk-linux-arm64-inputs-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/linux-arm64-inputs.tar
-          if-no-files-found: error
-          retention-days: 7
-      - name: Preserve lower-stage diagnostics on failure
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: full-sdk-linux-arm64-input-logs-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/weston.log
-            out/f/port-tests/build/work/**/config.log
-          if-no-files-found: ignore
-
-  linux-arm64-package:
-    name: Cross-build 06-web (linux-arm64)
-    needs: [plan, linux-arm64-inputs]
-    runs-on: ${{ needs.plan.outputs.cross_runner }}
-    timeout-minutes: 350
-    env:
-      CMAKE_BUILD_PARALLEL_LEVEL: '2'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - uses: ./.github/actions/sdk-host-tools
-        with:
-          github_token: ${{ github.token }}
-      - name: Install the build-host generators' prerequisites
-        run: sudo apt-get install -y --no-install-recommends ruby perl patch pkg-config
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: full-sdk-linux-arm64-inputs-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/cross-inputs
-      - name: Build the ARM64 Web stage on Linux x64
-        env:
-          VERSION: ${{ needs.plan.outputs.version }}
-          TAG: ${{ needs.plan.outputs.arm_tag }}
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = x86_64
-          test -z "$(git status --porcelain)"
-          mkdir -p out/f
-          tar -C out/f -xf "$RUNNER_TEMP/cross-inputs/linux-arm64-inputs.tar"
-          python3 tools/crt-stage-build.py --sdk-root out/f/dist/05-ui \
-            --recipe out/f/stage-sources/06-web.json \
-            --asset "out/f/stage-sources/crt-$VERSION-linux-06-web-source.tar.xz" \
-            --work-root out/f/isolated-web --output out/f/dist/06-web \
-            --linux-system-lib-dir out/f/target-os-libs --dependency-jobs 2
-          python3 tools/crt_sdk_release.py --profile full --version "$VERSION" --download-tag "$TAG" \
-            --development-sdk out/f/dist/dev --full-sdk out/f/dist/06-web \
-            --source-assets out/f/stage-sources --output-dir out/f/release/full
-      - name: Record producer disk usage
-        if: always()
-        run: |
-          df -h . | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ -d out/f ]; then
-            du -sh out/f/* | sort -h | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: full-sdk-assets-linux-arm64-${{ github.run_attempt }}
-          path: out/f/release/full/
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 14
-      - name: Preserve cross-build diagnostics
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: full-sdk-linux-arm64-cross-${{ github.run_attempt }}
-          path: |
-            out/f/isolated-web/build/06-web/*evidence.json
-            out/f/isolated-web/build/06-web/target-*-inventory.json
-            out/f/isolated-web/build/06-web/ports/work/**/config.log
-          if-no-files-found: ignore
-          retention-days: 14
-
   verify:
     name: Verify extracted 06-web (${{ matrix.host }})
-    needs: [plan, package, linux-arm64-package]
-    if: >-
-      !cancelled() && needs.plan.result == 'success' &&
-      ((inputs.target == 'linux-arm64' && needs.package.result == 'skipped') ||
-       needs.package.result == 'success') &&
-      ((inputs.target == 'windows-arm64' && needs.linux-arm64-package.result == 'skipped') ||
-       needs.linux-arm64-package.result == 'success')
+    needs: [plan, package]
     strategy:
       fail-fast: false
       matrix:

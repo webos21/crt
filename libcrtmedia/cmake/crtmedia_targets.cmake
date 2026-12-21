@@ -293,6 +293,15 @@ function(crt_add_crtmedia_targets)
     endif()
   endif()
 
+  # The in-tree build links with plain clang -nostdlib, so nothing adds compiler-rt, and a shared
+  # object links successfully with the references left open. Linux/aarch64 long double helpers
+  # (__addtf3, __multf3, ...) then stayed undefined in libcrtmedia.so until a consumer linked with
+  # ld.bfd. Keep this after every static archive above. The isolated stages have no such target:
+  # tools/crt-cc appends the archive itself.
+  if(CRT_TARGET_OS STREQUAL "linux" AND TARGET crt_compiler_rt_builtins)
+    target_link_libraries(crtmedia_shared PRIVATE crt_compiler_rt_builtins)
+  endif()
+
   if(COMMAND crt_configure_shared_runtime)
     crt_configure_shared_runtime(crtmedia_shared)
   endif()

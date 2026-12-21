@@ -453,7 +453,8 @@ def build_kind(target, host_system=None, host_machine=None):
     host_system = host_system or platform.system()
     host_machine = (host_machine or platform.machine()).lower()
     normalized = "x86_64" if host_machine in ("x86_64", "amd64") else "aarch64" if host_machine in ("aarch64", "arm64") else host_machine
-    native = ((target == {"os": "linux", "arch": "x86_64"} and host_system == "Linux" and normalized == "x86_64")
+    native = ((host_system == "Linux" and normalized in ("x86_64", "aarch64")
+               and target == {"os": "linux", "arch": normalized})
               or (target == {"os": "macos", "arch": "aarch64"} and host_system == "Darwin" and normalized == "aarch64")
               or (host_system == "Windows" and normalized in ("x86_64", "aarch64")
                   and target == {"os": "windows", "arch": normalized}))
@@ -461,7 +462,7 @@ def build_kind(target, host_system=None, host_machine=None):
         return "native"
     if target == {"os": "linux", "arch": "aarch64"} and host_system == "Linux" and normalized == "x86_64":
         return "cross-linux-aarch64"
-    raise ValueError("06-web supports native Linux/x86_64, macOS/aarch64, Windows/x86_64 or Windows/aarch64, "
+    raise ValueError("06-web supports native Linux/x86_64, Linux/aarch64, macOS/aarch64, Windows/x86_64 or Windows/aarch64, "
                      "and x86_64-host -> Linux/aarch64-target")
 
 
@@ -1120,6 +1121,8 @@ def main():
                     "predecessor_version": predecessor["version"]},
                     external_prerequisites=external_prerequisites_for(target_os, "06-web", target["arch"]))
     manifest["web_runtime"]["build_host_tools"] = "share/crt/web-host-tools.json"
+    # verify_dist demands the host/target split evidence unless the build was native.
+    manifest["web_runtime"]["build_host"] = {"os": target_os, "arch": "x86_64" if cross else target["arch"]}
     if cross:
         evidence = prove_linux_cross_split(staged, prefix, build, work, tools)
         write_json(staged / "share/crt/web-cross-build.json", evidence)
