@@ -194,6 +194,8 @@ static void* race_touch(void* argument) {
 
 static void guards_and_unmaps_survive_concurrent_first_touches(void) {
   int rounds = 20000;
+  /* Guard and unmap whole host pages: 16 KiB on macOS/arm64. */
+  size_t page = (size_t)sysconf(_SC_PAGESIZE);
   unsigned char* m = reserve(HUGE_SIZE);
   pthread_t thread;
   int reopened = 0;
@@ -214,16 +216,16 @@ static void guards_and_unmaps_survive_concurrent_first_touches(void) {
     for (spin = 0; spin < (i % 97) * 20; ++spin) {
     }
     if (unmap) {
-      CHECK(munmap(chunk + PAGE, PAGE) == 0, "unmap beside a touch");
+      CHECK(munmap(chunk + page, page) == 0, "unmap beside a touch");
     } else {
-      CHECK(mprotect(chunk + PAGE, PAGE, PROT_NONE) == 0, "guard beside a touch");
+      CHECK(mprotect(chunk + page, page, PROT_NONE) == 0, "guard beside a touch");
     }
     while (__atomic_load_n(&race_done, __ATOMIC_ACQUIRE) != i) sched_yield();
-    reopened += accessible(chunk + PAGE);
+    reopened += accessible(chunk + page);
     if (unmap) {
       munmap(own, (size_t)64 << 20);
     } else {
-      mprotect(chunk + PAGE, PAGE, PROT_READ | PROT_WRITE);
+      mprotect(chunk + page, page, PROT_READ | PROT_WRITE);
       madvise(chunk, UNIT, MADV_DONTNEED);
     }
   }
