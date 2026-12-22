@@ -172,6 +172,12 @@ __declspec(dllimport) crt_bool CRT_WINAPI WriteFile(void* hFile, const void* lpB
 __declspec(dllimport) void CRT_WINAPI ExitProcess(crt_dword uExitCode);
 
 #define CRT_VEH_CONTINUE_SEARCH ((crt_long)0)
+#define CRT_VEH_CONTINUE_EXECUTION ((crt_long)-1)
+
+/* This image's own copy of the fault path; see <private/crt_windows_demand.h>. */
+#define CRT_DEMAND_STATIC
+#define CRT_DEMAND_API __attribute__((unused)) static
+#include "demand_commit_impl.h"
 
 /* Real STATUS_.../EXCEPTION_... values (winnt.h) -- verified against
  * this machine's own installed Windows SDK, not transcribed from
@@ -244,6 +250,13 @@ static crt_long CRT_WINAPI crt_dwarf_unwind_safety_net(crt_exception_pointers* i
     return CRT_VEH_CONTINUE_SEARCH;
   }
   rec = info->ExceptionRecord;
+
+  /* A first touch of a demand-committed mapping is not a fault. It is looked up here as well as in
+   * the libc handler because every image registers this one ahead of the handlers already there. */
+  if (rec->ExceptionCode == CRT_EXCEPTION_ACCESS_VIOLATION && rec->NumberParameters >= 2 &&
+      crt_demand_fault(rec->ExceptionInformation[1], rec->ExceptionInformation[0])) {
+    return CRT_VEH_CONTINUE_EXECUTION;
+  }
 
   switch (rec->ExceptionCode) {
     case CRT_EXCEPTION_ACCESS_VIOLATION:

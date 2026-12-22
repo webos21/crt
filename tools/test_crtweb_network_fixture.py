@@ -5,6 +5,7 @@ import os
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -80,15 +81,12 @@ class FixtureTest(unittest.TestCase):
                     thread.join()
 
     def test_gate_records_each_case(self):
-        real_run = subprocess.run
         commands = []
         def run(command, **kwargs):
-            if command[0] not in ("fake-browser", "fake-webview"):
-                return real_run(command, **kwargs)
             commands.append((command, kwargs["env"]))
             marker = "crtweb_network_test" if command[0] == "fake-browser" else "crtweb_webview_test"
             return subprocess.CompletedProcess(command, 0, marker + ": ok\n", "")
-        with patch.object(fixture.subprocess, "run", side_effect=run):
+        with patch.object(fixture, "run_case", side_effect=run):
             result = fixture.run_gate("fake-browser", webview_program="fake-webview")
         self.assertTrue(result["passed"])
         self.assertEqual(len(commands), 15)
@@ -100,6 +98,16 @@ class FixtureTest(unittest.TestCase):
         self.assertTrue(commands[11][1]["CRTWEB_WEBVIEW_TLS_CA_FILE"].endswith("ca.pem"))
         self.assertEqual(commands[13][1]["CRTWEB_WEBVIEW_TLS_INSECURE"], "1")
         self.assertEqual(commands[14][1]["CRTWEB_WEBVIEW_TLS_EXPECT_START_FAILURE"], "1")
+
+    def test_a_stalled_case_is_reported_and_keeps_its_result(self):
+        program = [sys.executable, "-c", "import time; time.sleep(3); print('late')"]
+        with patch.object(fixture, "snapshot", return_value="process tree") as snapshot, \
+                patch("builtins.print") as printed:
+            completed = fixture.run_case(program, stall=1, timeout=30)
+        self.assertEqual((completed.returncode, completed.stdout), (0, "late\n"))
+        if os.name == "nt":
+            snapshot.assert_called_once()
+            self.assertIn("process tree", printed.call_args.args[0])
 
     def test_configuration_is_local_and_caller_environment_is_unchanged(self):
         with tempfile.TemporaryDirectory() as directory, \

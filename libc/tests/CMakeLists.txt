@@ -583,6 +583,13 @@ set_tests_properties(pthread_stack_bounds_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "pthread_stack_bounds_test: ok"
 )
 
+# Large MAP_NORESERVE mappings, committed on first access on Windows.
+add_crt_test(mmap_noreserve_test mmap_noreserve_test.c)
+set_tests_properties(mmap_noreserve_test_runs PROPERTIES
+  PASS_REGULAR_EXPRESSION "mmap_noreserve_test: ok"
+  TIMEOUT 120
+)
+
 # Partial munmap and PROT_NONE reservations (WTF::OSAllocator, Web Tranche 1 Windows replay).
 add_crt_test(mmap_partial_test mmap_partial_test.c)
 set_tests_properties(mmap_partial_test_runs PROPERTIES

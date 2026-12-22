@@ -233,7 +233,8 @@ def resolve_libraries(tokens: list, build: Path, sdk_roots: list) -> list:
             pairs.append(([token], token[2:] if token.startswith("-L") and len(token) > 2 else None))
             index += 1
     for _, directory in pairs:
-        if directory is not None and "@SDK@" not in under_sdk(directory, sdk_roots):
+        # Host directories are not searched: what the machine happens to have installed there is not an input.
+        if directory is not None and "@SDK@" not in under_sdk(directory, sdk_roots) and not is_host_directory(directory):
             path = Path(directory)
             directories.append(path if path.is_absolute() else build / path)
     result = []
@@ -253,7 +254,7 @@ def resolve_libraries(tokens: list, build: Path, sdk_roots: list) -> list:
                     raise SystemExit(f"installed relink input differs from build: {found.name}")
                 result.append("@SDK@/lib/" + installed.name)
                 continue
-            if found is not None and not is_host_directory(str(found.parent)):
+            if found is not None:
                 raise SystemExit(f"relink library is not installed in the SDK: {token} ({found})")
         result.append(token)
     return result

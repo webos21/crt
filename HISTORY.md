@@ -37,6 +37,57 @@ found defects that the build and replay gates had passed:
 The candidate has to be rebuilt before publication. Not fixed: the Windows
 relink commands name the Windows SDK 10.0.26100.0 import libraries by path.
 
+The first CI runs on the fix found two more things. The new relink rule also
+searched system `-L` directories, so on Linux it compared the runner's
+`libc++.so` with the SDK's and stopped; it now leaves them alone.
+[Windows arm64 Full SDK run 50930382202](https://github.com/webos21/crt/actions/runs/50930382202)
+failed one of ten packaged network cases: `https_expired` reported no load
+event, not even the start, within 20 s. The gate now prints the process tree,
+thread states, stacks and the fixture server's view while a case is still
+running after 15 s on Windows; the verdict is unchanged.
+
+The x64 SDK of the candidate (`cf599ce4`) reproduced it, 2 of 1,000 cases: the
+host and `NetworkProcess` were alive and `WebProcess` had ended with the CRT's
+SIGABRT status. Under a debugger one failure was a defect of 2026-12-18's
+partial `munmap()`: the Windows PAL rounded the length with `~0xFFFUL`, a 32-bit
+mask there, so a 4 GiB trim became nothing and failed with
+`STATUS_FREE_VM_NOT_AT_BASE`, and `WTF::OSAllocator` crashed. JavaScriptCore
+trims exactly 4 GiB when its 8 GiB structure heap reservation starts 4 GiB
+aligned. `mmap_partial_test` now trims 4 GiB and more; it failed with the old
+library and passes with the fix. No published release has the partial unmap.
+Which defect stopped the CI run itself was not recorded.
+
+### Commit large `MAP_NORESERVE` mappings on first access on Windows
+
+The Windows `mmap()` committed `MAP_NORESERVE` memory. Each WebKit process held
+5.3 GiB of commit charge after start (structure heap 4 GiB, JIT pool 1 GiB),
+and a 128 GiB reservation failed with `STATUS_COMMITMENT_LIMIT` in every
+process. With eight browsers running under a debugger, the structure heap
+reservation failed too and processes stopped on JavaScriptCore's assertion.
+
+A readable or writable `MAP_NORESERVE` mapping of 64 MiB or more is now only
+reserved. A vectored exception handler commits it in 64 KiB steps as it is
+touched; `mprotect`, `munmap`, `madvise(MADV_DONTNEED/WILLNEED)` follow, and the
+PAL's I/O calls commit their buffers first, because the kernel does not raise
+that exception. Smaller mappings are committed as before. The ranges live in a
+section named after the process, since a process holds a handler per image
+(`libc/include/private/crt_windows_demand.h`). A debugger sees a first-chance
+access violation on each first touch, and a program that hands an untouched page
+of such a mapping to a Win32 API directly gets an error from that API.
+
+The fault path never waits for a writer, because a thread can be suspended while
+it changes the table. The table has two copies; a reader counts itself on the
+current one while it commits, and a writer publishes the other and waits for the
+old one's readers before `munmap`/`mprotect` act. A first version without that
+wait committed a just guarded or unmapped page again, about 7000 times in 20000
+rounds of the test.
+
+`mmap_noreserve_test` covers it. With the new `libc.dll` in the candidate's x64
+SDK each process held 0.07-0.11 GiB after start, and the 128 GiB reservation
+succeeds, as on Linux. Three parallel loops of the browser network gate with that
+`libc.dll` passed 6000 of 6000 cases; the candidate's libc had failed about 1 in
+1000.
+
 ## 2026-12-21
 
 ### Build the Linux arm64 Full SDK natively
