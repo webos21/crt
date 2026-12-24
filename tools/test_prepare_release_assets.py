@@ -145,6 +145,14 @@ class ArchiveTimestamps(TempCase):
 
 
 class ReleaseGrade(TempCase):
+    def test_files_left_in_the_writable_directories_are_rejected(self):
+        sdk = make_sdk(self.tmp, "01-c")
+        manifest = json.loads((sdk / "manifest.json").read_text())
+        (sdk / "tmp/cache").mkdir(parents=True, exist_ok=True)
+        (sdk / "data/local/tmp").mkdir(parents=True, exist_ok=True)
+        self.assertIn("tmp/ must be empty, found tmp/cache",
+                      release.release_grade_problems("01-c", manifest, sdk))
+
     def test_plain_lower_stage_is_accepted(self):
         sdk = make_sdk(self.tmp, "01-c")
         manifest = json.loads((sdk / "manifest.json").read_text())

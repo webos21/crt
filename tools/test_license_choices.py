@@ -41,7 +41,7 @@ class LicenseChoices(unittest.TestCase):
             (source / "src" / "base").mkdir(parents=True)
             (source / "src" / "base" / "ftobjs.c").write_text("no year\n")
             with self.assertRaises(SystemExit):
-                stage.record_license_choices(source, source, [])
+                stage.record_license_choices(source, source, [{"name": "freetype", "notices": []}])
 
 
 if __name__ == "__main__":

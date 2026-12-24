@@ -11,6 +11,108 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-24
+
+### Replay the Web network gate on Windows arm64 before and after the fix
+
+On a physical Windows 11 arm64 machine the packaged network gate
+(`tools/test_crtweb_network.py`, ten cases, probe rebuilt against each extracted
+SDK as ARM64 PE) was repeated against the `06-web` archives of two Full SDK CI
+runs; the archives matched their `SHA256SUMS`.
+
+| SDK | Cases | Failed |
+| --- | ---: | ---: |
+| [run 50997844094](https://github.com/webos21/crt/actions/runs/50997844094), `777d7e53` (fixed) | 6,020 | 0 |
+| [run 50780157897](https://github.com/webos21/crt/actions/runs/50780157897), `cf599ce4` (before) | 3,010 (stopped at 301 of 600 iterations) | 24 |
+
+The 24 failures were spread over all ten cases (`https_expired` once): 11 loads
+reported no event within 20 s, the CI symptom, and 13 runs ended without output
+with exit code `0x4B110006`, the CRT's SIGABRT status. All 11 snapshots of a
+stalled case showed the probe and `NetworkProcess` alive and no `WebProcess`.
+
+So the failure reproduces on arm64 before the fix and did not occur with it.
+This does not tell the partial `munmap()` fix from the `MAP_NORESERVE` change,
+and does not record which defect stopped CI run 50930382202 (`ad0a2171`, no
+SDK archive). No call stacks: the machine has no arm64 `cdb.exe`. The loop
+wrapper and logs are local, not committed.
+
+## 2026-12-22
+
+### Fix the package defects found in the Full SDK pre-publication review
+
+Reading the five archives of
+[Full SDK CI run 50780157897](https://github.com/webos21/crt/actions/runs/50780157897)
+found defects that the build and replay gates had passed:
+
+- The Linux FFmpeg relink kit recorded `-lcurl`, `-lc++`, `-lc++abi` and
+  `-lunwind` with `-L` directories of the CI runner. Relinking the x64 kit in
+  WSL Ubuntu 26.04 failed with `cannot find -lcurl`; another host could have
+  linked its own curl or libc++ instead. `crt_relink_kit.py` now names SDK
+  libraries by their SDK path, drops build-machine search directories and
+  rejects a kit that keeps one. The same kit with the new rule relinked there
+  with the shipped library's NEEDED list, RUNPATH and 2,013 exports.
+- The Windows archives carried a fontconfig test cache under `tmp/`. The Web
+  stage now empties `tmp/` and `data/local/tmp/` after its smoke runs, and the
+  release check rejects files left there.
+- The prebuilt `crtmedia_player_demo` looked for its clip in the CI checkout.
+  It now finds `examples/media-player/test_video.mp4` beside itself first.
+- `test_license_choices.py` still passed an empty dependency list after the
+  license choices became per dependency, so its negative case tested nothing.
+
+The candidate has to be rebuilt before publication. Not fixed: the Windows
+relink commands name the Windows SDK 10.0.26100.0 import libraries by path.
+
+The first CI runs on the fix found two more things. The new relink rule also
+searched system `-L` directories, so on Linux it compared the runner's
+`libc++.so` with the SDK's and stopped; it now leaves them alone.
+[Windows arm64 Full SDK run 50930382202](https://github.com/webos21/crt/actions/runs/50930382202)
+failed one of ten packaged network cases: `https_expired` reported no load
+event, not even the start, within 20 s. The gate now prints the process tree,
+thread states, stacks and the fixture server's view while a case is still
+running after 15 s on Windows; the verdict is unchanged.
+
+The x64 SDK of the candidate (`cf599ce4`) reproduced it, 2 of 1,000 cases: the
+host and `NetworkProcess` were alive and `WebProcess` had ended with the CRT's
+SIGABRT status. Under a debugger one failure was a defect of 2026-12-18's
+partial `munmap()`: the Windows PAL rounded the length with `~0xFFFUL`, a 32-bit
+mask there, so a 4 GiB trim became nothing and failed with
+`STATUS_FREE_VM_NOT_AT_BASE`, and `WTF::OSAllocator` crashed. JavaScriptCore
+trims exactly 4 GiB when its 8 GiB structure heap reservation starts 4 GiB
+aligned. `mmap_partial_test` now trims 4 GiB and more; it failed with the old
+library and passes with the fix. No published release has the partial unmap.
+Which defect stopped the CI run itself was not recorded.
+
+### Commit large `MAP_NORESERVE` mappings on first access on Windows
+
+The Windows `mmap()` committed `MAP_NORESERVE` memory. Each WebKit process held
+5.3 GiB of commit charge after start (structure heap 4 GiB, JIT pool 1 GiB),
+and a 128 GiB reservation failed with `STATUS_COMMITMENT_LIMIT` in every
+process. With eight browsers running under a debugger, the structure heap
+reservation failed too and processes stopped on JavaScriptCore's assertion.
+
+A readable or writable `MAP_NORESERVE` mapping of 64 MiB or more is now only
+reserved. A vectored exception handler commits it in 64 KiB steps as it is
+touched; `mprotect`, `munmap`, `madvise(MADV_DONTNEED/WILLNEED)` follow, and the
+PAL's I/O calls commit their buffers first, because the kernel does not raise
+that exception. Smaller mappings are committed as before. The ranges live in a
+section named after the process, since a process holds a handler per image
+(`libc/include/private/crt_windows_demand.h`). A debugger sees a first-chance
+access violation on each first touch, and a program that hands an untouched page
+of such a mapping to a Win32 API directly gets an error from that API.
+
+The fault path never waits for a writer, because a thread can be suspended while
+it changes the table. The table has two copies; a reader counts itself on the
+current one while it commits, and a writer publishes the other and waits for the
+old one's readers before `munmap`/`mprotect` act. A first version without that
+wait committed a just guarded or unmapped page again, about 7000 times in 20000
+rounds of the test.
+
+`mmap_noreserve_test` covers it. With the new `libc.dll` in the candidate's x64
+SDK each process held 0.07-0.11 GiB after start, and the 128 GiB reservation
+succeeds, as on Linux. Three parallel loops of the browser network gate with that
+`libc.dll` passed 6000 of 6000 cases; the candidate's libc had failed about 1 in
+1000.
+
 ## 2026-12-21
 
 ### Build the Linux arm64 Full SDK natively

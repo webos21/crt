@@ -141,6 +141,10 @@ def release_grade_problems(stage: str, manifest: dict, dist: Path, version: str 
             f"manifest stage is {manifest.get('stage')!r}, expected {stage!r}")
     if manifest.get("compiler_bundled") is not False:
         problems.append("manifest does not declare compiler_bundled=false")
+    for relative in ("tmp", "data/local/tmp"):
+        leftovers = sorted(path.relative_to(dist).as_posix() for path in (dist / relative).rglob("*"))
+        if leftovers:
+            problems.append(f"{relative}/ must be empty, found {', '.join(leftovers[:3])}")
     target = manifest.get("target") or {}
     if not target.get("os") or not target.get("arch"):
         problems.append("manifest has no target os/arch")

@@ -5,6 +5,7 @@ Fresh, two-day PKI per run: no public Internet, checked-in private key, or date-
 The browser executable uses CRT sockets/curl/OpenSSL; Python ssl is only the test server.
 """
 import argparse
+import collections
 from datetime import datetime, timedelta, timezone
 import http.server
 import json
@@ -14,6 +15,66 @@ import ssl
 import subprocess
 import tempfile
 import threading
+import time
+
+
+# What the loopback servers saw, printed only for a case that stalls or fails.
+EVENTS = collections.deque(maxlen=60)
+# A case normally ends within a second or two; the target gives up on a load at 20.
+STALL_SECONDS = 15
+
+# The state of a stalled case's process tree, while it is still alive (Windows).
+SNAPSHOT = r"""
+$all = Get-CimInstance Win32_Process
+$ids = @(%d)
+do { $more = $false; foreach ($p in $all) { if ($ids -contains $p.ParentProcessId -and $ids -notcontains $p.ProcessId) { $ids += $p.ProcessId; $more = $true } } } while ($more)
+$all | Where-Object { $ids -contains $_.ProcessId } | Format-Table Name,ProcessId,ParentProcessId,ThreadCount,HandleCount,KernelModeTime,UserModeTime -AutoSize | Out-String -Width 200
+netstat -ano -p TCP | Select-String ('\s(' + ($ids -join '|') + ')$')
+$arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
+$cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\$arch\cdb.exe"
+foreach ($id in $ids) {
+  $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+  if (-not $p) { continue }
+  "=== $($p.ProcessName) $id"
+  $p.Threads | ForEach-Object { "  tid={0} {1} {2} cpu={3}ms" -f $_.Id, $_.ThreadState, $(if ($_.ThreadState -eq 'Wait') { $_.WaitReason }), [int]$_.TotalProcessorTime.TotalMilliseconds }
+  if (Test-Path $cdb) { & $cdb -pv -p $id -c '~*kn 40; qd' 2>&1 | Out-String -Width 250 }
+}
+"""
+
+
+def event(*parts):
+    EVENTS.append(" ".join([format(time.monotonic(), ".3f"), *map(str, parts)]))
+
+
+def snapshot(pid):
+    try:
+        return subprocess.run(["powershell", "-NoProfile", "-Command", SNAPSHOT % pid], capture_output=True,
+                              text=True, errors="replace", timeout=60).stdout
+    except (OSError, subprocess.SubprocessError) as error:  # diagnostics must not change the verdict
+        return "snapshot failed: " + repr(error)
+
+
+def run_case(argv, env=None, cwd=None, timeout=90, stall=STALL_SECONDS):
+    """subprocess.run(capture_output, text) that reports a run still going after `stall` seconds.
+
+    A browser that never reports a load leaves nothing behind once it has exited, so the
+    state is taken while it is alive. Other hosts have no snapshot and use subprocess.run."""
+    if os.name != "nt":
+        return subprocess.run(argv, env=env, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    with subprocess.Popen(argv, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, errors="replace") as process:
+        try:
+            try:
+                out, err = process.communicate(timeout=stall)
+            except subprocess.TimeoutExpired:
+                print(f"still running after {stall} s: {argv}\n{snapshot(process.pid)}\n"
+                      + "\n".join(EVENTS), flush=True)
+                out, err = process.communicate(timeout=max(1, timeout - stall))
+        except BaseException:
+            # The browser's child processes outlive a plain kill and hold the pipes.
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+            raise
+    return subprocess.CompletedProcess(argv, process.returncode, out, err)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -28,8 +89,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # A browser rejecting a certificate may close immediately after the handshake.
             pass
 
-    def log_message(self, *_args):
-        pass
+    def log_message(self, format, *args):
+        event("port", self.server.server_port, format % args)
 
     def response(self, status, body=b"", headers=()):
         self.send_response(status)
@@ -77,7 +138,8 @@ class ThreadingTLSServer(http.server.ThreadingHTTPServer):
         request.settimeout(10)
         try:
             secure = self.context.wrap_socket(request, server_side=True)
-        except (ConnectionError, TimeoutError, ssl.SSLError):
+        except (ConnectionError, TimeoutError, ssl.SSLError) as error:
+            event("port", self.server_port, "handshake ended:", type(error).__name__, error)
             return
         with secure:
             super().finish_request(secure, client_address)
@@ -171,14 +233,14 @@ def run_gate(program, env=None, cwd=None, openssl="openssl", path_for_target=str
             run_env["NO_PROXY"] = run_env["no_proxy"] = "127.0.0.1,localhost"
             for name, mode, ca, url, expected in fixtures:
                 ca_path = "-" if ca == "-" else path_for_target(directory / ca)
-                completed = subprocess.run([str(program), mode, ca_path, url, expected], env=run_env,
-                                           cwd=cwd, capture_output=True, text=True, timeout=90)
+                EVENTS.clear()
+                completed = run_case([str(program), mode, ca_path, url, expected], env=run_env, cwd=cwd)
                 ok = completed.returncode == 0 and "crtweb_network_test: ok" in completed.stdout
                 cases[name] = {"passed": ok, "returncode": completed.returncode,
                                "stdout": completed.stdout, "stderr": completed.stderr}
                 print(name + ": " + ("PASSED" if ok else "FAILED"), flush=True)
                 if not ok:
-                    print(completed.stdout + completed.stderr, flush=True)
+                    print(completed.stdout + completed.stderr + "\n".join(EVENTS), flush=True)
             if webview_program is not None:
                 for name, ca, url, success, insecure in (
                     ("webview_default", None, urls[1], False, False),
@@ -198,13 +260,13 @@ def run_gate(program, env=None, cwd=None, openssl="openssl", path_for_target=str
                     if success: launch_env["CRTWEB_WEBVIEW_TLS_EXPECT_SUCCESS"] = "1"
                     if insecure: launch_env["CRTWEB_WEBVIEW_TLS_INSECURE"] = "1"
                     if ca == "missing.pem": launch_env["CRTWEB_WEBVIEW_TLS_EXPECT_START_FAILURE"] = "1"
-                    completed = subprocess.run([str(webview_program)], env=launch_env, cwd=cwd,
-                                               capture_output=True, text=True, timeout=90)
+                    EVENTS.clear()
+                    completed = run_case([str(webview_program)], env=launch_env, cwd=cwd)
                     ok = completed.returncode == 0 and "crtweb_webview_test: ok" in completed.stdout
                     cases[name] = {"passed": ok, "returncode": completed.returncode,
                                    "stdout": completed.stdout, "stderr": completed.stderr}
                     print(name + ": " + ("PASSED" if ok else "FAILED"), flush=True)
-                    if not ok: print(completed.stdout + completed.stderr, flush=True)
+                    if not ok: print(completed.stdout + completed.stderr + "\n".join(EVENTS), flush=True)
         finally:
             for server in servers:
                 server.shutdown()

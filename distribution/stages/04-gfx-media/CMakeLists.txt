@@ -874,10 +874,9 @@ add_executable(crtmedia_player_demo "${CRTMEDIA_ROOT}/tools/media_player_demo.c"
 target_compile_options(crtmedia_player_demo PRIVATE ${stage_c_options})
 target_include_directories(crtmedia_player_demo PRIVATE
   "${CRTGFX_ROOT}/include" "${CRTMEDIA_ROOT}/include")
-# The no-argument default clip is an absolute path into this stage's source
-# tree, exactly like the in-tree target's; it does not follow the installed
-# SDK, so anything running the installed binary must pass the clip
-# (examples/media-player/test_video.mp4) explicitly, as the stage driver does.
+# The compiled-in default clip is an absolute path into this stage's source
+# tree, exactly like the in-tree target's. The installed examples/bin program
+# looks for examples/media-player/test_video.mp4 beside itself first.
 target_compile_definitions(crtmedia_player_demo PRIVATE
   "CRT_MEDIA_PLAYER_DEMO_DEFAULT_PATH=\"${CRTMEDIA_ROOT}/assets/test_video.mp4\"")
 target_link_libraries(crtmedia_player_demo PRIVATE crtmedia crtgfx_window)

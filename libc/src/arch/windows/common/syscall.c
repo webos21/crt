@@ -26,6 +26,7 @@
 #include <private/crt_signal.h>
 #include <private/crt_signal_backend.h>
 #include <private/crt_spawn.h>
+#include <private/crt_windows_demand.h>
 #include <private/crt_windows_path_list.h>
 
 typedef void* HANDLE;
@@ -4032,6 +4033,7 @@ long __crt_sys_read(int fd, void* buf, unsigned long count) {
   if (crt_seq_is_seqpacket(fd)) {
     return crt_seq_recv_buffer(fd, buf, count, 0);
   }
+  __crt_windows_demand_commit(buf, count);
   if (fd >= 0 && fd < CRT_FD_TABLE_SIZE && fd_kind[fd] == CRT_FD_KIND_SOCKET) {
     int result = winsock.recv((SOCKET)(uintptr_t)fd_table[fd], (char*)buf, (int)count, 0);
     return result == SOCKET_ERROR ? -map_wsa_send_recv_error(fd, winsock.WSAGetLastError()) : result;
@@ -4091,6 +4093,7 @@ long __crt_sys_write(int fd, const void* buf, unsigned long count) {
   if (crt_seq_is_seqpacket(fd)) {
     return crt_seq_send_buffer(fd, buf, count, 0);
   }
+  __crt_windows_demand_commit(buf, count);
   if (fd >= 0 && fd < CRT_FD_TABLE_SIZE && fd_kind[fd] == CRT_FD_KIND_SOCKET) {
     int result = winsock.send((SOCKET)(uintptr_t)fd_table[fd], (const char*)buf, (int)count, 0);
     return result == SOCKET_ERROR ? -map_wsa_send_recv_error(fd, winsock.WSAGetLastError()) : result;
@@ -4142,6 +4145,7 @@ long __crt_sys_pread(int fd, void* buf, unsigned long count, long long offset) {
   memset(&overlapped, 0, sizeof(overlapped));
   overlapped.Offset = (DWORD)((uint64_t)offset & 0xffffffffU);
   overlapped.OffsetHigh = (DWORD)(((uint64_t)offset >> 32) & 0xffffffffU);
+  __crt_windows_demand_commit(buf, count);
   /* An OVERLAPPED transfer on a synchronous handle moves the file pointer; POSIX pread must not. */
   have_position = SetFilePointerEx(handle, 0, &position, FILE_CURRENT);
   if (!ReadFile(handle, buf, (DWORD)count, &bytes_read, &overlapped)) {
@@ -4176,6 +4180,7 @@ long __crt_sys_pwrite(int fd, const void* buf, unsigned long count, long long of
   memset(&overlapped, 0, sizeof(overlapped));
   overlapped.Offset = (DWORD)((uint64_t)offset & 0xffffffffU);
   overlapped.OffsetHigh = (DWORD)(((uint64_t)offset >> 32) & 0xffffffffU);
+  __crt_windows_demand_commit(buf, count);
   have_position = SetFilePointerEx(handle, 0, &position, FILE_CURRENT);
   if (!WriteFile(handle, buf, (DWORD)count, &written, &overlapped)) {
     DWORD error = GetLastError();
@@ -5915,6 +5920,10 @@ static long crt_seq_wait_writable(SOCKET s) {
 /* Sends one record (header, descriptor records, payload) on a SOCK_SEQPACKET fd. */
 static long crt_seq_send_message(int fd, const struct iovec* iov, size_t iovlen, const int* fds, size_t fd_count,
                                  int flags) {
+  /* The buffers go to Winsock: commit any demand-committed ones first. */
+  for (size_t part = 0; part < iovlen; ++part) {
+    __crt_windows_demand_commit(iov[part].iov_base, iov[part].iov_len);
+  }
   SOCKET s = (SOCKET)(uintptr_t)fd_table[fd];
   struct crt_seq_header header;
   struct crt_seq_fd_record* records = 0;
@@ -6081,6 +6090,10 @@ static long crt_seq_fill(int fd, struct crt_seq_rx* rx, int flags) {
  * *out_flags carries MSG_TRUNC when the record was longer than the buffers. */
 static long crt_seq_receive_message(int fd, const struct iovec* iov, size_t iovlen, int flags, int* out_fds,
                                     size_t fd_capacity, size_t* out_count, int* out_flags, int* out_dropped) {
+  /* The buffers go to Winsock: commit any demand-committed ones first. */
+  for (size_t part = 0; part < iovlen; ++part) {
+    __crt_windows_demand_commit(iov[part].iov_base, iov[part].iov_len);
+  }
   struct crt_seq_rx* rx;
   long filled;
   size_t capacity = 0;
@@ -6636,6 +6649,7 @@ long __crt_sys_sendto(
   if (crt_seq_is_seqpacket(sockfd)) {
     return crt_seq_send_buffer(sockfd, buf, len, flags);
   }
+  __crt_windows_demand_commit(buf, len);
   if (dest_addr == 0) {
     /* libc/src/socket.c's send() calls this with dest_addr=0/addrlen=0
      * (POSIX send(fd, buf, len, flags) == sendto(fd, buf, len, flags,
@@ -6696,6 +6710,7 @@ long __crt_sys_recvfrom(
     }
     return received;
   }
+  __crt_windows_demand_commit(buf, len);
   if (src_addr == 0) {
     /* Same NULL-target hygiene fix as __crt_sys_sendto() above,
      * mirrored here for recv(): libc/src/socket.c's recv() calls this
@@ -8117,6 +8132,25 @@ void* __crt_sys_mmap(void* addr, size_t length, int prot, int flags, int fd, lon
       return (void*)(intptr_t)-EINVAL;
     }
     protect = windows_page_protect(prot);
+    /* A large MAP_NORESERVE mapping is committed as it is touched, see <private/crt_windows_demand.h>. */
+    if ((flags & MAP_NORESERVE) != 0 && prot != PROT_NONE && length >= CRT_DEMAND_MINIMUM) {
+      __crt_windows_demand_install();
+      result = VirtualAlloc(addr, (size_t)length, MEM_RESERVE, protect);
+      if (result == 0) {
+        return (void*)(intptr_t)-map_windows_error(GetLastError());
+      }
+      crt_spin_lock(&unmapped_lock);
+      unmapped_forget((unsigned char*)result);
+      crt_spin_unlock(&unmapped_lock);
+      if (!__crt_windows_demand_add(result, result, length, protect) &&
+          VirtualAlloc(result, (size_t)length, MEM_COMMIT, protect) == 0) {
+        long error = map_windows_error(GetLastError());
+
+        VirtualFree(result, 0, MEM_RELEASE);
+        return (void*)(intptr_t)-error;
+      }
+      return result;
+    }
     /* PROT_NONE is a reservation: it must not be charged against the commit limit (JavaScriptCore
      * reserves multi-GiB regions this way). mprotect() commits the pages when they become
      * accessible. */
@@ -8184,6 +8218,9 @@ long __crt_sys_mprotect(void* addr, size_t length, int prot) {
   unsigned char* end = cursor + length;
   DWORD protect = windows_page_protect(prot);
 
+  /* Demand-committed pages that are still reserved only take the new protection note. */
+  __crt_windows_demand_protect(addr, length, protect);
+
   /* Walk the range region by region: pages that are only reserved are committed with the new
    * protection (a PROT_NONE mapping is a reservation, see mmap), pages that are committed just
    * change protection, and a gap is ENOMEM as in POSIX. */
@@ -8205,7 +8242,13 @@ long __crt_sys_mprotect(void* addr, size_t length, int prot) {
       return -ENOMEM;
     }
     if (info.State == MEM_RESERVE) {
-      if (prot != PROT_NONE && VirtualAlloc(cursor, span, MEM_COMMIT, protect) == 0) {
+      void* demand_stop = 0;
+
+      if (__crt_windows_demand_covered(cursor, &demand_stop)) {
+        if ((unsigned char*)demand_stop < region_end) {
+          region_end = (unsigned char*)demand_stop;
+        }
+      } else if (prot != PROT_NONE && VirtualAlloc(cursor, span, MEM_COMMIT, protect) == 0) {
         return fail_last_error();
       }
     } else if (!VirtualProtect(cursor, span, protect, &old_protect)) {
@@ -8235,7 +8278,7 @@ static long unmap_reserved(unsigned char* start, size_t length) {
     return 0; /* munmap of an unmapped range succeeds */
   }
   base = (unsigned char*)info.AllocationBase;
-  stop = start + ((length + 0xFFFUL) & ~0xFFFUL);
+  stop = start + ((length + 0xFFFUL) & ~(size_t)0xFFFUL); /* unsigned long is 32-bit here */
 
   /* Find the end of the whole allocation. */
   walk = base;
@@ -8252,6 +8295,9 @@ static long unmap_reserved(unsigned char* start, size_t length) {
     stop = walk;
   }
 
+  /* Before the pages go: a fault must not commit them again. */
+  __crt_windows_demand_remove(start, (size_t)(stop - start));
+
   if (start != base || stop != walk) {
     if (!VirtualFree(start, (size_t)(stop - start), MEM_DECOMMIT)) {
       return fail_last_error();
@@ -8261,6 +8307,7 @@ static long unmap_reserved(unsigned char* start, size_t length) {
     }
   }
   unmapped_forget(base);
+  __crt_windows_demand_remove(base, (size_t)(walk - base));
   return VirtualFree(base, 0, MEM_RELEASE) ? 0 : fail_last_error();
 }
 
@@ -8338,8 +8385,12 @@ long __crt_sys_mincore(void* addr, size_t length, unsigned char* vector) {
 }
 
 long __crt_sys_madvise(void* addr, size_t length, int advice) {
-  (void)addr;
-  (void)length;
+  /* Only demand-committed mappings act on these; Linux gives zero pages back after DONTNEED. */
+  if (advice == MADV_DONTNEED && ((uintptr_t)addr & 0xFFF) == 0) {
+    __crt_windows_demand_decommit(addr, length);
+  } else if (advice == MADV_WILLNEED) {
+    __crt_windows_demand_commit(addr, length);
+  }
   if (advice == MADV_NORMAL || advice == MADV_RANDOM || advice == MADV_SEQUENTIAL ||
       advice == MADV_WILLNEED || advice == MADV_DONTNEED || advice == POSIX_MADV_NORMAL ||
       advice == POSIX_MADV_RANDOM || advice == POSIX_MADV_SEQUENTIAL ||
