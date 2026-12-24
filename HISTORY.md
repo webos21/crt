@@ -11,6 +11,31 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-24
+
+### Replay the Web network gate on Windows arm64 before and after the fix
+
+On a physical Windows 11 arm64 machine the packaged network gate
+(`tools/test_crtweb_network.py`, ten cases, probe rebuilt against each extracted
+SDK as ARM64 PE) was repeated against the `06-web` archives of two Full SDK CI
+runs; the archives matched their `SHA256SUMS`.
+
+| SDK | Cases | Failed |
+| --- | ---: | ---: |
+| [run 50997844094](https://github.com/webos21/crt/actions/runs/50997844094), `777d7e53` (fixed) | 6,020 | 0 |
+| [run 50780157897](https://github.com/webos21/crt/actions/runs/50780157897), `cf599ce4` (before) | 3,010 (stopped at 301 of 600 iterations) | 24 |
+
+The 24 failures were spread over all ten cases (`https_expired` once): 11 loads
+reported no event within 20 s, the CI symptom, and 13 runs ended without output
+with exit code `0x4B110006`, the CRT's SIGABRT status. All 11 snapshots of a
+stalled case showed the probe and `NetworkProcess` alive and no `WebProcess`.
+
+So the failure reproduces on arm64 before the fix and did not occur with it.
+This does not tell the partial `munmap()` fix from the `MAP_NORESERVE` change,
+and does not record which defect stopped CI run 50930382202 (`ad0a2171`, no
+SDK archive). No call stacks: the machine has no arm64 `cdb.exe`. The loop
+wrapper and logs are local, not committed.
+
 ## 2026-12-22
 
 ### Fix the package defects found in the Full SDK pre-publication review
