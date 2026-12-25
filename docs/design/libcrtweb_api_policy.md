@@ -404,6 +404,6 @@ waive. Rules 4 and 6 are procedures for the owner and are not machine-checked.
 
 **Still open.** Whether rule 6 should promise a fixed deprecation notice period.
 
-**Current application (2026-12-15).** The pin is 2.54.5 (released 2026-12-14).
+**Current application (2026-12-25).** The pin is 2.54.6 (released 2026-12-23).
 Its fresh advisory/support-window snapshot passes; native replay and release
 assembly remain separate gates in [release qualification](../acceptance/release_qualification.md).

@@ -1,7 +1,7 @@
 # CRT Full SDK {{TAG}} ({{TARGET}})
 
 The native Full profile ships cumulative stage `06-web` with CRT graphics,
-FFmpeg-backed media, application UI and CRT-Web based on WPE WebKit 2.54.5.
+FFmpeg-backed media, application UI and CRT-Web based on WPE WebKit 2.54.6.
 The CRTUI API includes extended widgets, GIF, SVG and Lottie playback, CPU
 mesh rendering, system input methods and bundled CJK font fallback.
 

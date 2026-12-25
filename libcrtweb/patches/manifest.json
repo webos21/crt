@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "upstream": "WPE WebKit 2.54.5 (libcrtweb/third_party/webkit/recipe.json)",
+  "upstream": "WPE WebKit 2.54.6 (libcrtweb/third_party/webkit/recipe.json)",
   "policy": "Nothing here is applied silently: tools/build_webkit_jsc.py verifies the SHA-256 of each file before the patch (or accepts the recorded result), applies it, verifies the result, and records it in the configure fingerprint. Add an entry only with a reason and a removal condition (docs/porting/crtweb_porting.md).",
   "patches": [
     {
@@ -379,14 +379,14 @@
         },
         {
           "file": "Source/WebKit/UIProcess/WebProcessProxy.cpp",
-          "sha256_before": "b8d7c6bdd1ea4221ba22d5ad6d986b2153d75f4069089145c3816e1fd215fc34",
-          "sha256_after": "6a493c47d3588317c3ea68d6be1cd3128600a64ba1f0ae83046ecaad3eabd5eb",
+          "sha256_before": "699364c84166ce0ba07b6e6d0b8605f395d3b79fd16c53eb34574035f13df21f",
+          "sha256_after": "07e3c3480bc648aacc15f910964fb953ce0ee7ae947fb0c1beacbca2bca72bd5",
           "license": "BSD-2-Clause"
         },
         {
           "file": "Source/WebKit/UIProcess/WebsiteData/WebsiteDataStore.cpp",
-          "sha256_before": "fa0f853ce410d9e560687593216d9f360a810a4c9357c6f613db69b69ba6a9d1",
-          "sha256_after": "b7d5654f3f6575c3d051cc1393ad7c7597da084a43e7056e97afce25f2475fc1",
+          "sha256_before": "be0b64631bc08a2da866f3e35ffda304b00ee5c8b8cab06c62556a722354f5d9",
+          "sha256_after": "d5993a9a9dc1a8a95221bc6d8ddb242f6d34cef1269a831bfa1dc56c3545003f",
           "license": "BSD-2-Clause"
         },
         {
@@ -542,23 +542,6 @@
       ],
       "reason": "WebPage::handleEditingKeyboardEvent is where a keyboard event becomes an editing command or inserted text for ports that do not route keys through an input-method context (GLib ports use one). PlayStation's version is notImplemented(), so a focused text field never receives typed characters through the key path the web surface protocol uses (key and committed-text messages). PlatformCRT takes the Windows port's logic (WebPageWin.cpp) in the subset that needs no platform clipboard integration: caret movement, selection, deletion, line breaks and tabs, then the character.",
       "remove_when": "PlatformCRT gets an input-method (IME) path that composes and commits text (deferred past Web v1), or upstream gives the PlayStation port its own implementation."
-    },
-    {
-      "id": "0018-wtf-redblacktree-clear-removed-links",
-      "patch": "0018-wtf-redblacktree-clear-removed-links.patch",
-      "targets": [
-        "crt-port"
-      ],
-      "files": [
-        {
-          "file": "Source/WTF/wtf/RedBlackTree.h",
-          "sha256_before": "e4f38fbcba6fcdc926075b60d458a9cd94303a74d0d1e943fd5132cfba266a60",
-          "sha256_after": "d48e512590a10fa32e92a5d41a8bd37f9e14ab92db8f4da8edd0dbca29a3588b",
-          "license": "BSD-3-Clause"
-        }
-      ],
-      "reason": "RedBlackTree::remove() leaves the removed node's CheckedPtr m_left/m_right pointing into the tree; when RunLoop's generic ScheduledTask (a ThreadSafeNode) outlives a former child, its destructor decrements the dead child's scribbled count and crashes (seen when a WebProcessProxy and its responsiveness timers are torn down).",
-      "remove_when": "WebKit upstream clears the removed node's child links in RedBlackTree::remove()."
     },
     {
       "id": "0019-crt-ipc-monitor-bounded-wait",

@@ -1,15 +1,15 @@
 {
-  "recipe_version": "2.54.5",
-  "archive": "wpewebkit-2.54.5.tar.xz",
-  "archive_sha256": "f9b8bad19d2873a5a433b2d69877319ad1d910cb10fce7d35e2ae8ac42f6f77c",
-  "root": "wpewebkit-2.54.5",
-  "members": 39115,
+  "recipe_version": "2.54.6",
+  "archive": "wpewebkit-2.54.6.tar.xz",
+  "archive_sha256": "4f13364740c9fb2d406fb838f5d0369cfc7e9e8037fee5f42b3c7283ac36ffcb",
+  "root": "wpewebkit-2.54.6",
+  "members": 39118,
   "top_level_member_counts": {
     "CMakeLists.txt": 1,
     "Documentation": 4527,
     "NEWS": 1,
-    "Source": 33775,
-    "Tools": 811
+    "Source": 33776,
+    "Tools": 813
   },
   "bundled_third_party_member_counts": {
     "ANGLE": 5193,

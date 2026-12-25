@@ -2,18 +2,18 @@
   "schema": 1,
   "source": {
     "role": "PlatformCRT product source",
-    "commit": "9210bc95b3f361491b2e5db814b4a6882807c7e0",
-    "tree": "e4ce64151cb457aa72ff9b1b6cf527a4810cc72c",
+    "commit": "3f1dfdf6ae597b63ac06e648857e7bb259fd6767",
+    "tree": "c722f66f85dc476aadf1eecb7b146bb97ef54a33",
     "scanned_paths": [
       "Source"
     ]
   },
   "method": "tools/scan_webkit_headers.py: first 8 KiB of every file; SPDX tag, else standard license texts; never guessed (unmatched copyright text is 'unclassified-with-copyright')",
-  "files_scanned": 69603,
+  "files_scanned": 69605,
   "by_class": {
-    "BSD-2-Clause": 25050,
+    "BSD-2-Clause": 25051,
     "BSD-3-Clause": 19553,
-    "no-license-header": 13038,
+    "no-license-header": 13039,
     "Apache-2.0": 3533,
     "LGPL-2+": 3040,
     "binary": 3017,
@@ -31,11 +31,11 @@
     "ISC": 7,
     "LGPL": 6,
     "BSL-1.0": 3,
+    "BSD-style": 1,
+    "(MIT OR CC0-1.0)": 1,
     "Unicode-3.0": 1,
     "GPL-2.0": 1,
-    "LGPL-2.1": 1,
-    "BSD-style": 1,
-    "(MIT OR CC0-1.0)": 1
+    "LGPL-2.1": 1
   },
   "by_component": {
     ".ccls": {
@@ -148,8 +148,8 @@
       "Apache-2.0": 1
     },
     "ThirdParty/d3js": {
-      "ISC": 1,
-      "unclassified-with-copyright": 1
+      "unclassified-with-copyright": 1,
+      "ISC": 1
     },
     "ThirdParty/dav1d": {
       "no-license-header": 1
@@ -178,8 +178,8 @@
       "BSD-2-Clause": 509,
       "Public-Domain": 14,
       "MIT": 11,
-      "LGPL": 6,
       "GPL-with-exception": 6,
+      "LGPL": 6,
       "ISC": 4,
       "GPL": 3,
       "LGPL-2": 2
@@ -200,7 +200,7 @@
     },
     "ThirdParty/skia": {
       "BSD-3-Clause": 6513,
-      "no-license-header": 5244,
+      "no-license-header": 5245,
       "binary": 507,
       "unclassified-with-copyright": 56,
       "Apache-2.0": 47,
@@ -234,7 +234,7 @@
       "LGPL-2": 1
     },
     "WebCore": {
-      "BSD-2-Clause": 12108,
+      "BSD-2-Clause": 12109,
       "LGPL-2+": 2045,
       "BSD-3-Clause": 1092,
       "no-license-header": 336,
@@ -256,8 +256,8 @@
     "WebGPU": {
       "BSD-2-Clause": 237,
       "no-license-header": 26,
-      "BSD-3-Clause": 2,
       "LGPL-2+": 2,
+      "BSD-3-Clause": 2,
       "unclassified-with-copyright": 1
     },
     "WebInspectorUI": {
@@ -319,7 +319,6 @@
     "GPL": {
       "count": 23,
       "files": [
-        "Source/ThirdParty/ANGLE/tools/flex-bison/third_party/skeletons/LICENSE",
         "Source/ThirdParty/ANGLE/tools/flex-bison/third_party/skeletons/c++-skel.m4",
         "Source/ThirdParty/ANGLE/tools/flex-bison/third_party/skeletons/c++.m4",
         "Source/ThirdParty/ANGLE/tools/flex-bison/third_party/skeletons/c-like.m4",
@@ -335,6 +334,7 @@
         "Source/ThirdParty/ANGLE/tools/flex-bison/third_party/skeletons/lalr1.cc",
         "Source/ThirdParty/ANGLE/tools/flex-bison/third_party/skeletons/lalr1.d",
         "Source/ThirdParty/ANGLE/tools/flex-bison/third_party/skeletons/lalr1.java",
+        "Source/ThirdParty/ANGLE/tools/flex-bison/third_party/skeletons/LICENSE",
         "Source/ThirdParty/ANGLE/tools/flex-bison/third_party/skeletons/location.cc",
         "Source/ThirdParty/ANGLE/tools/flex-bison/third_party/skeletons/stack.hh",
         "Source/ThirdParty/ANGLE/tools/flex-bison/third_party/skeletons/variant.hh",
@@ -492,43 +492,46 @@
         "Source/ThirdParty/pdfjs/web/locale/xh/viewer.ftl",
         "Source/ThirdParty/pdfjs/web/locale/zh-CN/viewer.ftl",
         "Source/ThirdParty/pdfjs/web/locale/zh-TW/viewer.ftl",
+        "Source/WebKit/NetworkProcess/soup/Resources/directory.js",
         "Source/WTF/wtf/text/EscapedFormsForJSON.h",
         "Source/WTF/wtf/text/StringBuilderJSON.cpp",
-        "Source/WTF/wtf/text/StringBuilderJSON.h",
-        "Source/WebKit/NetworkProcess/soup/Resources/directory.js"
+        "Source/WTF/wtf/text/StringBuilderJSON.h"
       ],
       "truncated": false
     },
     "unclassified-with-copyright": {
       "count": 85,
       "files": [
+        "Source/bmalloc/bmalloc/CryptoRandom.cpp",
+        "Source/bmalloc/mimalloc/mimalloc/contrib/vcpkg/portfile.cmake",
+        "Source/bmalloc/mimalloc/mimalloc/docs/cookie.js",
+        "Source/bmalloc/mimalloc/mimalloc/docs/mimalloc-doc_8h_source.html",
+        "Source/bmalloc/mimalloc/mimalloc/src/prim/windows/etw.h",
         "Source/JavaScriptCore/Info.plist",
+        "Source/JavaScriptCore/ucd/emoji-data.txt",
         "Source/JavaScriptCore/ucd/Scripts.txt",
         "Source/JavaScriptCore/ucd/UnicodeData.txt",
-        "Source/JavaScriptCore/ucd/emoji-data.txt",
-        "Source/WTF/wtf/CryptographicallyRandomNumber.cpp",
-        "Source/WebCore/Info.plist",
-        "Source/WebCore/PAL/ThirdParty/dav1d/CONTRIBUTING.md",
-        "Source/WebCore/PAL/ThirdParty/dav1d/README.md",
-        "Source/WebCore/PAL/ThirdParty/dav1d/include/compat/getopt.h",
-        "Source/WebCore/PAL/ThirdParty/dav1d/src/dav1d.rc.in",
-        "Source/WebCore/PAL/ThirdParty/dav1d/tools/dav1d.rc.in",
-        "Source/WebCore/PAL/pal/cocoa/CompositorServicesSoftLink.h",
-        "Source/WebCore/PAL/pal/cocoa/CompositorServicesSoftLink.mm",
         "Source/WebCore/bindings/scripts/IDLAttributes.json",
         "Source/WebCore/bindings/scripts/test/TestCEReactions.idl",
         "Source/WebCore/bindings/scripts/test/TestCEReactionsStringifier.idl",
-        "Source/WebCore/bindings/scripts/test/TestDOMJIT.idl",
         "Source/WebCore/bindings/scripts/test/TestDictionary.idl",
         "Source/WebCore/bindings/scripts/test/TestDictionaryNoToNative.idl",
         "Source/WebCore/bindings/scripts/test/TestDictionaryWithOnlyConditionalMembers.idl",
+        "Source/WebCore/bindings/scripts/test/TestDOMJIT.idl",
         "Source/WebCore/bindings/scripts/test/TestEmptyDictionary.idl",
         "Source/WebCore/bindings/scripts/test/TestObj.idl",
         "Source/WebCore/bindings/scripts/test/TestStandaloneDictionary.idl",
         "Source/WebCore/bindings/scripts/test/TestStandaloneEnumeration.idl",
         "Source/WebCore/bindings/scripts/test/TestTaggedWrapper.idl",
         "Source/WebCore/contentextensions/ContentRuleListMatchedRule.h",
-        "Source/WebCore/platform/gtk/po/Makevars",
+        "Source/WebCore/Info.plist",
+        "Source/WebCore/PAL/pal/cocoa/CompositorServicesSoftLink.h",
+        "Source/WebCore/PAL/pal/cocoa/CompositorServicesSoftLink.mm",
+        "Source/WebCore/PAL/ThirdParty/dav1d/CONTRIBUTING.md",
+        "Source/WebCore/PAL/ThirdParty/dav1d/include/compat/getopt.h",
+        "Source/WebCore/PAL/ThirdParty/dav1d/README.md",
+        "Source/WebCore/PAL/ThirdParty/dav1d/src/dav1d.rc.in",
+        "Source/WebCore/PAL/ThirdParty/dav1d/tools/dav1d.rc.in",
         "Source/WebCore/platform/gtk/po/as.po",
         "Source/WebCore/platform/gtk/po/bg.po",
         "Source/WebCore/platform/gtk/po/ca.po",
@@ -553,6 +556,7 @@
         "Source/WebCore/platform/gtk/po/ka.po",
         "Source/WebCore/platform/gtk/po/kk.po",
         "Source/WebCore/platform/gtk/po/kn.po",
+        "Source/WebCore/platform/gtk/po/Makevars",
         "Source/WebCore/platform/gtk/po/ml.po",
         "Source/WebCore/platform/gtk/po/nb.po",
         "Source/WebCore/platform/gtk/po/or.po",
@@ -566,27 +570,23 @@
         "Source/WebCore/platform/gtk/po/zh_CN.po",
         "Source/WebCore/platform/xr/cocoa/PlatformXRPose.cpp",
         "Source/WebCore/platform/xr/cocoa/PlatformXRPose.h",
-        "Source/WebKit/GPUProcess/EntryPoint/Cocoa/XPCService/GPUService/Info-OSX.plist",
+        "Source/WebKit/_WebKit_SwiftUI/Info.plist",
         "Source/WebKit/GPUProcess/EntryPoint/Cocoa/XPCService/GPUService/Info-iOS.plist",
+        "Source/WebKit/GPUProcess/EntryPoint/Cocoa/XPCService/GPUService/Info-OSX.plist",
         "Source/WebKit/Info.plist",
-        "Source/WebKit/ModelProcess/EntryPoint/Cocoa/XPCService/ModelService/Info-embedded.plist",
         "Source/WebKit/ModelProcess/cocoa/WKModelProcessModelLayer.h",
         "Source/WebKit/ModelProcess/cocoa/WKModelProcessModelLayer.mm",
-        "Source/WebKit/NetworkProcess/EntryPoint/Cocoa/XPCService/NetworkService/Info-OSX.plist",
+        "Source/WebKit/ModelProcess/EntryPoint/Cocoa/XPCService/ModelService/Info-embedded.plist",
         "Source/WebKit/NetworkProcess/EntryPoint/Cocoa/XPCService/NetworkService/Info-iOS.plist",
+        "Source/WebKit/NetworkProcess/EntryPoint/Cocoa/XPCService/NetworkService/Info-OSX.plist",
         "Source/WebKit/UIProcess/API/Cocoa/_WKWebExtensionBookmarks.h",
         "Source/WebKit/UIProcess/Extensions/Cocoa/API/WebExtensionContextAPIBookmarksCocoa.mm",
         "Source/WebKit/UIProcess/XR/xros/PlatformXRCompositor.h",
         "Source/WebKit/UIProcess/XR/xros/PlatformXRCompositor.mm",
-        "Source/WebKit/WebProcess/EntryPoint/Cocoa/XPCService/WebContentService/Info-OSX.plist",
         "Source/WebKit/WebProcess/EntryPoint/Cocoa/XPCService/WebContentService/Info-iOS.plist",
+        "Source/WebKit/WebProcess/EntryPoint/Cocoa/XPCService/WebContentService/Info-OSX.plist",
         "Source/WebKit/WebProcess/InjectedBundle/API/glib/DOM/WebKitDOMObject.cpp",
-        "Source/WebKit/_WebKit_SwiftUI/Info.plist",
-        "Source/bmalloc/bmalloc/CryptoRandom.cpp",
-        "Source/bmalloc/mimalloc/mimalloc/contrib/vcpkg/portfile.cmake",
-        "Source/bmalloc/mimalloc/mimalloc/docs/cookie.js",
-        "Source/bmalloc/mimalloc/mimalloc/docs/mimalloc-doc_8h_source.html",
-        "Source/bmalloc/mimalloc/mimalloc/src/prim/windows/etw.h"
+        "Source/WTF/wtf/CryptographicallyRandomNumber.cpp"
       ],
       "truncated": false
     }
