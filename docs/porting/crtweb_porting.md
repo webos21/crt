@@ -7,7 +7,7 @@ deliberately differs from upstream and why. Acceptance and tranche order are in
 provenance are in
 [`libcrtweb/third_party/webkit/README.md`](../../libcrtweb/third_party/webkit/README.md).
 
-The current reference is **WPE WebKit 2.54.5**. Its source and carried-patch
+The current reference is **WPE WebKit 2.54.6**. Its source and carried-patch
 validation are recorded in [release qualification](../acceptance/release_qualification.md).
 Earlier tranche results retain their original pins. What is below comes from the 2.54 release
 notes and announcement plus an inventory of the verified archive (file names and
@@ -54,8 +54,8 @@ the tranche that touches it reads the source. Not yet decided means blank.
 
 | Source | Role |
 | --- | --- |
-| WPE WebKit 2.54.5 release tarball (`recipe.json`) | WPE baseline and source provenance. Earlier JSCOnly and 3A evidence retain their original pins. |
-| Full WebKit commit `9210bc95...` (signed tag target, recorded in `product_source`) | PlatformCRT product source with macOS and Windows upstream reference code. `tools/fetch_webkit_commit.py` verifies the commit, tree and recursive listing. |
+| WPE WebKit 2.54.6 release tarball (`recipe.json`) | WPE baseline and source provenance. Earlier JSCOnly and 3A evidence retain their original pins. |
+| Full WebKit commit `3f1dfdf6...` (signed tag target, recorded in `product_source`) | PlatformCRT product source with macOS and Windows upstream reference code. `tools/fetch_webkit_commit.py` verifies the commit, tree and recursive listing. |
 
 ## Rules
 
@@ -75,7 +75,8 @@ the tranche that touches it reads the source. Not yet decided means blank.
 `libcrtweb/patches/manifest.json` is authoritative for target selection, exact source hashes,
 reasons and removal conditions. The current patches describe target ABI/object-format traits
 that WebKit 2.54 selects through `OS()` rather than CRT/PAL deficiencies.
-The 2.54.5 update refreshes the manifest hashes for seven patched files.
+The 2.54.6 update refreshes the manifest hashes for two files of `0010` and drops `0018`:
+upstream `RedBlackTree::remove()` now clears the removed node's links, its removal condition.
 
 - `0001` keeps Darwin's real `int64_t` identity while the macOS target uses the Linux-shaped
   source persona.
@@ -120,9 +121,6 @@ The 2.54.5 update refreshes the manifest hashes for seven patched files.
 - `0019` bounds the PlayStation socket monitor's `select()` in `Platform/IPC/unix/ConnectionUnix.cpp` at 100 ms: on macOS a
   `close()` in another thread does not wake a blocked `select()`, and the monitor (which owns a `Connection` reference)
   would otherwise live forever. Removal: an interruptible event-loop source replaces the monitor.
-- `0018` clears the removed node's `m_left`/`m_right` `CheckedPtr`s in `WTF::RedBlackTree::remove`; without it the generic
-  RunLoop's `ScheduledTask` destructor decrements a destroyed neighbour's count (WebProcessProxy teardown crash, B7).
-  Removal: upstream fixes `remove()`.
 - `0020` makes `WebPage::platformUserAgent` (PlayStation) return the page's own user agent, so the embedder's
   application name reaches `navigator.userAgent` (stacked on 0017, same file). Removal: upstream takes it into account.
 - `0022` makes `Connection::readyReadHandler()` return when the socket descriptor was released under it (the

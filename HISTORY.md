@@ -11,6 +11,23 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-25
+
+### Pin WebKit 2.54.6 before the next Full SDK candidate
+
+WPE WebKit 2.54.6 (2026-12-23, a bug fix release with no advisory) made the
+release gate refuse 2.54.5. The archive matches the published SHA-256
+(49,602,648 bytes); its detached signature and the annotated tag verify under
+the same key as before; the tarball and the tagged commit differ in no shared
+file. The `Source/` header scan has one more BSD-2-Clause and one more
+unheadered file, with no change to the flagged classes.
+
+Upstream `RedBlackTree::remove()` now resets the removed node, which was the
+removal condition of patch `0018`, so it is dropped (23 patches). Two files of
+`0010` changed upstream and got new hashes. All patches apply for the Linux,
+macOS and Windows selections and `check_webkit_patch_manifest.py` passes against
+the new tree. Native build and replay are left to CI and the Full SDK run.
+
 ## 2026-12-24
 
 ### Replay the Web network gate on Windows arm64 before and after the fix
