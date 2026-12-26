@@ -75,9 +75,10 @@ WPE WebKit 2.54.6. It does not bundle a compiler or an OS SDK.
 Verify each file with its detached signature and the
 [publisher key](docs/security/publisher_signing.md). Builds need an external
 Clang/LLVM toolchain and the target OS dependencies; see the
-[distribution guide](docs/guides/distribution.md). CRT-CLI 0.6.0 and the VS Code
-extension have been verified with the Development SDK only, not with the Full
-SDK. [Release identities and verified scope](docs/acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b).
+[distribution guide](docs/guides/distribution.md). CRT-CLI 0.6.0 cannot install
+the Full SDK: these releases lack the install metadata and toolchain contract it
+consumes ([work item](TODO.md#sdk-02--full-sdk-060)). The CLI and the VS Code
+extension work with the Development SDK. [Release identities and verified scope](docs/acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b).
 
 [Documentation](docs/README.md) ·
 [Roadmap](docs/design/runtime_roadmap.md) ·

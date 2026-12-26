@@ -89,10 +89,21 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 [CLI P2](https://github.com/webos21/crt-cli/blob/main/TODO.md#p2--full-sdk-060-consumer) ·
 [VS Code VF06](https://github.com/webos21/crt-vscode/blob/main/TODO.md#vf06--full-sdk-060-editor-replay)
 
-- [ ] **SDK-02.4** Hand off the reviewed profile, stage, capabilities and
-  [published identities](docs/acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b)
-  to CLI P2. Record public consumer adoption through the linked CLI and editor
-  acceptance records.
+- [ ] **SDK-02.4** Make the Full SDK installable and buildable through the CLI,
+  then hand it off to CLI P2. The published 0.6.0 releases lack the profile
+  sidecar, install metadata and toolchain contract the CLI consumes
+  (the [portable toolchain contract](docs/design/sdk_development_contract.md#portable-toolchain-contract-crt-31-stage-2)
+  is produced for `dev` only).
+  - [ ] **SDK-02.4a** Put the Full profile and its capabilities in the archive.
+  - [ ] **SDK-02.4b** Export the toolchain contract for the Full profile: C/C++
+    and the UI and Web link libraries, OS dependencies, workers and resources.
+    Covers the Full-stage part of D5-01.
+  - [ ] **SDK-02.4c** Add install metadata to the Full release manifest, and
+    check all three in `verify_dist.py` and the fresh-runner Full SDK CI replay.
+  - [ ] **SDK-02.4d** Qualify a local macOS candidate with CLI P2, then publish
+    the Full releases under a new serial. Keep the published files unchanged.
+  - [ ] **SDK-02.4e** Record public consumer adoption through the linked CLI and
+    editor acceptance records.
 
 ## Planned
 
