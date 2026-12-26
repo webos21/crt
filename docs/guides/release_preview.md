@@ -23,6 +23,9 @@ see the [distribution guide](distribution.md) and [Web acceptance](../acceptance
 The later [local assembly rehearsal](../acceptance/release_qualification.md)
 records Full/Development candidates and their exact native/cross scope; it
 does not replace the withdrawn preview with a new public download.
+[Full SDK 0.6.0](../acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b)
+was published on 2026-12-26 through the separate
+[Full SDK release procedure](sdk_ci.md#qualifying-and-releasing-a-full-sdk).
 
 That preview is positioned as the first public developer preview of the CRT
 Graphics/Media SDK stage (`04-gfx-media`).

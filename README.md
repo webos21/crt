@@ -57,6 +57,28 @@ Windows process-signal and Toybox `timeout` changes. See [STATUS](STATUS.md)
 for the verified scope. [The signed 0.5.0 releases](docs/acceptance/release_qualification.md#dev-sdk-050-public-releases-and-cli-handoff-2026-12-01)
 remain available for pinned projects.
 
+## Download Full SDK 0.6.0
+
+The signed **Full SDK 0.6.0** is a separate regular release for each of the
+same five host targets. It is the cumulative `06-web` stage: C/C++, native
+window and graphics, Skia, FFmpeg-backed media, application UI and CRT-Web on
+WPE WebKit 2.54.6. It does not bundle a compiler or an OS SDK.
+
+| Host | Full SDK release |
+| --- | --- |
+| Linux/x86_64 | [`v0.6.0+full.linux.x64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.linux.x64) |
+| Linux/aarch64 | [`v0.6.0+full.linux.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.linux.arm64) |
+| macOS/arm64 | [`v0.6.0+full.macos.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.macos.arm64) |
+| Windows/x64 | [`v0.6.0+full.windows.x64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.windows.x64) |
+| Windows/arm64 | [`v0.6.0+full.windows.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.windows.arm64) |
+
+Verify each file with its detached signature and the
+[publisher key](docs/security/publisher_signing.md). Builds need an external
+Clang/LLVM toolchain and the target OS dependencies; see the
+[distribution guide](docs/guides/distribution.md). CRT-CLI 0.6.0 and the VS Code
+extension have been verified with the Development SDK only, not with the Full
+SDK. [Release identities and verified scope](docs/acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b).
+
 [Documentation](docs/README.md) ·
 [Roadmap](docs/design/runtime_roadmap.md) ·
 [Current Status](STATUS.md) ·
@@ -987,6 +1009,7 @@ Build/distribution:
 
 - [Distribution stages](docs/guides/distribution.md)
 - [Dev SDK 0.6.0 release evidence](docs/acceptance/release_qualification.md#dev-sdk-060-public-releases-r06-03-r06-04-2026-12-10)
+- [Full SDK 0.6.0 release evidence](docs/acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b)
 - [Preview and Full SDK release scope](docs/guides/release_preview.md)
 - [Sysroot porting](docs/porting/sysroot_ports.md)
 - [C++ runtime](docs/design/cxx_runtime.md)
@@ -996,8 +1019,8 @@ Build/distribution:
 
 ## Project Status
 
-The signed Dev SDK 0.6.0 is released, but CRT remains pre-1.0 and does not
-claim universal platform or device support. The owning
+The signed Dev SDK and Full SDK 0.6.0 are released, but CRT remains pre-1.0
+and does not claim universal platform or device support. The owning
 [acceptance documents](docs/README.md#acceptance-contracts-and-measured-evidence)
 record measured scope and limitations. [TODO](TODO.md) tracks active and planned
 work. [HISTORY](HISTORY.md) and the [monthly archive](docs/history/README.md)

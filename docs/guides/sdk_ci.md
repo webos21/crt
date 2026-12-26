@@ -264,6 +264,14 @@ environment. Consumer pin promotion follows independent public-byte verification
    draft identity, publishes as a non-latest release and re-verifies the
    downloads without credentials.
 
+To do the signing for all five hosts at once, run
+`python3 tools/sign_release.py --version 0.6.0 --key <private key> --upload` on
+the machine that holds the key. It checks each draft against its staging
+receipt, downloads the payload (about 1.5 GB for 0.6.0) to
+`out/release-signing/`, signs and verifies every asset, attaches the signatures
+and prints the five finalizer commands. It does not publish. `--plan` lists the
+drafts without a key or payload download.
+
 Record the retained CI and staging receipts in
 [release qualification](../acceptance/release_qualification.md#full-sdk-github-actions-sdk-023).
 CLI and VS Code adoption use their own reviewed producer identities.
