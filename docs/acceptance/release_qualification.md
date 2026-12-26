@@ -321,6 +321,69 @@ cover GPU, window or media hardware behaviour, and public CLI or editor
 adoption is not part of this record. The Windows FFmpeg relink commands name
 Windows SDK 10.0.26100.0 import libraries by path.
 
+### Full profile and utility port qualification (SDK-02.4a)
+
+[Full SDK CI run 51898035498](https://github.com/webos21/crt/actions/runs/51898035498),
+attempt 1, was dispatched from `main` at
+`109c8249bd35346367ae73ed312a73be98c64145` with `target=all` and
+`release_candidate=false`. This produces unpublished
+`v0.6.0-full.ci.51898035498.1` candidates; it does not change the public 0.6.0
+releases above. macOS arm64 and Windows x64/arm64 built and uploaded their
+archives. [Linux x64](https://github.com/webos21/crt/actions/runs/51898035498/job/160454804245)
+and [Linux arm64](https://github.com/webos21/crt/actions/runs/51898035498/job/160454804227)
+passed the utility port round trips during assembly, then failed before
+archiving. The utility installer ran a whole-tree ELF runtime-path cleanup
+before the Web stage set the package-local paths for `WebProcess`. The
+cleanup correctly refused to remove the worker's only usable path. Because two
+builds failed, the original run did not start any extracted-archive jobs.
+
+The fix limits binary and text relocation to files added by the utility port
+install, leaves inherited files to the owning stage, and retains the
+only-usable-path check. Off-host fixtures cover both the untouched Web worker
+and refusal of an unsafe utility library. Two unpublished follow-ups exercise
+the affected artifacts separately:
+
+| Run | Scope |
+| --- | --- |
+| [51918060321](https://github.com/webos21/crt/actions/runs/51918060321) | Linux x64/arm64 rebuilt from `cfd645e0453cf95543c1e8d336a45979cb0d32de`; both builds and fresh native archive replays passed. |
+| [51918062841](https://github.com/webos21/crt/actions/runs/51918062841) | All three fresh native replays passed for the unchanged macOS/Windows archives from run 51898035498, using their producer commit. |
+
+For each host, match `full-sdk-assets-<host>-1` to its
+`full-sdk-verified-<host>-1` native receipt. Check the archive and extracted
+content digests, then verify that:
+
+- `share/crt/contracts/full.json` is format 1, identifies the clean cumulative
+  `06-web` producer and native target, and has the expected capabilities and
+  runtime digests.
+- cJSON 1.7.19 ships its public header, static archive and native shared
+  library; nlohmann/json 3.12.0 ships its public headers as a header-only port.
+- xz 5.8.3 ships the liblzma headers, static archive and native shared library;
+  the recipe does not build the xz command-line utilities.
+- The SDK manifest declares the installed artifacts, recipe provenance and
+  license notices for the three ports.
+
+All five artifacts passed fresh native CRTUI render and CRTWeb browser
+checks. An independent extraction matched each archive and extracted
+content digest against its native receipt and verified the Full sidecar
+and all nine capabilities, runtime digests, utility headers and static/shared
+library shapes, recipes and notices. On both Linux hosts, cJSON shipped
+`libcjson.a` and `libcjson.so.1.7.19`, and liblzma shipped `liblzma.a` and
+`liblzma.so.5.8.3`, with their declared shared-library aliases.
+
+| Host | Build run | Archive SHA-256 | Extracted content SHA-256 | `full.json` SHA-256 |
+| --- | --- | --- | --- | --- |
+| Linux x64 | 51918060321 | `bd4b8e878797acac6238fbe65ac2b2c612b1da136fe57e49c5ff9b600ac8d950` | `274d84da3511aba4c6190209a316d552ae2618fe2e4c4f660d8f21b0a722734f` | `c4d2691cfee2b310be5d6363370c8043b922064b0d8402ef70b32f607e6e608e` |
+| Linux arm64 | 51918060321 | `09f1edf2611b27551bf15e383d98c8d77dd2ebba2fc34208d8b0f95840ab4bae` | `2eff3b03450a7c44c7ac0ebd88ab313ae6e0eedb85050e235244d86f491ac769` | `0c0364d69d67ee302158050cd1c66f963ff3547f5dcd84f1608c016310a0efb8` |
+| macOS arm64 | 51898035498 | `8610678ca08c08d73013bdeee7ed5d3b116d1e6b7d0688dc15320b4a23d5fa7f` | `04cb5e68488aaa6919a53621eab990731a7efc095c877c194a94f2fc53aad06e` | `5e384e432e8f231d70997fd8b98974ab3fec07dd28357358bebb30cb5f9e8960` |
+| Windows x64 | 51898035498 | `0c8a5c6f7aafc3798e1c7e14b1f1dcca22cba67b154ce9a5c6169041e653d460` | `853e827609dcf6b6018a2361e27bb5487ba60675b32c7a866e4728499292f280` | `180bb53f2b23e74797f81139dfa74605e7900701c00f529304c8e0ff61a183d4` |
+| Windows arm64 | 51898035498 | `dab0d24894edca182eeed88013562633e1b45cfb9233b40c3e7da923bca883fa` | `83fd83baa74db408c34faf977b49741b04d66fa7d4b33e1f2840dbce23002314` | `5b62fdc4971923b642955ada8af34230f3e21d32a22bbe908634ea99da430b5d` |
+
+Local audit records are under `out/sdk-02-4a-51918060321/` and
+`out/sdk-02-4a-51898035498/`. This closes SDK-02.4a on two exact unpublished
+candidate sets. It is not a single five-host release candidate; the portable
+CLI toolchain, release install metadata and public consumer acceptance
+remain under SDK-02.4b onward.
+
 ## WebKit 2.54.2 source gate (2026-10-27)
 
 Starting CRT baseline: `2dfd37c`. The previous Windows/x64 candidate correctly

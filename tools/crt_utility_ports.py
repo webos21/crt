@@ -44,12 +44,15 @@ def add(asset, staged, work, manifest, env, jobs, test):
         raise ValueError("the SDK already has a utility port: " + ", ".join(sorted(declared & set(PORTS))))
     work.mkdir(parents=True, exist_ok=True)
     sources = media.fetch_port_sources(asset, staged, work, env, ports=PORTS, download_cache=work / "downloads")
+    inherited = set(staged.rglob("*"))
     build(asset, staged, sources, work / "build", manifest, env, jobs, test)
     manifest.setdefault("redistributed_dependencies", []).extend(records(staged, asset, sources))
+    # Inherited files (including Web workers) are owned by their stage's relocation policy.
+    installed = sorted(set(staged.rglob("*")) - inherited)
     if manifest["target"]["os"] == "linux":
-        media.remove_staged_absolute_elf_rpaths(staged)
+        media.remove_staged_absolute_elf_rpaths(staged, paths=installed)
     elif manifest["target"]["os"] == "macos":
-        media.portable_macho_dependency_paths(staged)
-    remaining = media.relocate_text_prefixes(staged, [staged])
+        media.portable_macho_dependency_paths(staged, paths=installed)
+    remaining = media.relocate_text_prefixes(staged, [staged], paths=installed)
     if remaining:
         raise ValueError("unrelocated SDK text: " + ", ".join(map(str, remaining)))
