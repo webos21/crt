@@ -11,6 +11,21 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-26
+
+### Publish the Full SDK 0.6.0 releases (SDK-02.3)
+
+Published `v0.6.0+full.<host>` for Linux x64 and arm64, macOS arm64 and Windows
+x64 and arm64 from CRT `1bc2a3d3`. The owner signed the 45 payload assets
+offline; the five finalizer runs verified the signatures and the public
+downloads. `tools/sign_release.py` was added to do the signing of one version in
+one command: it checks each draft against its staging receipt before signing,
+verifies the signatures with the pinned public key, attaches them and prints the
+finalizer commands without publishing.
+[Release identities and scope](docs/acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b).
+CLI and editor adoption remain under
+[SDK-02.4](TODO.md#sdk-02--full-sdk-060).
+
 ## 2026-12-25
 
 ### Pin WebKit 2.54.6 before the next Full SDK candidate

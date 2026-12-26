@@ -7,7 +7,24 @@ open work queue in [`TODO.md`](TODO.md), or the per-port matrix in
 
 Dev SDK, CLI and editor evidence reviewed on **2026-12-14** at CRT
 `638eacb7`, CRT-CLI `addba79` and `crt-vscode` `8ccdf36`. Earlier results retain
-their original artifact and host scope.
+their original artifact and host scope. Full SDK 0.6.0 publication reviewed on
+**2026-12-26** at CRT `1bc2a3d3`.
+
+## Released: Full SDK 0.6.0
+
+- **Full SDK 0.6.0 (2026-12-26).** Five signed, non-latest GitHub releases of
+  cumulative stage `06-web` with WPE WebKit 2.54.6, for Linux/x86_64,
+  Linux/aarch64, macOS/arm64, Windows/x64 and Windows/arm64, all from producer
+  `1bc2a3d3`. [Downloads](README.md#download-full-sdk-060) ·
+  [Release identities](docs/acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b).
+- **Qualification.** Full SDK CI built the five targets natively and replayed
+  each extracted archive on a fresh runner: the CRTUI pixel/CJK renderer and the
+  CPU browser's loading, pixels, script execution and worker cleanup.
+- **Limits.** External compiler and OS SDK required. The CI replay does not
+  cover GPU, window or media hardware behaviour. Public CLI and editor adoption
+  has not been verified ([SDK-02.4](TODO.md#sdk-02--full-sdk-060)). The Windows
+  FFmpeg relink commands name Windows SDK 10.0.26100.0 import libraries by
+  path.
 
 ## Released: Development SDK 0.6.0
 
@@ -308,7 +325,7 @@ not evidence that a new release has been published. Original gates, artifact
 identities and limitations belong to
 [Web acceptance](docs/acceptance/crtweb_acceptance.md#tranche-10-closure-and-owner-release-approval-2026-10-22).
 
-- The product pin is WPE WebKit 2.54.2 with source/patch correspondence,
+- The product pin is WPE WebKit 2.54.6 with source/patch correspondence,
   notices, SPDX composition and a version-bound advisory snapshot. The original
   native Linux WPE reference remains a separate baseline, not the CRT product.
 - JavaScriptCore has interpreter, Baseline/DFG/FTL, WebAssembly, profiler and
@@ -337,7 +354,7 @@ macOS/arm64 and both Windows architectures. The Windows/arm64 Skia build uses
 the pinned x64 `gn.exe` as a host tool under emulation; the SDK and consumers
 are native ARM64. Linux retains the verified minimum/full layouts and the
 early refusal of single-closure configurations. These local packages are
-not published Dev or Full releases.
+not the published Dev or Full releases.
 [Packaging policy and evidence](docs/guides/distribution.md#mediaui-package-options).
 
 | Host/architecture | Lower stages and relink | `06-web` evidence and limits |
@@ -415,12 +432,13 @@ still prevent publication. Existing development SDKs keep their recorded
 candidate decisions; new artifacts must embed the approval and pass current
 release checks. The [local assembly rehearsal](docs/acceptance/release_qualification.md)
 records the clean frozen producer, native Dev/Full collectors and separate ARM
-cross scope at WebKit 2.54.2; the public 0.6.0 release is Dev-only. The later
+cross scope at WebKit 2.54.2. The later
 [Tranche 1.7 selection](docs/acceptance/release_qualification.md#common-source-candidate-selection-2026-11-02)
 repairs cache validation and selects new canonical Linux 02/03 source candidates;
 older variants remain historical. Neither that selection nor later D2 rehearsal
 assets constitute a newly promoted public upload set.
-The replacement Full/graphics release remains planned.
+The replacement Full/graphics release is
+[Full SDK 0.6.0](#released-full-sdk-060).
 [Release scope and prerequisites](docs/guides/release_preview.md#05-ui-and-06-web).
 
 ## Verification Model
@@ -643,8 +661,10 @@ Windows/arm64 zlib rerun hang as a Planned watch item.
 [CLI watch item](https://github.com/webos21/crt-cli/blob/main/TODO.md#windowsarm64-zlib-rerun-hang-watch).
 Remaining resolver features wait
 for a consumer ([PAL-EXT-02](TODO.md#consumer-driven-crtpal-extensions)).
-Broader ABI and loader/device coverage, SQLite/libpng, application deployment
-and Full SDK delivery remain in [Planned](TODO.md#planned). CRT supplies SDK
+Full SDK adoption by the CLI and editor is
+[in progress](TODO.md#sdk-02--full-sdk-060). Broader ABI and loader/device
+coverage, SQLite/libpng and application deployment remain in
+[Planned](TODO.md#planned). CRT supplies SDK
 policy and fixtures for verified CLI and editor needs; those consumers own
 their workflow and host support. Standalone Studio remains a long-term
 consumer. New compatibility claims need evidence for the affected inputs.

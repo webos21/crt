@@ -195,8 +195,10 @@ passing. Separate C raster and C++ vector consumers passed with the
 extracted SDK. The package exported all 110 declared base CRTUI symbols
 and kept the vector companion and software renderer internals private.
 
-The [SDK-02 work list](../../TODO.md#sdk-02--full-sdk-060) tracks outstanding
-native replay and the cumulative Full SDK 0.6.0 release.
+The [SDK-02 work list](../../TODO.md#sdk-02--full-sdk-060) tracked the native
+replay; the cumulative
+[Full SDK 0.6.0 releases](release_qualification.md#full-sdk-060-public-releases-sdk-023b)
+were published on 2026-12-26.
 
 ### Desktop IME and CJK fallback (Linux x64)
 

@@ -294,7 +294,32 @@ receipt was issued. The draft was then deleted.
 The rehearsal did not download the draft assets, and the other four targets
 were not rehearsed. The candidate review, offline signatures, approved
 publication and public download checks remain. The CI release assets and
-verification receipts are retained for 14 days, through 2027-01-04.
+verification receipts are retained for 14 days, through 2027-01-04. The later
+[public releases](#full-sdk-060-public-releases-sdk-023b) completed those gates.
+
+### Full SDK 0.6.0 public releases (SDK-02.3b)
+
+The five releases were published on 2026-12-26 as regular, non-latest releases
+of cumulative stage `06-web` with WPE WebKit 2.54.6.
+[Full SDK CI run 51715047761](https://github.com/webos21/crt/actions/runs/51715047761), attempt 1, built CRT commit
+`1bc2a3d301a85fcffd7afe46c4fac275a66a2968` for all five targets with serial 1.
+Each host has nine payload assets and their nine detached signatures. The owner
+signed offline, and each finalizer run checked the signatures against the pinned
+publisher key, published the draft and verified every asset through its public
+URL without credentials.
+
+| Release tag | Staging run | Finalizer run | Release manifest SHA-256 | Installed SDK content SHA-256 |
+| --- | --- | --- | --- | --- |
+| [`v0.6.0+full.linux.x64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.linux.x64) | [51772363175](https://github.com/webos21/crt/actions/runs/51772363175) | [51891856536](https://github.com/webos21/crt/actions/runs/51891856536) | `c00be5176a4aab667dcab1c1fd596583aa29becb5fa58cce3a1800f5570bd3df` | `673842630d9d08d6e895c54e8ae291973541b2444791d9fb66ab4c6a5fbac7b7` |
+| [`v0.6.0+full.linux.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.linux.arm64) | [51775384474](https://github.com/webos21/crt/actions/runs/51775384474) | [51891859146](https://github.com/webos21/crt/actions/runs/51891859146) | `41d404c5103172e948de4aec102499400c5c908a0306332e90ffa54901011f78` | `02238c6efc76813bc5bdce5777403d54354340cadeffb97530228a390d6aee75` |
+| [`v0.6.0+full.macos.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.macos.arm64) | [51775664061](https://github.com/webos21/crt/actions/runs/51775664061) | [51891861808](https://github.com/webos21/crt/actions/runs/51891861808) | `93d810cf2eac5f4851b3a4f240f3a4bc4373f8e11bb5ea6c648c97e209c0aea3` | `58a00ba0567676ebf189b99434cc113b32db63484eb132500f9a78f7bdd97e84` |
+| [`v0.6.0+full.windows.x64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.windows.x64) | [51775824214](https://github.com/webos21/crt/actions/runs/51775824214) | [51891864652](https://github.com/webos21/crt/actions/runs/51891864652) | `005c99733e842bb7583f411ef848c0165e0565335f5869ca212d03161773b30e` | `186f3a4e9ac8919c815c773a8d817f0d621097b22de144c53303751e534c3291` |
+| [`v0.6.0+full.windows.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.windows.arm64) | [51775997495](https://github.com/webos21/crt/actions/runs/51775997495) | [51891867523](https://github.com/webos21/crt/actions/runs/51891867523) | `a87b9e055987bb706a75a76649e3c0ed92eab8e7f09fbb46e5d0f1e165b10bbe` | `5426669d3a647963523e8a8b516ebb219e53c829510348ff484bc3e35ba50053` |
+
+The Full SDK CI replay scope above is the qualification scope. It does not
+cover GPU, window or media hardware behaviour, and public CLI or editor
+adoption is not part of this record. The Windows FFmpeg relink commands name
+Windows SDK 10.0.26100.0 import libraries by path.
 
 ## WebKit 2.54.2 source gate (2026-10-27)
 

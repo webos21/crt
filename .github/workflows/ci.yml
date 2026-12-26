@@ -322,6 +322,7 @@ jobs:
           python -m unittest discover -s tools -p test_ci_full_sdk.py
           python -m unittest tools.test_stage_source_closure
           python -m unittest discover -s tools -p test_release_signing.py
+          python -m unittest discover -s tools -p test_sign_release.py
           python -m unittest tools.test_sdk_workflows
 
       # One native host exercises the reduced SDK and actual source-hidden
