@@ -22,6 +22,7 @@ verify_dist.py's text check reports it instead of this tool guessing.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import re
 from pathlib import Path
 
@@ -146,7 +147,8 @@ def _up_path(root: Path, path: Path) -> str:
     return "/".join([".."] * depth)
 
 
-def relocate_text_prefixes(root: Path, old_roots: list[Path | str]) -> list[Path]:
+def relocate_text_prefixes(root: Path, old_roots: list[Path | str],
+                           *, paths: Iterable[Path] | None = None) -> list[Path]:
     """Relocate staged-path text files under `root`; return files left untouched.
 
     The return value lists text files that still contain an old root after the
@@ -154,7 +156,7 @@ def relocate_text_prefixes(root: Path, old_roots: list[Path | str]) -> list[Path
     """
     roots = root_spellings(*old_roots)
     unhandled: list[Path] = []
-    for path in sorted(root.rglob("*")):
+    for path in sorted(root.rglob("*") if paths is None else paths):
         if path.is_symlink() or not path.is_file():
             continue
         if path.suffix == ".la":
