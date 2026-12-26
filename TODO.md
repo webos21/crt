@@ -94,7 +94,9 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
   sidecar, install metadata and toolchain contract the CLI consumes
   (the [portable toolchain contract](docs/design/sdk_development_contract.md#portable-toolchain-contract-crt-31-stage-2)
   is produced for `dev` only).
-  - [ ] **SDK-02.4a** Put the Full profile and its capabilities in the archive.
+  - [ ] **SDK-02.4a** Put the Full profile and its capabilities in the archive,
+    with the cJSON, nlohmann/json and xz ports. Implemented; the native Full SDK
+    CI build of all five targets remains.
   - [ ] **SDK-02.4b** Export the toolchain contract for the Full profile: C/C++
     and the UI and Web link libraries, OS dependencies, workers and resources.
     Covers the Full-stage part of D5-01.

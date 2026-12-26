@@ -27,6 +27,7 @@ STAGE_VALIDATION_PROJECT_PATHS = (
     "tools/crt_macho.py",
     "tools/crt_binary_dependencies.py",
     "tools/crt_dev_profile.py",
+    "tools/crt_full_profile.py",
     "tools/crt_file_ops.py",
     # create_dist.py imports it; the registry is read only for the stage that introduces a component.
     "tools/crt_runtime_notices.py",

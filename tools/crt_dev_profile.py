@@ -128,6 +128,33 @@ def is_shared_runtime(path, target_os):
     return (".dylib" in path.name if target_os == "macos" else ".so" in path.name)
 
 
+def port_problems(sdk, manifest, label):
+    """The bundled C ports and JSON header that the Development and Full profiles both promise."""
+    problems = []
+    dependencies = {entry.get("name"): entry for entry in manifest.get("redistributed_dependencies", [])}
+    for name in PORTS:
+        entry = dependencies.get(name, {})
+        if not entry.get("link_artifacts") or not entry.get("runtime_artifacts"):
+            problems.append(f"{label} missing static/shared {name} dependency")
+        if any(value not in entry.get("link_artifacts", []) or not (sdk / value).is_file() for value in STATIC[name]):
+            problems.append(f"{label} missing {name} static archive")
+        for stem in SHARED[name]:
+            pattern = r"(?:lib)?cjson" if name == "cjson" else re.escape(stem)
+            if not any(re.match(pattern + r"[.\-]", Path(value).name)
+                       and is_shared_runtime(sdk / value, manifest.get("target", {}).get("os"))
+                       for value in entry.get("runtime_artifacts", [])):
+                problems.append(f"{label} missing {name} shared runtime: {stem}")
+    for name, header in HEADER_PORTS.items():
+        entry = dependencies.get(name, {})
+        if not (sdk / header).is_file() or not entry.get("headers") or entry.get("kind") != "header-only-port":
+            problems.append(f"{label} missing header-only dependency {name}")
+    for header in ("include/cJSON.h", "include/mbedtls/sha256.h", "include/mbedtls/sha512.h",
+                   "include/crt/platform.h", "include/crt/dl.h", "include/lzma.h"):
+        if not (sdk / header).is_file():
+            problems.append(f"{label} missing public utility/PAL header {header}")
+    return problems
+
+
 def check(sdk, manifest):
     problems = []
     try:
@@ -153,27 +180,8 @@ def check(sdk, manifest):
     observed = runtime_digests(sdk)
     if not observed or profile.get("runtime_sha256") != observed:
         problems.append("Development SDK inherited runtime digest mismatch")
+    problems += port_problems(sdk, manifest, "Development SDK")
     dependencies = {entry.get("name"): entry for entry in manifest.get("redistributed_dependencies", [])}
-    for name in PORTS:
-        entry = dependencies.get(name, {})
-        if not entry.get("link_artifacts") or not entry.get("runtime_artifacts"):
-            problems.append(f"Development SDK missing static/shared {name} dependency")
-        if any(value not in entry.get("link_artifacts", []) or not (sdk / value).is_file() for value in STATIC[name]):
-            problems.append(f"Development SDK missing {name} static archive")
-        for stem in SHARED[name]:
-            pattern = r"(?:lib)?cjson" if name == "cjson" else re.escape(stem)
-            if not any(re.match(pattern + r"[.\-]", Path(value).name)
-                       and is_shared_runtime(sdk / value, manifest.get("target", {}).get("os"))
-                       for value in entry.get("runtime_artifacts", [])):
-                problems.append(f"Development SDK missing {name} shared runtime: {stem}")
-    for name, header in HEADER_PORTS.items():
-        entry = dependencies.get(name, {})
-        if not (sdk / header).is_file() or not entry.get("headers") or entry.get("kind") != "header-only-port":
-            problems.append(f"Development SDK missing header-only dependency {name}")
-    for header in ("include/cJSON.h", "include/mbedtls/sha256.h", "include/mbedtls/sha512.h",
-                   "include/crt/platform.h", "include/crt/dl.h", "include/lzma.h"):
-        if not (sdk / header).is_file():
-            problems.append(f"Development SDK missing public utility/PAL header {header}")
     for name in ("ffmpeg", "skia", "freetype", "lvgl", "webkit"):
         if name in dependencies:
             problems.append(f"Development SDK contains forbidden dependency {name}")

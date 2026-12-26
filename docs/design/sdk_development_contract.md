@@ -262,7 +262,7 @@ same sources, stage outputs and port recipes:
 
 | Artifact | For | Content |
 | --- | --- | --- |
-| **Full SDK** | End users and CRT application developers (installed by the CLI) | The existing validated cumulative stage archives `01-c` .. `06-web`; unchanged. "Full" is `06-web` |
+| **Full SDK** | End users and CRT application developers (installed by the CLI) | The existing validated cumulative stage archives `01-c` .. `06-web`; "Full" is `06-web`, which also carries the Development SDK's cJSON, nlohmann/json and xz ports from the next release |
 | **Development SDK** | `crt-cli` developers and CI | The `02-cxx` stage plus zlib, Mbed TLS (including SHA-2), libcurl, cJSON (static/shared), nlohmann/json (header-only), and xz/liblzma (`archive-xz-1`), with startup, toolchain files and notices. No graphics, media, UI or Web content |
 | **CLI executable/runtime closure** | End users, no SDK installed | Single-executable distribution is the goal; CRT supplies static/shared libraries and the closure contract, while CLI owns linking, resources and packaging policy |
 
@@ -382,6 +382,21 @@ the document beside the installed SDK (`.contracts/<directory>.json`) and never 
 release needs the same OS SDK inputs as the export (Xcode, `CRT_WINDOWS_SDK_LIBPATH`). The original Linux-first tests are
 followed by [five-pair native release/consumer records](../acceptance/sdk_split_acceptance.md), including Windows/x64;
 each keeps its own producer/CLI snapshot and artifacts.
+
+#### Full profile sidecar (SDK-02.4a, in progress)
+
+The `06-web` stage adds cJSON, nlohmann/json and xz (liblzma) after its Web
+build (`tools/crt_utility_ports.py`, shared with the Development SDK), so that
+WebKit and its dependencies do not configure against them. It then writes
+`share/crt/contracts/full.json` (`tools/crt_full_profile.py`): format 1,
+`profile: full`, with the identity, runtime digest, TLS trust and public-header
+persona fields of the Development sidecar, the Development capabilities and
+`crtgfx-1`, `crtmedia-1`, `crtui-1` and `crtweb-1`. `verify_dist.py` checks it,
+and `export_cli_toolchain.py` accepts either sidecar. A local macOS candidate
+made from the published 0.6.0 archive passes; the Full SDK CI has not built it
+on any host. The contract's library list does not yet cover the shared-only
+`libcrtweb`, link dependencies, workers or resources (SDK-02.4b). The published
+0.6.0 releases have none of this.
 
 #### SDK input to the editor workflow
 

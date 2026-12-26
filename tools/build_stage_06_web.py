@@ -22,6 +22,8 @@ import tarfile
 import time
 
 from build_stage_05_ui import runtime_env, remove_staged_absolute_elf_rpaths, publish_tree
+import crt_full_profile as full_profile
+import crt_utility_ports as utility
 from build_stage_04_gfx_media import tree_inventory, inventory_fingerprint
 from crt_dist_prerequisites import external_prerequisites_for
 from crt_elf import set_runtime_paths
@@ -580,7 +582,9 @@ def package_provenance(asset, staged, tree, sources, ordered, manifest, report, 
                    # runtimes); mixed per-file components stay NOASSERTION, with the note in the comment.
                    "licenseDeclared": inherited.get("license_declared", "NOASSERTION"),
                    "copyrightText": "NOASSERTION",
-                   "comment": "Inherited unchanged from the installed 05-ui SDK; see its bundled provenance/notice."
+                   "comment": ("Built by the 06-web stage; see its bundled provenance/notice."
+                               if dependency["name"] in utility.PORTS else
+                               "Inherited unchanged from the installed 05-ui SDK; see its bundled provenance/notice.")
                               + (" " + inherited["license_note"] if inherited.get("license_note") else "")}
         if source.get("sha256"):
             package["checksums"] = [{"algorithm": "SHA256", "checksumValue": source["sha256"]}]
@@ -1128,6 +1132,9 @@ def main():
     predecessor = {"stage": "05-ui", "version": (sdk / "VERSION").read_text().strip(),
                    "content_sha256": hashlib.sha256(predecessor_inventory).hexdigest(),
                    "content_algorithm": "SHA256 of sorted-key compact JSON tree_inventory; manifest created_utc excluded"}
+    # After the Web build, so that WebKit and its dependencies never configure against these ports.
+    utility.add(asset, staged, work / "utility-ports", manifest, runtime_env(staged, manifest),
+                args.dependency_jobs, test=not cross)
     package_provenance(asset, staged, web_work / "src/webkit-crt", sources, ordered, manifest, report, args, predecessor)
     manifest.update(stage="06-web", created_utc=datetime.now(timezone.utc).isoformat(),
                     built_from={"stage": "05-ui", "source_recipe": args.recipe_location,
@@ -1143,6 +1150,9 @@ def main():
         manifest["web_runtime"]["cross_build_evidence"] = "share/crt/web-cross-build.json"
     write_json(staged / "share/crt/web-host-tools.json", json.loads((work / "host-tools.json").read_text()))
     write_json(staged / "manifest.json", manifest)
+    # The Full profile binds the runtime bytes and the persona shims of the finished SDK.
+    source = json.loads((asset / "stage.json").read_text(encoding="utf-8"))
+    full_profile.write(staged, source["source_commit"], source["working_tree_dirty"])
     if cross:
         validate_cross_candidate(staged, work, asset, env)
     else:
