@@ -17,6 +17,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import crt_dev_profile  # noqa: E402
+import crt_full_profile  # noqa: E402
 import crt_sdk_install_metadata as install_metadata  # noqa: E402
 
 
@@ -34,6 +36,26 @@ def native_target(system=None, machine=None):
         raise ValueError('experimental export supports native Linux/x86_64, Linux/aarch64, macOS/arm64, Windows/x64 '
                          'and Windows/arm64 only')
     return {'os': target_os, 'arch': arch}
+
+
+REQUIRED_CAPABILITIES = {
+    'dev': {'crt-platform-queries-1', 'json-sha2-1', 'crt-narrow-encoding-1'},
+    'full': {'crt-platform-queries-1', 'json-sha2-1', 'crt-narrow-encoding-1'},
+}
+
+
+def read_profile(sdk):
+    """The packaging profile of an SDK: exactly one of the Development and Full sidecars."""
+    found = [name for name in (crt_dev_profile.SIDECAR, crt_full_profile.SIDECAR) if (sdk / name).is_file()]
+    if len(found) != 1:
+        raise ValueError('expected exactly one packaging profile sidecar in the SDK')
+    profile = json.loads((sdk / found[0]).read_text(encoding='utf-8'))
+    expected = 'dev' if found[0] == crt_dev_profile.SIDECAR else 'full'
+    if profile.get('format') != 1 or profile.get('profile') != expected:
+        raise ValueError(f'expected {expected} packaging profile format 1')
+    if not REQUIRED_CAPABILITIES[expected] <= set(profile.get('capabilities', [])):
+        raise ValueError('SDK lacks platform-query/JSON/SHA-2/narrow-encoding capabilities; produce a new candidate')
+    return profile
 
 
 def spellings(path):
@@ -131,17 +153,16 @@ def main():
     args = parser.parse_args()
     sdk = args.sdk_root.resolve(strict=True)
     manifest = json.loads((sdk / 'manifest.json').read_text())
-    profile = json.loads((sdk / 'share/crt/contracts/development.json').read_text())
     try:
         target = native_target()
     except ValueError as error:
         parser.error(str(error))
     if manifest['target'] != target:
         parser.error('experimental export requires an SDK for the native host target')
-    if profile.get('format') != 1 or profile.get('profile') != 'dev':
-        parser.error('expected development packaging profile format 1')
-    if not {'crt-platform-queries-1', 'json-sha2-1', 'crt-narrow-encoding-1'} <= set(profile.get('capabilities', [])):
-        parser.error('SDK lacks platform-query/JSON/SHA-2/narrow-encoding capabilities; produce a new candidate')
+    try:
+        profile = read_profile(sdk)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     # The identity rule is shared with the release install metadata (tools/crt_sdk_install_metadata.py).
     inventory = install_metadata.inventory(sdk)
     compact = json.dumps(inventory, ensure_ascii=False, separators=(',', ':'))

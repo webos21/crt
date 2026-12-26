@@ -12,6 +12,7 @@ import tempfile
 import build_stage_04_gfx_media as media
 from build_stage_05_ui import runtime_env
 import crt_dev_profile as profile
+import crt_utility_ports as utility
 from crt_web_stage import publish, run
 from create_dist import copy_porting_sdk
 
@@ -90,18 +91,7 @@ def main(argv=None):
     # Before the dependency records: the shims and the relocated upstream headers belong to the curl and mbedtls header sets.
     profile.apply_persona_shims(staged, manifest["target"]["os"])
     dependencies = media.network_dependency_records(staged, ROOT, sources)
-    for name, notice, headers, links, patterns in (
-            ("cjson", "LICENSE", ["include/cJSON.h"], ["lib/libcjson.a"],
-             ("lib/libcjson*.so*", "lib/libcjson*.dylib", "lib/cjson.dll")),
-            ("nlohmann-json", "LICENSE.MIT", ["include/nlohmann"], [], ()),
-            # liblzma only (the recipe disables the xz tool family): the decoder behind the tar.xz SDK archives.
-            ("xz", "COPYING", ["include/lzma.h", "include/lzma"], ["lib/liblzma.a"],
-             ("lib/liblzma*.so*", "lib/liblzma*.dylib", "bin/liblzma-*.dll", "lib/lzma.dll.lib"))):
-        source = next(sources.glob(name + "-*"))
-        entry = media.copy_dependency_record(staged, name, ROOT / "porting/recipes" / (name + ".json"),
-                                            source / notice, headers, links, media.existing_relative_files(staged, patterns))
-        entry["kind"] = "public-port" if links else "header-only-port"
-        dependencies.append(entry)
+    dependencies += utility.records(staged, ROOT, sources)
     mbed = next(entry for entry in dependencies if entry["name"] == "mbedtls")
     notice = "share/licenses/mbedtls/CRT-LICENSE-CHOICE.txt"
     (staged / notice).write_text(media.MBEDTLS_CHOICE, encoding="utf-8")

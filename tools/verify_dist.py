@@ -17,6 +17,7 @@ import crt_relink_kit
 import crt_source_offer
 import crt_web_release
 import crt_dev_profile
+import crt_full_profile
 from crt_stage_recipe import recipe_filename_for_stage, validate_recipe
 
 
@@ -558,6 +559,10 @@ def main() -> None:
         problems = crt_dev_profile.check(dist, manifest)
         if problems:
             raise SystemExit("Development SDK: " + "; ".join(problems))
+    if (dist / crt_full_profile.SIDECAR).exists():
+        problems = crt_full_profile.check(dist, manifest)
+        if problems:
+            raise SystemExit("Full SDK: " + "; ".join(problems))
     validate_external_prerequisites(manifest)
     redistributed = validate_redistributed_dependencies(dist, manifest)
     validate_runtime_components(args.stage, redistributed)
