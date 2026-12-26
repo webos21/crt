@@ -212,12 +212,25 @@ class FullSdkWorkflowRulesTest(unittest.TestCase):
         triggers = ci.split('\non:\n', 1)[1].split('\npermissions:', 1)[0]
         self.assertIn('workflow_dispatch:', triggers)
         self.assertNotRegex(triggers, r'(?m)^  (push|pull_request|schedule|workflow_run):')
-        self.assertNotRegex(ci, r'(?m)^\s+(contents|packages|id-token|attestations):\s*write')
+        self.assertNotRegex(ci, r'(?m)^\s+(actions|contents|packages|id-token|attestations):\s*write')
         self.assertIn('--target crt-full-release', ci)
         verify = ci.split('\n  verify:\n', 1)[1]
         self.assertIn('needs: [plan, package]', verify)
-        self.assertIn('full-sdk-assets-${{ matrix.host }}-${{ github.run_attempt }}', verify)
+        self.assertIn('name: full-sdk-assets-${{ matrix.host }}-${{ needs.plan.outputs.artifact_attempt }}', verify)
+        self.assertIn('run-id: ${{ needs.plan.outputs.artifact_run }}', verify)
+        self.assertIn('ref: ${{ needs.plan.outputs.producer_sha }}', verify)
+        self.assertIn('--commit "$PRODUCER_SHA" --run-id "$ARTIFACT_RUN" --attempt "$ARTIFACT_ATTEMPT"', verify)
         self.assertIn('tools/ci_full_sdk.py verify', verify)
+
+    def test_full_sdk_ci_has_linux_build_and_macos_windows_replay_modes(self):
+        ci = (ROOT / '.github/workflows/sdk-full-ci.yml').read_text(encoding='utf-8')
+        options = ci.split('options: [', 1)[1].split(']', 1)[0].split(', ')
+        self.assertCountEqual(options, ['all', 'linux', 'linux-arm64', 'windows-arm64', 'macos-windows'])
+        plan, jobs = ci.split('\n  package:\n', 1)
+        producer, verify = jobs.split('\n  verify:\n', 1)
+        self.assertIn("require(not final and serial == '1'", plan)
+        self.assertIn("if: inputs.replay_run == ''", producer)
+        self.assertIn("inputs.replay_run != '' || needs.package.result == 'success'", verify)
 
     def test_every_full_sdk_host_builds_natively_and_verifies_on_a_fresh_runner(self):
         ci = (ROOT / '.github/workflows/sdk-full-ci.yml').read_text(encoding='utf-8')
@@ -233,7 +246,6 @@ class FullSdkWorkflowRulesTest(unittest.TestCase):
 
     def test_windows_arm64_selects_native_tools_in_both_full_sdk_jobs(self):
         ci = (ROOT / '.github/workflows/sdk-full-ci.yml').read_text(encoding='utf-8')
-        self.assertIn('options: [all, linux-arm64, windows-arm64]', ci)
         self.assertIn("'msvc_arch': tools.get('msvc_arch', ''), 'llvm_asset': tools.get('llvm_asset', '')", ci)
         producer = ci.split('\n  package:\n', 1)[1].split('\n  verify:\n', 1)[0]
         verify = ci.split('\n  verify:\n', 1)[1]

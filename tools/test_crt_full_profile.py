@@ -87,8 +87,8 @@ class UtilityPortRelocationTest(unittest.TestCase):
         self.inherited_la.write_text("# libtool library\n", encoding="utf-8")
         self.port = self.sdk / "lib/libcjson.so"
         self.pc = self.sdk / "lib/pkgconfig/libcjson.pc"
-        self.absolute = str(self.sdk / "lib")
-        write_elf(self.web, self.absolute)
+        self.elf_build_lib = "/build/staged/sdk/lib"
+        write_elf(self.web, self.elf_build_lib)
 
     def add(self, port_rpath):
         def install(*args):
@@ -103,7 +103,7 @@ class UtilityPortRelocationTest(unittest.TestCase):
 
     def test_relocates_new_port_but_leaves_web_and_inherited_text_alone(self):
         old = self.web.read_bytes()
-        self.add(f"$ORIGIN:{self.absolute}")
+        self.add(f"$ORIGIN:{self.elf_build_lib}")
         self.assertEqual(self.web.read_bytes(), old)
         self.assertTrue(self.inherited_la.is_file())
         self.assertEqual(runtime_paths(self.port), ["$ORIGIN"])
@@ -112,7 +112,7 @@ class UtilityPortRelocationTest(unittest.TestCase):
 
     def test_rejects_a_new_library_without_a_relative_runtime_path(self):
         with self.assertRaisesRegex(ValueError, r"only usable runtime path .*libcjson.so"):
-            self.add(self.absolute)
+            self.add(self.elf_build_lib)
 
 
 if __name__ == "__main__":
