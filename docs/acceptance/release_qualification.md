@@ -384,6 +384,44 @@ candidate sets. It is not a single five-host release candidate; the portable
 CLI toolchain, release install metadata and public consumer acceptance
 remain under SDK-02.4b onward.
 
+### Full portable toolchain contract (SDK-02.4b)
+
+Reused the exact five SDK-02.4a archives above. The Full profile and all
+exported component artifact paths, OS prerequisite lists, four Web process
+paths, private runtime directory, font resources, source records and notices
+were checked against each extracted tree. This was a package check for
+Linux x64/arm64 and Windows x64/arm64, not native command replay on those
+hosts. PE import tables on both Windows targets confirmed that the public
+`libcrtweb.dll` needs the private Web DLL directory at initial load; the
+header-only WebView leaves that search confined to its child processes.
+
+On macOS arm64 the native portable contract for content
+`04cb5e68488aaa6919a53621eab990731a7efc095c877c194a94f2fc53aad06e`
+had SHA-256
+`39d94fd2e9b6c61f81b2c6d414c0b2c84f283cb71570a7adcb49ca610a2292fb`.
+It rebuilt and ran 19 consumer cases by expanding the exported argv directly
+with Clang. C, C++, GFX, GPU, Skia, Media, UI and the UI MediaView companion
+passed with static and shared CRT linkage. The UI vector probe passed only
+with the supported static closure; the shared UI hides its LVGL allocator
+symbols. The shared Web C API probe passed, and the rebuilt C++ WebView
+passed HTML load, JavaScript title and pixel checks with the packaged Web
+workers and font configuration. This replay did not use the installed
+compiler wrappers at consumer build time or override system library search.
+
+The macOS arm64 Dev 0.6.0 SDK (content
+`0a60afc9e65b0ab7e1d953ebfb247b7e4eccf435ea23b6f1b5eeaea89dd7ff32`)
+was exported with the prior and updated exporter. Every JSON field except
+the exporter file's provenance hash compared equal. For a producer replay,
+run `tools/export_cli_toolchain.py --portable --sdk-root <extracted-sdk> --output <new-json>`
+on the SDK's native host. The local JSONs and replay are under
+`out/sdk-02-4b/`; the
+[contract definition](../design/sdk_development_contract.md#portable-full-toolchain-contract-sdk-024b)
+defines the consumer inputs.
+
+This closes the producer contract export. Archived release metadata,
+installed CLI replay, fresh native qualification and publication still belong
+to SDK-02.4c/4d and CLI P2.
+
 ## WebKit 2.54.2 source gate (2026-10-27)
 
 Starting CRT baseline: `2dfd37c`. The previous Windows/x64 candidate correctly
