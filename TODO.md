@@ -98,10 +98,11 @@ test the candidate in parallel; public editor acceptance follows the CLI release
   - [x] **SDK-02.4a** Qualify the Full profile and cJSON, nlohmann/json and xz
     on all five hosts.
     [Five-host qualification](docs/acceptance/release_qualification.md#full-profile-and-utility-port-qualification-sdk-024a).
-  - [ ] **SDK-02.4b** Export the portable compile/startup/link and runtime
+  - [x] **SDK-02.4b** Export the portable compile/startup/link and runtime
     contract for C/C++, GFX, Media, UI and Web, including shared-only libraries,
     OS prerequisites, worker locations, runtime resources and notices.
     This is the Full-stage producer scope of D5-01 through D5-03 and D6-01.
+    [Contract and replay](docs/acceptance/release_qualification.md#full-portable-toolchain-contract-sdk-024b).
   - [ ] **SDK-02.4c** Bind the archive, Full profile and toolchain contract in
     the release install metadata. Require them for a CLI-installable Full
     candidate and reject missing, mismatched or tampered inputs in the

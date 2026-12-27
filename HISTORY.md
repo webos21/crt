@@ -13,6 +13,17 @@ substantive update.
 
 ## 2026-12-26
 
+### Export the portable Full SDK toolchain contract (SDK-02.4b)
+
+Added Full-only component link policy to the native exporter. It exposes
+the shared-only Web C API, static UI vector closure, system dependencies,
+and Web worker, font and notice layout. Windows direct Web linkage declares
+the private DLL lookup required before the application starts. Verified
+package references on all five qualified SDKs and replayed the exported
+commands natively on macOS arm64. The Dev 0.6.0 export is unchanged apart
+from the exporter provenance hash.
+[Evidence and limits](docs/acceptance/release_qualification.md#full-portable-toolchain-contract-sdk-024b).
+
 ### Qualify the Full SDK profile and utility ports on five hosts (SDK-02.4a)
 
 The first Full CI assembly built the macOS and Windows archives but stopped

@@ -383,7 +383,7 @@ release needs the same OS SDK inputs as the export (Xcode, `CRT_WINDOWS_SDK_LIBP
 followed by [five-pair native release/consumer records](../acceptance/sdk_split_acceptance.md), including Windows/x64;
 each keeps its own producer/CLI snapshot and artifacts.
 
-#### Full profile sidecar (SDK-02.4a, in progress)
+#### Full profile sidecar (SDK-02.4a)
 
 The `06-web` stage adds cJSON, nlohmann/json and xz (liblzma) after its Web
 build (`tools/crt_utility_ports.py`, shared with the Development SDK), so that
@@ -391,12 +391,68 @@ WebKit and its dependencies do not configure against them. It then writes
 `share/crt/contracts/full.json` (`tools/crt_full_profile.py`): format 1,
 `profile: full`, with the identity, runtime digest, TLS trust and public-header
 persona fields of the Development sidecar, the Development capabilities and
-`crtgfx-1`, `crtmedia-1`, `crtui-1` and `crtweb-1`. `verify_dist.py` checks it,
-and `export_cli_toolchain.py` accepts either sidecar. A local macOS candidate
-made from the published 0.6.0 archive passes; the Full SDK CI has not built it
-on any host. The contract's library list does not yet cover the shared-only
-`libcrtweb`, link dependencies, workers or resources (SDK-02.4b). The published
-0.6.0 releases have none of this.
+`crtgfx-1`, `crtmedia-1`, `crtui-1` and `crtweb-1`. `verify_dist.py` checks it.
+The [five-host Full profile qualification](../acceptance/release_qualification.md#full-profile-and-utility-port-qualification-sdk-024a)
+uses unpublished CI candidates, not the original public Full 0.6.0 assets.
+
+#### Portable Full toolchain contract (SDK-02.4b)
+
+`tools/export_cli_toolchain.py --portable --sdk-root <extracted-06-web> --output <new-json>`
+exports the format-1 native vectors for the installed SDK and adds a `full`
+object only for `share/crt/contracts/full.json`. Dev output has no `full`
+object and keeps the same library lookup, placeholders and argv. A consumer
+must select the Full profile explicitly, match its target and SDK content
+identity, and reject missing Full policy or unavailable linkage. Do not fall
+back to the Dev profile or an unqualified host library. Release asset binding
+and CLI parsing are separate increments (SDK-02.4c and CLI P2).
+
+- **Base C/C++.** The same `modes` carry the installed compiler's public
+  headers, resource directory, exception/RTTI policy, startup objects,
+  compiler builtins and libc/libm/libdl or C++ runtime link inputs.
+  `static-library` archives objects only; resolve their SDK dependencies at
+  the final executable or DSO link.
+- **Upper components.** `full.components` names GFX window/GPU/Skia, Media,
+  UI and its vector/Skia/MediaView companions, and the Web C API and header-only
+  WebView. Compile with the appropriate C/C++ vector; apply a component's
+  `compile_cxx` through `@EXTRA@` for its C++ sources only. If any component
+  requires the C++ linker driver, use `link_cxx` even when other objects are C.
+  Expand its selected `linkage` entry's ordered `link_argv` at `@LIBRARIES@`
+  and pass `system_link_argv` after the expanded link command. Preserve the
+  order and ELF archive group boundaries. Use one CRT linkage across the
+  process: `static` selects `executable-static`; `shared` selects
+  `executable-shared` or `shared-library`. The Skia companions can use
+  shared UI/GFX/Media dependencies and do not embed another CRT. The vector
+  companion requires the static UI closure: the shared UI library correctly
+  hides its private LVGL allocator symbols.
+- **OS boundary.** `full.external_prerequisites` is the packaged runtime
+  manifest's list, not a list of compiler headers or link flags. Static-link
+  options name only the required host frameworks or import libraries.
+  Linux resolves `@HOST_LIBDIR@` to the native multiarch OS library directory
+  named by `full.host_library_directory`; that token is a link-time PAL
+  search path only, not a host sysroot or a process RUNPATH. macOS and
+  Windows use the existing `@OS_SDK@` discovery. Shared application imports
+  use the SDK's `lib/` runpath on Unix; Windows must make `bin/` DLLs
+  discoverable before loading the executable or DSO. Per-component
+  `shared_runtime` lists direct SDK runtime files, not the whole deployment.
+- **Web.** `crtweb` has no static variant. Link only the public DSO or the
+  Windows `lib/libcrtweb.dll.a` import archive, never the private WebKit
+  libraries. The header-only `crtweb_view` instead launches `crtweb_host`.
+  `full.web_runtime` records that host, Web/Network processes, GPU worker,
+  private library directory, fontconfig and font files, notices, SBOM,
+  security and source correspondence/offer. Resolve them from the installed
+  SDK root and keep that layout, including symlinks. For the C API point
+  `process_directory` at the recorded process directory; for WebView pass
+  the recorded host executable to `launch()`. Set `FONTCONFIG_FILE` to the
+  packaged config for the Web processes (use a CRT path on Windows), and
+  on Windows make the recorded `worker_dll_search` directories available to
+  the worker processes. A Windows application that directly imports
+  `libcrtweb.dll` also needs the Web component's ordered `dll_search` before
+  process startup: PE loads the private imports before `main()`. For
+  applications using another build of a Web dependency (for example curl),
+  use the separate-process WebView instead of mixing the two providers.
+  The SDK bundles no trusted CA; supply explicit CA input to use HTTPS.
+  Never use the private worker DLL directory as a generic SDK link or DLL
+  search path outside the two Web launch cases.
 
 #### SDK input to the editor workflow
 

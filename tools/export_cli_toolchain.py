@@ -194,6 +194,17 @@ def main():
             if shared.is_file():
                 choices['shared'] = shared.relative_to(sdk).as_posix()
         result['libraries'][name] = choices
+    if profile['profile'] == 'full':
+        import crt_full_toolchain
+
+        try:
+            problems = crt_full_profile.check(sdk, manifest)
+            if problems:
+                raise ValueError('; '.join(problems))
+            result['libraries'].update(crt_full_toolchain.library_paths(sdk, target['os']))
+            result['full'] = crt_full_toolchain.full_policy(sdk, manifest, profile, result['libraries'])
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
     os_sdk_flags = []
     if target['os'] == 'macos':
         # Explicit vendor SDK for libSystem/linker lookup; -nostdinc and the
