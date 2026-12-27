@@ -132,7 +132,7 @@
       },
       {
         "target": "crt-full-release",
-        "what": "prepare the cumulative 06-web Full SDK with existing security/source/release gates; no upload"
+        "what": "prepare the cumulative 06-web Full SDK; CRT_FULL_SDK_CLI_INSTALLABLE requires its install metadata and toolchain asset; no upload"
       }
     ],
     "maintenance": [

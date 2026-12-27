@@ -537,7 +537,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", required=True, type=Path)
     parser.add_argument("--stage", required=True)
-    parser.add_argument("--profile", choices=("dev",), help="require the Development SDK packaging profile")
+    parser.add_argument("--profile", choices=("dev", "full"), help="require the selected SDK packaging profile")
     args = parser.parse_args()
     dist = args.dist.resolve()
 
@@ -555,11 +555,15 @@ def main() -> None:
         text = utf8_manifest.read_text(encoding="utf-8")
         if "<activeCodePage" not in text or ">UTF-8</activeCodePage>" not in text:
             raise SystemExit("share/crt/windows/utf8.manifest must set activeCodePage to UTF-8")
-    if args.profile == "dev" or (dist / crt_dev_profile.SIDECAR).exists():
+    has_dev = (dist / crt_dev_profile.SIDECAR).exists()
+    has_full = (dist / crt_full_profile.SIDECAR).exists()
+    if has_dev and has_full:
+        raise SystemExit("distribution must not have both Development and Full SDK profiles")
+    if args.profile == "dev" or has_dev:
         problems = crt_dev_profile.check(dist, manifest)
         if problems:
             raise SystemExit("Development SDK: " + "; ".join(problems))
-    if (dist / crt_full_profile.SIDECAR).exists():
+    if args.profile == "full" or has_full:
         problems = crt_full_profile.check(dist, manifest)
         if problems:
             raise SystemExit("Full SDK: " + "; ".join(problems))

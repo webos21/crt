@@ -11,6 +11,8 @@ import unittest
 from unittest.mock import patch
 
 import ci_full_sdk as full
+import crt_full_sdk_install as install
+import crt_sdk_release as collector
 import release_signing as signing
 
 COMMIT = "a" * 40
@@ -212,6 +214,157 @@ class ByteQualification(unittest.TestCase):
             with self.assertRaisesRegex(signing.SigningError, "final Full SDK"):
                 full.stage_draft(args)
             stage.assert_not_called()
+
+
+class CliInstallBinding(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.assets = self.root / "assets"
+        self.assets.mkdir()
+        self.info = full.identity("linux-x64", "2", VERSION, cli_installable=True)
+        self.target = self.info["target"]
+        self.sdk = self.root / full.STAGE
+        self.profile = self.sdk / install.crt_full_profile.SIDECAR
+        self.profile.parent.mkdir(parents=True)
+        self.provenance = {"producer_working_tree_dirty": False, "base_source_commit": COMMIT,
+                           "compile_provenance": {"source_commit": COMMIT, "working_tree_dirty": False}}
+        write_json(self.profile, {"profile": "full", "producer_source_commit": COMMIT, **self.provenance})
+        write_json(self.sdk / "manifest.json", {"target": self.target, "stage": full.STAGE, "source_commit": COMMIT})
+        (self.sdk / "VERSION").write_text(VERSION)
+        self.archive = full.release.archive_directory(self.sdk, full.STAGE, VERSION, "linux", "x86_64", self.assets)
+        self.contract = self.assets / self.info["contract"]
+        for module, name, value in ((install.crt_full_profile, "check", []),
+                                    (install.crt_full_toolchain, "library_paths", {}),
+                                    (install.crt_full_toolchain, "full_policy", {"profile": "full"})):
+            call = patch.object(module, name, return_value=value)
+            call.start()
+            self.addCleanup(call.stop)
+
+    def make_contract(self, sdk, archive, metadata):
+        modes = {name: {key: ["@SDK@"] for key in fields} for name, fields in install.MODES.items()}
+        write_json(self.contract, {"schema": "crt.experimental.native-toolchain", "format": 1,
+                                  "target": self.target, "producer_source_commit": COMMIT,
+                                  "sdk_content_sha256": metadata["content_sha256"], "provenance": self.provenance,
+                                  "sdk_inventory": install.metadata.inventory(sdk), "libraries": {},
+                                  "full": {"profile": "full"}, "modes": modes, "commands": modes["executable-static"]})
+        return self.contract
+
+    def collect(self):
+        manifest = {"version": VERSION, "host": self.target, "commit": COMMIT, "working_tree_dirty": False,
+                    "web_release": {"development_candidate": False}, "assets": []}
+        for name, kind in full.expected_assets(self.info).items():
+            if kind == install.CONTRACT_KIND:
+                continue
+            path = self.assets / name
+            entry = {"name": name, "kind": kind}
+            if kind == "sdk":
+                entry.update(stage=full.STAGE, **self.target)
+            else:
+                path.write_bytes(name.encode())
+            manifest["assets"].append(dict(entry, sha256=signing.sha256(path), size=path.stat().st_size))
+        with patch.object(collector, "run") as verify_distribution, \
+             patch.object(collector, "toolchain_contract", side_effect=self.make_contract) as export:
+            collector.attach_full_install(self.assets, manifest)
+            self.assertEqual(["--profile", "full"], verify_distribution.call_args.args[0][-2:])
+            self.assertNotEqual(self.sdk, export.call_args.args[0])
+        return manifest
+
+    def verify(self, manifest):
+        return install.verify_tree(self.sdk, manifest, self.archive.name, self.contract)
+
+    def test_producer_and_fresh_runner_verify_the_bound_archive(self):
+        manifest = self.collect()
+        archive = install.asset_table(manifest)[self.archive.name]
+        self.assertEqual("06-web", archive["install"]["root"])
+        self.assertEqual(install.profile_pin(self.sdk), archive["install"]["profile_sidecar"])
+        self.assertEqual(self.info["contract"], archive["contract"])
+        args = SimpleNamespace(host="linux-x64", serial="2", version=VERSION, commit=COMMIT, cli_installable=True,
+                               assets=self.assets, work=self.root / "fresh", receipt=self.root / full.RECEIPT,
+                               run_id="42", attempt=3)
+        with patch.object(full, "verify_extracted"), patch.object(full, "native_smoke") as smoke:
+            full.build_receipt(args)
+            smoke.assert_called_once()
+        receipt = full.read_json(args.receipt)
+        self.assertEqual(self.verify(manifest), receipt["install_binding"])
+        verified = self.root / "verified"
+        verified.mkdir()
+        write_json(verified / full.RECEIPT, receipt)
+        full.read_receipt(verified, self.info, COMMIT, "42", 3)
+        del receipt["install_binding"]
+        write_json(verified / full.RECEIPT, receipt)
+        with self.assertRaisesRegex(signing.SigningError, "qualified Full SDK install binding"):
+            full.read_receipt(verified, self.info, COMMIT, "42", 3)
+        with self.assertRaisesRegex(signing.SigningError, "unexpected Full SDK release file set"):
+            full.byte_inventory(self.assets, full.identity("linux-x64", "2", VERSION), COMMIT)
+        self.contract.unlink()
+        args.work, args.receipt = self.root / "bad", self.root / "bad-receipt"
+        with self.assertRaisesRegex(signing.SigningError, "unexpected Full SDK release file set"):
+            full.build_receipt(args)
+        self.assertFalse(args.receipt.exists())
+
+    def test_missing_or_mismatched_metadata_is_rejected(self):
+        manifest = self.collect()
+        for field in ("install", "contract"):
+            changed = copy.deepcopy(manifest)
+            del install.asset_table(changed)[self.archive.name][field]
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.verify(changed)
+        for key, value in (("profile", "dev"), ("root", "dev"), ("entries", -1), ("content_sha256", "d" * 64)):
+            changed = copy.deepcopy(manifest)
+            install.asset_table(changed)[self.archive.name]["install"][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.verify(changed)
+        self.profile.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "Full profile differs from its pin"):
+            self.verify(manifest)
+
+    def test_toolchain_pin_and_payload_must_both_match(self):
+        manifest = self.collect()
+        document = full.read_json(self.contract)
+        mutations = {"sdk_content_sha256": "1" * 64, "sdk_inventory": [], "full": {}, "modes": {},
+                     "external_os_sdk": "/host/SDK"}
+        for key, value in mutations.items():
+            write_json(self.contract, {**document, key: value})
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "differs from its manifest pin"):
+                self.verify(manifest)
+            changed = copy.deepcopy(manifest)
+            entry = install.asset_table(changed)[self.contract.name]
+            entry.update(sha256=signing.sha256(self.contract), size=self.contract.stat().st_size)
+            with self.subTest(key=key, repinned=True), self.assertRaises(ValueError):
+                self.verify(changed)
+
+    def test_protected_staging_requires_the_same_binding_as_the_native_receipt(self):
+        manifest = self.collect()
+        binding = self.verify(manifest)
+        verified = self.root / "verified"
+        verified.mkdir()
+        receipt = {"format": 1, "profile": "full", "stage": full.STAGE, "identity": self.info, "commit": COMMIT,
+                   "run_id": 42, "attempt": 3, "native_checks": full.NATIVE_CHECKS,
+                   "content_sha256": binding["content_sha256"], "install_binding": binding,
+                   "assets": full.byte_inventory(self.assets, self.info, COMMIT)}
+        args = SimpleNamespace(repo=REPO, ci_run="42", commit=COMMIT, attempt=3, assets_id=13, verified_id=17,
+                               assets=self.assets, verified=verified, work=self.root / "draft",
+                               receipt=self.root / "stage.json", dry_run=True)
+        inputs = self.info, COMMIT, 3, {"assets": 13, "verified": 17}, "\n".join(full.sdk_publish.NOTES_TOKENS)
+        with patch.object(full, "publication_inputs", return_value=inputs), \
+             patch.object(full.sdk_publish, "gh", return_value=SimpleNamespace(returncode=1)), \
+             patch.object(signing, "stage") as stage:
+            write_json(verified / full.RECEIPT, receipt)
+            full.stage_draft(args)
+            self.assertIn(self.contract, stage.call_args.args[5])
+            stage.reset_mock()
+            binding["profile_sha256"] = "0" * 64
+            write_json(verified / full.RECEIPT, receipt)
+            with self.assertRaisesRegex(signing.SigningError, "install binding differs"):
+                full.stage_draft(args)
+            stage.assert_not_called()
+
+    def test_original_full_release_serial_is_reserved(self):
+        with self.assertRaisesRegex(signing.SigningError, "new serial"):
+            full.identity("linux-x64", "1", "v0.6.0", cli_installable=True)
+        self.assertNotIn("contract", full.identity("linux-x64", "1", "v0.6.0"))
 
 
 class CrossRunTrust(unittest.TestCase):

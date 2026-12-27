@@ -233,20 +233,24 @@ environment. Consumer pin promotion follows independent public-byte verification
    `v0.6.0-full.ci.<run_id>.<run_attempt>`. Check build time and recorded
    disk use on each target before scheduling regular runs. The Linux
    producers use a virtual Wayland output for their graphical checks.
-   Every host builds natively, and a fresh runner of the same
-   architecture verifies the extracted Full SDK. Select `linux-arm64` or `windows-arm64` to qualify
+   Every host builds natively with `CRT_FULL_SDK_CLI_INSTALLABLE=ON`, and a
+   fresh runner of the same architecture verifies the extracted Full SDK.
+   A previous macOS/Windows CI archive without install metadata requires
+   explicit `legacy_replay=true` with `replay_run`; that replay cannot qualify
+   an archive for protected publication. Select `linux-arm64` or `windows-arm64` to qualify
    one ARM64 lane with a CI version. Windows arm64 builds and verifies on
    `windows-11-arm` with ARM64 LLVM, and checks the machine type of packaged
    PE images and rebuilt consumers. Skia m148 uses a pinned Windows x64 GN
    generator under host emulation. The ARM64 target is passed to the CRT compiler.
 2. Commit reviewed Full release notes using the
    [Full SDK template](../releases/full_sdk_release_notes_template.md).
-   Dispatch **Full SDK CI** with `release_candidate=true` and the chosen
-   serial. Every host embeds `v0.6.0`. The GitHub tags are
+   Dispatch **Full SDK CI** with `release_candidate=true` and an unused
+   serial (`2` or higher for `v0.6.0`). Every host embeds `v0.6.0`. The original GitHub tags were
    `v0.6.0+full.linux.x64`, `v0.6.0+full.linux.arm64`,
    `v0.6.0+full.macos.arm64`, `v0.6.0+full.windows.x64` and
    `v0.6.0+full.windows.arm64`,
-   followed by `.2` or higher for a replacement.
+   followed by `.2` or higher for a CLI-installable candidate. The verifier
+   binds the archive, `full.json` and the portable toolchain asset in its receipt.
    The source recipes and source offer use the same tag. The committed WebKit
    pin must pass the live advisory check and the existing Web release policy.
    If a run needs a retry, rerun all jobs so all payload and receipt
@@ -258,8 +262,8 @@ environment. Consumer pin promotion follows independent public-byte verification
    creates a rehearsal draft without a finalization receipt. Clear an
    abandoned rehearsal draft before staging that tag again.
 4. For an approved publication use `dry_run=false`. Attach one offline
-   `<asset>.sig` for every staged asset, including the manifest and
-   checksums. Run **Finalize signed release** with the Full staging run ID.
+   `<asset>.sig` for every staged asset, including the portable toolchain,
+   manifest and checksums. Run **Finalize signed release** with the Full staging run ID.
    Approve the protected finalization job. It checks the signatures and
    draft identity, publishes as a non-latest release and re-verifies the
    downloads without credentials.

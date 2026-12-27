@@ -5,7 +5,7 @@ The release manifest carries one ``install`` object per SDK archive (format 1). 
 consumer (crt-cli ``sdk install``) can bound extraction before it starts and prove afterwards that exactly the promised
 tree arrived:
 
-* ``root``: the single top-level directory the archive extracts to (``dev``); the consumer looks through exactly this one.
+* ``root``: the single top-level directory the archive extracts to (``dev`` or ``06-web``).
 * ``content_sha256``: SHA-256 of the compact JSON inventory, the same value as ``sdk_content_sha256`` of the toolchain
   provider (``tools/export_cli_toolchain.py``) and as the CLI's own inventory hash. The inventory lists files (SHA-256)
   and symlinks (link text) only, sorted component-wise and case-sensitively; directories and file modes are not part of
@@ -61,8 +61,11 @@ def content_sha256(items: list[list[str]]) -> str:
 def install_metadata(sdk: Path, archive_format: str) -> dict:
     """Metadata of an extracted SDK directory (named ``sdk.name`` in the archive)."""
     manifest = json.loads((sdk / "manifest.json").read_text(encoding="utf-8"))
-    profile_path = sdk / "share/crt/contracts/development.json"
-    profile = json.loads(profile_path.read_text(encoding="utf-8")).get("profile") if profile_path.is_file() else None
+    profiles = [sdk / f"share/crt/contracts/{name}.json" for name in ("development", "full")
+                if (sdk / f"share/crt/contracts/{name}.json").is_file()]
+    if len(profiles) > 1:
+        raise ValueError("SDK has both Development and Full profile sidecars")
+    profile = json.loads(profiles[0].read_text(encoding="utf-8")).get("profile") if profiles else None
     items = inventory(sdk)
     files = directories = symlinks = total = largest = longest = deepest = 0
     directories = 1  # the root itself

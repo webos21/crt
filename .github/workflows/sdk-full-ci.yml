@@ -21,6 +21,10 @@ on:
         description: Completed main CI run whose unpublished macOS and Windows artifacts to verify
         type: string
         default: ''
+      legacy_replay:
+        description: Replay a pre-install-contract CI run (never eligible for publication)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,6 +57,7 @@ jobs:
           SERIAL: ${{ inputs.serial }}
           TARGET: ${{ inputs.target }}
           REPLAY_RUN: ${{ inputs.replay_run }}
+          LEGACY_REPLAY: ${{ inputs.legacy_replay }}
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
@@ -71,8 +76,10 @@ jobs:
           attempt = os.environ['GITHUB_RUN_ATTEMPT']
           producer = os.environ['GITHUB_SHA']
           replay = os.environ['REPLAY_RUN']
+          legacy_replay = os.environ['LEGACY_REPLAY'] == 'true'
           require(bool(replay) == (selected == 'macos-windows'),
                   'macos-windows requires replay_run; it cannot build or publish')
+          require(not legacy_replay or bool(replay), 'legacy verification requires a replay_run')
           if replay:
               require(not final and serial == '1', 'only unpublished CI candidates can be replayed')
               repo = os.environ['GITHUB_REPOSITORY']
@@ -100,7 +107,7 @@ jobs:
           }
           hosts = []
           for host in selections.get(selected, (selected,)):
-              info = full.identity(host, serial, version)
+              info = full.identity(host, serial, version, cli_installable=not legacy_replay)
               tools = HOSTS[host]
               hosts.append({'host': host, 'os': tools['os'], 'tag': info['tag'],
                             'runner': tools['runner'], 'verify_runner': tools.get('verify_runner', tools['runner']),
@@ -272,6 +279,7 @@ jobs:
           fi
           cmake --preset "${TARGET_OS}-host-ninja-debug" -B out/f \
             -DCMAKE_BUILD_TYPE=Release -DCRT_WEB_JOBS=2 \
+            -DCRT_FULL_SDK_CLI_INSTALLABLE=ON \
             -DCRT_RELEASE_TAG="$VERSION" -DCRT_RELEASE_DOWNLOAD_TAG="$TAG"
           if [ "$TARGET" = windows-arm64 ]; then
             python -c 'import mmap; print(f"Windows page size: {mmap.PAGESIZE}, allocation granularity: {mmap.ALLOCATIONGRANULARITY}")'
@@ -390,12 +398,15 @@ jobs:
           PRODUCER_SHA: ${{ needs.plan.outputs.producer_sha }}
           ARTIFACT_RUN: ${{ needs.plan.outputs.artifact_run }}
           ARTIFACT_ATTEMPT: ${{ needs.plan.outputs.artifact_attempt }}
+          LEGACY_REPLAY: ${{ inputs.legacy_replay }}
         run: |
           set -euo pipefail
+          mode=()
+          if [ "$LEGACY_REPLAY" != true ]; then mode+=(--cli-installable); fi
           python tools/ci_full_sdk.py verify --host "$HOST" --version "$VERSION" --serial "$SERIAL" \
             --commit "$PRODUCER_SHA" --run-id "$ARTIFACT_RUN" --attempt "$ARTIFACT_ATTEMPT" \
             --assets "$RUNNER_TEMP/full-assets" --work "$RUNNER_TEMP/verify" \
-            --receipt "$RUNNER_TEMP/full-sdk-verification.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            --receipt "$RUNNER_TEMP/full-sdk-verification.json" "${mode[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the native qualification receipt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

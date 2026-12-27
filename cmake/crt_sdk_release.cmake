@@ -2,6 +2,7 @@ set(CRT_DEV_PREDECESSOR "" CACHE PATH "External plain 02-cxx for the Development
 set(CRT_DEV_WORK_ROOT "${CMAKE_BINARY_DIR}/development-sdk-work" CACHE PATH "Development SDK build work root")
 set(CRT_DEV_OUTPUT "${CRT_DIST_ROOT}/dev" CACHE PATH "Development SDK output (manifest remains 02-cxx)")
 set(CRT_RELEASE_OUTPUT_ROOT "${CMAKE_BINARY_DIR}/release" CACHE PATH "Local prepared release assets; never uploaded")
+option(CRT_FULL_SDK_CLI_INSTALLABLE "Require the portable toolchain contract and install metadata for Full release assets" OFF)
 if(Python3_Interpreter_FOUND)
   set(crt_dev_predecessor "${CRT_DEV_PREDECESSOR}")
   set(crt_dev_depends)
@@ -45,9 +46,13 @@ if(Python3_Interpreter_FOUND)
       --full-sdk "${crt_dev_predecessor}" --source-assets "${CRT_STAGE_SOURCE_ROOT}"
       --output-dir "${CRT_RELEASE_OUTPUT_ROOT}/dev"
     DEPENDS ${crt_dev_release_depends} VERBATIM USES_TERMINAL)
+  set(crt_full_install_args)
+  if(CRT_FULL_SDK_CLI_INSTALLABLE)
+    list(APPEND crt_full_install_args --cli-installable)
+  endif()
   add_custom_target(crt-full-release
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/crt_sdk_release.py"
-      --profile full --version "${CRT_RELEASE_TAG}" --download-tag "${CRT_EFFECTIVE_DOWNLOAD_TAG}"
+      --profile full ${crt_full_install_args} --version "${CRT_RELEASE_TAG}" --download-tag "${CRT_EFFECTIVE_DOWNLOAD_TAG}"
       --development-sdk "${CRT_DEV_OUTPUT}"
       --full-sdk "${crt_release_sdk}" --source-assets "${CRT_STAGE_SOURCE_ROOT}"
       --output-dir "${CRT_RELEASE_OUTPUT_ROOT}/full"
