@@ -447,6 +447,47 @@ not changed. This is verification of the binding and gates, not a new
 hosted run, public acceptance, or an installed CLI replay; those remain in
 SDK-02.4d and CLI P2.
 
+### macOS Full SDK CLI handoff preflight (SDK-02.4d)
+
+After [PR #103](https://github.com/webos21/crt/pull/103) merged at
+`4a35e1de`, tested the local SDK-02.4c macOS arm64 candidate above with
+the public CLI 0.6.0 executable (SHA-256
+`1ab879a5a180bf82be3e3128d6f5d46a0a2dd56b62934cafd7d92ce36fdc4f33`).
+The unpublished Full release manifest SHA-256 was
+`cdcc0302fa76a555c595dd7d3530759462770c3c299a1f37e6e500ac58b19927`.
+The archive and toolchain matched their manifest digests. Seatbelt denied
+network and access to both checkouts (including their build trees); the CLI,
+release assets, HOME and project lived in a scratch directory outside them.
+PATH was empty of tools; Xcode tool paths were supplied explicitly for builds.
+
+The pinned `sdk install` rejected Full both in an empty store and after
+Dev was installed: exit 1, missing `share/crt/contracts/development.json`
+and unsupported SDK stage (expected `02-cxx`). The public Dev SDK 0.6.0
+control installed, created a C++ project, built, tested and ran it. The
+failed Full attempt did not change the installed SDK list or the Dev
+project lock, and a subsequent build using that lock passed. Local evidence:
+`out/sdk-02-4d-macos/handoff-preflight.json` and per-command JSON logs.
+
+The installation and toolchain selection paths on `crt-cli` main
+(`77fa13bc4e411a4fc76a5eab326ca29b41544e2c`) still require the Dev
+profile. This is a CLI adoption blocker, not a reason to change the Full
+package to look like Dev. Complete
+[CLI P2-01/02](https://github.com/webos21/crt-cli/blob/77fa13bc4e411a4fc76a5eab326ca29b41544e2c/TODO.md)
+and replay a Full-capable CLI before closing the macOS handoff. Full install,
+selection, upper-runtime build/run and the later five-host release gate
+are not qualified by this preflight.
+
+On the same unpublished bytes, the source-built macOS CLI with P2-01
+changes (executable SHA-256
+`8bfc50d056c1ac60d2dc777f3b6d7187b8075692b269951d7944288ebec7b47c`)
+passed 23 local install/selection checks and 11 pinned HTTPS/reuse checks.
+It retained the public Dev lock and default, and ran a basic C++ application
+against the installed Full SDK. The CLI owns the candidate acceptance
+record; the local replay logs are under
+`out/sdk-02-4d-macos/p2-01-native-final/` and `p2-01-https-final/`.
+P2-02 upper-runtime applications, the five-host candidate and publication
+are still open.
+
 ## WebKit 2.54.2 source gate (2026-10-27)
 
 Starting CRT baseline: `2dfd37c`. The previous Windows/x64 candidate correctly
