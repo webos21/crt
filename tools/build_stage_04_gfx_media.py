@@ -2,6 +2,7 @@
 """Build an option-ON cumulative 04-gfx-media SDK from 03-gfx-simple."""
 
 import argparse
+from collections.abc import Iterable
 from contextlib import contextmanager
 import hashlib
 import json
@@ -198,7 +199,8 @@ def rewrite_stale_macho_rpaths(root: Path, old_root: Path, new_root: Path) -> No
 _SYSTEM_RPATH_PREFIXES = ("/usr/lib", "/System/", "/Library/Frameworks")
 
 
-def portable_macho_dependency_paths(root: Path, extra_roots: tuple[Path, ...] = ()) -> None:
+def portable_macho_dependency_paths(root: Path, extra_roots: tuple[Path, ...] = (),
+                                    *, paths: Iterable[Path] | None = None) -> None:
     """Make Mach-O dylib ids/dependencies installed under `root` relocatable.
 
     The curl/mbedTLS/zlib layer (Networking & Streaming Tranche 6) is built by
@@ -218,7 +220,7 @@ def portable_macho_dependency_paths(root: Path, extra_roots: tuple[Path, ...] = 
     def under_root(value: str) -> bool:
         return any(value == r or value.startswith(r + os.sep) for r in root_strs)
 
-    for path in root.rglob("*"):
+    for path in root.rglob("*") if paths is None else paths:
         if path.is_symlink() or not path.is_file():
             continue
         try:
@@ -268,7 +270,7 @@ def portable_macho_dependency_paths(root: Path, extra_roots: tuple[Path, ...] = 
                      str(path)], check=True)
 
 
-def remove_staged_absolute_elf_rpaths(root: Path) -> None:
+def remove_staged_absolute_elf_rpaths(root: Path, *, paths: Iterable[Path] | None = None) -> None:
     """Keep packaged ELF runtime paths relocatable."""
     # Installed executables (bin/curl from the Networking & Streaming curl
     # layer) come out of upstream's `make install` with only an absolute
@@ -276,14 +278,11 @@ def remove_staged_absolute_elf_rpaths(root: Path) -> None:
     # ELF counterpart of portable_macho_dependency_paths()'s bin/ handling.
     # Their libraries are always at ../lib.
     bin_dir = root / "bin"
-    if bin_dir.is_dir():
-        for path in bin_dir.iterdir():
-            if path.is_symlink() or not path.is_file():
-                continue
-            relocate_absolute_runtime_paths(path, "$ORIGIN/../lib")
-    for path in root.rglob("*"):
+    for path in root.rglob("*") if paths is None else paths:
         if path.is_symlink() or not path.is_file():
             continue
+        if path.parent == bin_dir:
+            relocate_absolute_runtime_paths(path, "$ORIGIN/../lib")
         remove_absolute_runtime_paths(path, require_origin=True)
 
 

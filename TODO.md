@@ -95,10 +95,9 @@ test the candidate in parallel; public editor acceptance follows the CLI release
 
 - [ ] **SDK-02.4** Deliver a CLI-installable Full SDK without changing the
   original, already-published assets.
-  - [ ] **SDK-02.4a** Ship the `full`/`06-web` sidecar, capabilities, and cJSON,
-    nlohmann/json and xz. Implemented by [PR #100](https://github.com/webos21/crt/pull/100);
-    the new artifacts still need native Full SDK verification on all five hosts,
-    including static/shared port checks and the header-only nlohmann/json check.
+  - [x] **SDK-02.4a** Qualify the Full profile and cJSON, nlohmann/json and xz
+    on all five hosts.
+    [Five-host qualification](docs/acceptance/release_qualification.md#full-profile-and-utility-port-qualification-sdk-024a).
   - [ ] **SDK-02.4b** Export the portable compile/startup/link and runtime
     contract for C/C++, GFX, Media, UI and Web, including shared-only libraries,
     OS prerequisites, worker locations, runtime resources and notices.

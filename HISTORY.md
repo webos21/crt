@@ -13,6 +13,20 @@ substantive update.
 
 ## 2026-12-26
 
+### Qualify the Full SDK profile and utility ports on five hosts (SDK-02.4a)
+
+The first Full CI assembly built the macOS and Windows archives but stopped
+on Linux after the utility port tests: the port installer tried to clean
+`WebProcess`'s ELF runtime path before the Web stage made it relocatable.
+Commit `cfd645e0` scopes binary and text relocation to newly installed utility
+files and retains the check against removing the only usable loader path.
+Both Linux architectures passed the new build and fresh native verification;
+the three unchanged macOS and Windows archives passed a separate fresh native
+replay. All five downloaded archives matched their receipts and contained
+the Full profile, cJSON, header-only nlohmann/json and liblzma.
+[Exact candidate identities and evidence](docs/acceptance/release_qualification.md#full-profile-and-utility-port-qualification-sdk-024a).
+The CLI toolchain and install metadata are separate gates; nothing was published.
+
 ### Publish the Full SDK 0.6.0 releases (SDK-02.3)
 
 Published `v0.6.0+full.<host>` for Linux x64 and arm64, macOS arm64 and Windows

@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Run the entire matrix or qualify one ARM64 target
+        description: Select the native hosts (macos-windows is for an artifact replay)
         type: choice
-        options: [all, linux-arm64, windows-arm64]
+        options: [all, linux, linux-arm64, windows-arm64, macos-windows]
         default: all
       release_candidate:
         description: Build the final SDK version for the protected release workflow
@@ -17,9 +17,14 @@ on:
         description: Host release tag serial for a final candidate
         type: string
         default: '1'
+      replay_run:
+        description: Completed main CI run whose unpublished macOS and Windows artifacts to verify
+        type: string
+        default: ''
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   plan:
@@ -29,11 +34,15 @@ jobs:
     outputs:
       version: ${{ steps.input.outputs.version }}
       hosts: ${{ steps.input.outputs.hosts }}
+      artifact_run: ${{ steps.input.outputs.artifact_run }}
+      artifact_attempt: ${{ steps.input.outputs.artifact_attempt }}
+      producer_sha: ${{ steps.input.outputs.producer_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check the committed WebKit pin against current advisories
+        if: inputs.replay_run == ''
         run: |
           python3 tools/check_webkit_security.py --recipe libcrtweb/third_party/webkit/recipe.json \
             --output "$RUNNER_TEMP/web-security.json"
@@ -43,12 +52,15 @@ jobs:
           FINAL_CANDIDATE: ${{ inputs.release_candidate }}
           SERIAL: ${{ inputs.serial }}
           TARGET: ${{ inputs.target }}
+          REPLAY_RUN: ${{ inputs.replay_run }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import json, os, sys
+          import json, os, subprocess, sys
           sys.path.insert(0, 'tools')
           import ci_full_sdk as full
           from crt_web_release import decide
+          from release_signing import number, require
           from ci_sdk_publish import HOSTS, SDK_VERSION
           from pathlib import Path
 
@@ -57,6 +69,22 @@ jobs:
           selected = os.environ['TARGET']
           run = os.environ['GITHUB_RUN_ID']
           attempt = os.environ['GITHUB_RUN_ATTEMPT']
+          producer = os.environ['GITHUB_SHA']
+          replay = os.environ['REPLAY_RUN']
+          require(bool(replay) == (selected == 'macos-windows'),
+                  'macos-windows requires replay_run; it cannot build or publish')
+          if replay:
+              require(not final and serial == '1', 'only unpublished CI candidates can be replayed')
+              repo = os.environ['GITHUB_REPOSITORY']
+              previous = json.loads(subprocess.check_output(
+                  ['gh', 'api', f'repos/{repo}/actions/runs/{number(replay, "replay run ID")}'], text=True))
+              require(previous['path'] == full.CI_PATH and previous['head_branch'] == 'main'
+                      and previous['head_repository']['full_name'] == repo
+                      and previous['event'] == 'workflow_dispatch' and previous['status'] == 'completed',
+                      'expected a completed Full SDK CI dispatch from this repository main')
+              run = str(previous['id'])
+              attempt = str(previous['run_attempt'])
+              producer = previous['head_sha']
           version = SDK_VERSION if final else f'{SDK_VERSION}-full.ci.{run}.{attempt}'
           if final:
               if selected != 'all':
@@ -65,8 +93,13 @@ jobs:
               decision = decide(full.crt_source_offer.load_config(full.ROOT), report)
               if not decision['public_release_allowed']:
                   sys.exit('Final Full SDK candidate refused: ' + '; '.join(decision['reasons']))
+          selections = {
+              'all': full.HOSTS,
+              'linux': tuple(host for host in full.HOSTS if host.startswith('linux-')),
+              'macos-windows': tuple(host for host in full.HOSTS if not host.startswith('linux-')),
+          }
           hosts = []
-          for host in full.HOSTS if selected == 'all' else (selected,):
+          for host in selections.get(selected, (selected,)):
               info = full.identity(host, serial, version)
               tools = HOSTS[host]
               hosts.append({'host': host, 'os': tools['os'], 'tag': info['tag'],
@@ -75,6 +108,9 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               print(f'version={version}', file=output)
               print('hosts=' + json.dumps(hosts, separators=(',', ':')), file=output)
+              print(f'artifact_run={run}', file=output)
+              print(f'artifact_attempt={attempt}', file=output)
+              print(f'producer_sha={producer}', file=output)
           PY
       - name: Keep the advisory preflight report
         if: always()
@@ -88,6 +124,7 @@ jobs:
   package:
     name: Build 06-web (${{ matrix.host }})
     needs: plan
+    if: inputs.replay_run == ''
     strategy:
       fail-fast: false
       matrix:
@@ -304,6 +341,7 @@ jobs:
   verify:
     name: Verify extracted 06-web (${{ matrix.host }})
     needs: [plan, package]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (inputs.replay_run != '' || needs.package.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
@@ -313,6 +351,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.plan.outputs.producer_sha }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -338,18 +377,23 @@ jobs:
           }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: full-sdk-assets-${{ matrix.host }}-${{ github.run_attempt }}
+          name: full-sdk-assets-${{ matrix.host }}-${{ needs.plan.outputs.artifact_attempt }}
           path: ${{ runner.temp }}/full-assets
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.plan.outputs.artifact_run }}
       - name: Verify source correspondence, extracted identity and native execution
         shell: bash
         env:
           HOST: ${{ matrix.host }}
           VERSION: ${{ needs.plan.outputs.version }}
           SERIAL: ${{ inputs.serial }}
+          PRODUCER_SHA: ${{ needs.plan.outputs.producer_sha }}
+          ARTIFACT_RUN: ${{ needs.plan.outputs.artifact_run }}
+          ARTIFACT_ATTEMPT: ${{ needs.plan.outputs.artifact_attempt }}
         run: |
           set -euo pipefail
           python tools/ci_full_sdk.py verify --host "$HOST" --version "$VERSION" --serial "$SERIAL" \
-            --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --commit "$PRODUCER_SHA" --run-id "$ARTIFACT_RUN" --attempt "$ARTIFACT_ATTEMPT" \
             --assets "$RUNNER_TEMP/full-assets" --work "$RUNNER_TEMP/verify" \
             --receipt "$RUNNER_TEMP/full-sdk-verification.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
