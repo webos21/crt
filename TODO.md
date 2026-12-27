@@ -114,6 +114,9 @@ test the candidate in parallel; public editor acceptance follows the CLI release
     x64/arm64 on fresh runners with only the installed SDK and declared host
     prerequisites. Stage, sign, publish under a new serial, and verify the
     public bytes.
+    [macOS handoff preflight](docs/acceptance/release_qualification.md#macos-full-sdk-cli-handoff-preflight-sdk-024d):
+    CLI P2-01 candidate installation/selection passed on the same SDK;
+    P2-02 upper-runtime workflow remains.
   - [ ] **SDK-02.4e** Close the Full-specific D6-03, D7-02 and SDK-03 handoff
     against P2's public CLI/SDK record and VF06's installed-VSIX evidence.
     Record only the exact native combinations that passed.
