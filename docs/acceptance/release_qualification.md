@@ -488,6 +488,26 @@ record; the local replay logs are under
 P2-02 upper-runtime applications, the five-host candidate and publication
 are still open.
 
+On the merged P2-01 CLI, the first macOS P2-02 replay used the same pinned
+candidate and both source trees were hidden. The shared GFX software-frame
+and Media decode apps, static/shared core UI, and shared Web C API version
+probe passed. The CLI still needs the Full component link policies: static
+GFX/Media, both Skia linkage cases, and the packaged WebView did not build.
+The Web C API probe did not start workers. See the
+[CLI acceptance record](https://github.com/webos21/crt-cli/blob/22e55407575a57b6d63422a2d037e559e84316da/docs/acceptance/sdk_install_acceptance.md#full-sdk-application-preflight-macosarm64-p2-02)
+for the native command results and required follow-up. This is a consumer
+gap, not a change to the SDK-02.4b producer contract; SDK-02.4d stays open.
+
+The CLI component/Web runtime implementation was then replayed against the
+same macOS archive and contract, without repacking. Static and shared GFX,
+Media, Skia and core UI passed. The installed-CLI WebView app used the
+packaged host, worker layout and font configuration and passed HTML,
+JavaScript and pixel checks. The public Dev 0.6.0 control also retained its
+default selection and lock. See
+[CLI replay evidence](https://github.com/webos21/crt-cli/blob/22e55407575a57b6d63422a2d037e559e84316da/docs/acceptance/sdk_install_acceptance.md#component-and-web-runtime-replay).
+This closes the macOS upper-runtime app gap above, not the remaining CLI
+recovery and hosted qualification or Full release gate.
+
 ## WebKit 2.54.2 source gate (2026-10-27)
 
 Starting CRT baseline: `2dfd37c`. The previous Windows/x64 candidate correctly
