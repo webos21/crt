@@ -103,11 +103,12 @@ test the candidate in parallel; public editor acceptance follows the CLI release
     OS prerequisites, worker locations, runtime resources and notices.
     This is the Full-stage producer scope of D5-01 through D5-03 and D6-01.
     [Contract and replay](docs/acceptance/release_qualification.md#full-portable-toolchain-contract-sdk-024b).
-  - [ ] **SDK-02.4c** Bind the archive, Full profile and toolchain contract in
+  - [x] **SDK-02.4c** Bind the archive, Full profile and toolchain contract in
     the release install metadata. Require them for a CLI-installable Full
     candidate and reject missing, mismatched or tampered inputs in the
     distribution and fresh-runner gates; keep Dev and the original Full
     release distinct.
+    [Install binding verification](docs/acceptance/release_qualification.md#full-release-install-binding-sdk-024c).
   - [ ] **SDK-02.4d** Pass the macOS candidate handoff with CLI P2-01/02, then
     qualify the exact SDK artifacts on Linux x64/arm64, macOS arm64 and Windows
     x64/arm64 on fresh runners with only the installed SDK and declared host

@@ -2,6 +2,7 @@
 """Assemble local Development or Full SDK release assets. Never upload."""
 import argparse
 import json
+import lzma
 import os
 from pathlib import Path
 import shutil
@@ -9,8 +10,11 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import zipfile
 
+import ci_sdk_release as verify
 import crt_dev_profile as dev
+import crt_full_sdk_install as full_install
 import crt_macho
 import crt_sdk_install_metadata as install_metadata
 import prepare_release_assets as release
@@ -72,6 +76,7 @@ def check_full_source(full, source_assets):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", required=True, choices=("dev", "full"))
+    parser.add_argument("--cli-installable", action="store_true", help="require install metadata for a Full SDK candidate")
     parser.add_argument("--version", required=True)
     parser.add_argument("--download-tag", help="Git tag serving stage sources (default: SDK version)")
     parser.add_argument("--development-sdk", required=True, type=Path)
@@ -79,6 +84,8 @@ def main(argv=None):
     parser.add_argument("--source-assets", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     args = parser.parse_args(argv)
+    if args.cli_installable and args.profile != "full":
+        parser.error("--cli-installable applies only to Full SDK candidates")
     release.validate_version(args.version)  # reject the local 'development' tag first
     args.download_tag = release.validate_download_tag(args.version, args.download_tag)
     dirty = subprocess.check_output(["git", "-C", str(ROOT), "status", "--porcelain"], text=True).strip()
@@ -118,10 +125,47 @@ def toolchain_contract(extracted, archive, install):
         raise release.ReleaseError("toolchain contract identity differs from the archive's install metadata")
     if "external_os_sdk" in document:
         raise release.ReleaseError("toolchain contract names a machine path; it must be portable")
-    check_linux_c_provider(extracted, contract, document)
-    check_windows_c_provider(extracted, contract, document)
-    check_macos_deployment_target(extracted, document)
+    if install.get("profile") != "full":
+        check_linux_c_provider(extracted, contract, document)
+        check_windows_c_provider(extracted, contract, document)
+        check_macos_deployment_target(extracted, document)
     return contract
+
+
+def attach_full_install(output, manifest):
+    """Add the contract only after checking the final archive, not the build directory."""
+    archives = [entry for entry in manifest["assets"] if entry["kind"] == "sdk"]
+    if len(archives) != 1 or archives[0].get("stage") != full_install.STAGE:
+        raise release.ReleaseError("CLI-installable Full SDK requires one 06-web archive")
+    entry = archives[0]
+    archive = output / entry["name"]
+    full_install.check_asset(archive, entry)
+    # Keep the Windows extraction path short; the SDK includes deep headers.
+    with tempfile.TemporaryDirectory(prefix="crt-fi-") as temp:
+        problems = verify.Problems()
+        if not verify.extract(archive, Path(temp), full_install.STAGE, problems,
+                              max_entries=full_install.MAX_ENTRIES, max_bytes=full_install.MAX_BYTES,
+                              max_file_bytes=full_install.MAX_FILE_BYTES):
+            raise release.ReleaseError("Full SDK extraction failed: " + "; ".join(problems))
+        sdk = Path(temp) / full_install.STAGE
+        run([sys.executable, ROOT / "tools/verify_dist.py", "--dist", sdk, "--stage", full_install.STAGE,
+             "--profile", "full"])
+        install = install_metadata.install_metadata(sdk, full_install.archive_format(archive.name))
+        install["profile_sidecar"] = full_install.profile_pin(sdk)
+        contract = toolchain_contract(sdk, archive, install)
+        entry.update(install=install, contract=contract.name)
+        manifest.update(profile="full", target=manifest["host"], source_commit=manifest["commit"])
+        manifest["assets"].append({"name": contract.name, "kind": full_install.CONTRACT_KIND,
+                                   "size": contract.stat().st_size, "sha256": dev.digest(contract)})
+        full_install.verify_tree(sdk, manifest, archive.name, contract)
+    manifest["assets"].sort(key=lambda asset: asset["name"])
+    target = manifest["target"]
+    os_name, arch = target["os"], target["arch"]
+    (output / release.checksum_file_name(os_name, arch)).write_text(
+        release.format_sha256sums([(asset["name"], asset["sha256"]) for asset in manifest["assets"]]),
+        encoding="utf-8", newline="\n")
+    (output / f"release-manifest-{os_name}-{arch}.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def version_tuple(text):
@@ -247,9 +291,11 @@ def assemble(args, development, full):
         with tempfile.TemporaryDirectory(prefix="crt full release ") as temp:
             canonical = Path(temp) / "06-web"
             shutil.copytree(full, canonical, symlinks=True)
-            release.prepare(args.source_assets.parent / "dist", args.version, args.output_dir,
-                            ("06-web",), {"06-web": canonical}, args.source_assets, False, False,
-                            download_tag=args.download_tag)
+            manifest = release.prepare(args.source_assets.parent / "dist", args.version, args.output_dir,
+                                       ("06-web",), {"06-web": canonical}, args.source_assets, False, False,
+                                       download_tag=args.download_tag)
+        if getattr(args, "cli_installable", False):
+            attach_full_install(args.output_dir, manifest)
     else:
         # Reuse the ordinary recipe/asset gate without pretending dev is a
         # cumulative stage or weakening the Full 02-cxx/06-web release gates.
@@ -287,6 +333,7 @@ def assemble(args, development, full):
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (release.ReleaseError, OSError, ValueError, KeyError, tarfile.TarError) as error:
+    except (release.ReleaseError, OSError, ValueError, KeyError, tarfile.TarError,
+            lzma.LZMAError, zipfile.BadZipFile) as error:
         print(f"crt-sdk-release: {error}", file=sys.stderr)
         sys.exit(1)

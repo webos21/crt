@@ -422,6 +422,31 @@ This closes the producer contract export. Archived release metadata,
 installed CLI replay, fresh native qualification and publication still belong
 to SDK-02.4c/4d and CLI P2.
 
+### Full release install binding (SDK-02.4c)
+
+Replayed the collector and fresh-extraction verifier on macOS arm64 with a
+local copy of the SDK-02.4a archive and source assets from run `51898035498`
+(`109c8249bd35346367ae73ed312a73be98c64145`). The archive SHA-256 stayed
+`8610678ca08c08d73013bdeee7ed5d3b116d1e6b7d0688dc15320b4a23d5fa7f`.
+The manifest and SHA256SUMS now identify the toolchain asset in the local
+copy. Re-extraction matched 4,127 entries and all three receipt identities:
+
+| Binding | SHA-256 |
+| --- | --- |
+| Extracted content | `04cb5e68488aaa6919a53621eab990731a7efc095c877c194a94f2fc53aad06e` |
+| `share/crt/contracts/full.json` | `5e384e432e8f231d70997fd8b98974ab3fec07dd28357358bebb30cb5f9e8960` |
+| Portable toolchain asset | `39d94fd2e9b6c61f81b2c6d414c0b2c84f283cb71570a7adcb49ca610a2292fb` |
+
+The verifier passed the rebuilt CRTUI render and Web browser/worker audit
+with no owned Web processes left running. The local manifest, contract and
+verification receipt are under `out/sdk-02-4c/`. Offline tests reject
+missing assets, legacy/Dev identities, wrong extraction metadata, changed
+profile bytes, changed or mismatched toolchain contents and receipts without
+the install binding. The originally published Full and Dev assets were
+not changed. This is verification of the binding and gates, not a new
+hosted run, public acceptance, or an installed CLI replay; those remain in
+SDK-02.4d and CLI P2.
+
 ## WebKit 2.54.2 source gate (2026-10-27)
 
 Starting CRT baseline: `2dfd37c`. The previous Windows/x64 candidate correctly

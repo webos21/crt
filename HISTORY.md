@@ -11,6 +11,17 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-27
+
+### Bind Full SDK install metadata to the archive and toolchain (SDK-02.4c)
+
+New Full SDK CI candidates export their portable toolchain from the final
+archive and pin it with the Full profile and extracted content identity.
+The fresh-runner verifier rejects incomplete or mismatched inputs before
+native UI/Web tests, and protected staging checks the binding in the CI
+receipt. The Dev metadata and original Full archives are unchanged.
+[Local macOS evidence and release boundary](docs/acceptance/release_qualification.md#full-release-install-binding-sdk-024c).
+
 ## 2026-12-26
 
 ### Export the portable Full SDK toolchain contract (SDK-02.4b)

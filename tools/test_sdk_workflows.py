@@ -214,6 +214,7 @@ class FullSdkWorkflowRulesTest(unittest.TestCase):
         self.assertNotRegex(triggers, r'(?m)^  (push|pull_request|schedule|workflow_run):')
         self.assertNotRegex(ci, r'(?m)^\s+(actions|contents|packages|id-token|attestations):\s*write')
         self.assertIn('--target crt-full-release', ci)
+        self.assertIn('-DCRT_FULL_SDK_CLI_INSTALLABLE=ON', ci)
         verify = ci.split('\n  verify:\n', 1)[1]
         self.assertIn('needs: [plan, package]', verify)
         self.assertIn('name: full-sdk-assets-${{ matrix.host }}-${{ needs.plan.outputs.artifact_attempt }}', verify)
@@ -221,6 +222,8 @@ class FullSdkWorkflowRulesTest(unittest.TestCase):
         self.assertIn('ref: ${{ needs.plan.outputs.producer_sha }}', verify)
         self.assertIn('--commit "$PRODUCER_SHA" --run-id "$ARTIFACT_RUN" --attempt "$ARTIFACT_ATTEMPT"', verify)
         self.assertIn('tools/ci_full_sdk.py verify', verify)
+        self.assertIn('mode+=(--cli-installable)', verify)
+        self.assertIn('legacy verification requires a replay_run', ci)
 
     def test_full_sdk_ci_has_linux_build_and_macos_windows_replay_modes(self):
         ci = (ROOT / '.github/workflows/sdk-full-ci.yml').read_text(encoding='utf-8')

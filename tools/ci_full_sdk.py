@@ -16,6 +16,7 @@ import zipfile
 import ci_sdk_publish as sdk_publish
 import ci_sdk_release as sdk_verify
 from crt_dev_profile import SIDECAR
+import crt_full_sdk_install as full_install
 import crt_pe
 import crt_source_offer
 import prepare_release_assets as release
@@ -34,7 +35,7 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def identity(host, serial, version):
+def identity(host, serial, version, *, cli_installable=False):
     signing.require(host in HOSTS, "unsupported native Full SDK host")
     dev = sdk_publish.names(host, serial)
     release.validate_version(version)
@@ -43,18 +44,24 @@ def identity(host, serial, version):
     tag = dev["tag"].replace("+", "+full.", 1) if version == dev["version"] else version
     release.validate_download_tag(version, tag)
     os_name, arch = dev["os"], dev["arch"]
-    return {
+    result = {
         "host": host, "version": version, "tag": tag, "target": {"os": os_name, "arch": arch},
         "archive": release.archive_base_name(version, os_name, arch, STAGE) + release.archive_suffix(os_name),
         "manifest": f"release-manifest-{os_name}-{arch}.json",
         "sums": release.checksum_file_name(os_name, arch),
     }
+    if cli_installable:
+        signing.require(version != "v0.6.0" or str(serial) != "1",
+                        "CLI-installable Full SDK must use a new serial, not the original public tag")
+        result["contract"] = full_install.contract_name(result["archive"])
+    return result
 
 
 def expected_assets(info):
     version, os_name = info["version"], info["target"]["os"]
     return {
         info["archive"]: "sdk",
+        **({info["contract"]: full_install.CONTRACT_KIND} if "contract" in info else {}),
         crt_source_offer.bundle_name(version): "corresponding-source",
         **{f"crt-{version}-{os_name}-{stage}-source.tar.xz": "stage-source" for stage in SOURCE_STAGES},
     }
@@ -81,6 +88,11 @@ def byte_inventory(assets, info, commit):
     sdk = entries[info["archive"]]
     signing.require(sdk.get("stage") == STAGE and all(sdk.get(key) == value for key, value in info["target"].items()),
                     "release manifest must identify one native 06-web SDK")
+    if "contract" in info:
+        full_install.describe(manifest, info["archive"])
+    else:
+        signing.require(manifest.get("profile") is None and "contract" not in sdk and "install" not in sdk,
+                        "legacy Full SDK cannot carry CLI install metadata")
     problems = sdk_verify.Problems()
     sums = sdk_verify.parse_sums(paths[info["sums"]], problems)
     signing.require(not problems and sums.keys() == kinds.keys(), "SHA256SUMS differs from the asset set")
@@ -220,16 +232,26 @@ def native_smoke(sdk, work, target):
 
 def build_receipt(args):
     commit = sdk_publish.require_commit(args.commit)
-    info = identity(args.host, args.serial, args.version)
+    info = identity(args.host, args.serial, args.version, cli_installable=getattr(args, "cli_installable", False))
     files = byte_inventory(args.assets, info, commit)
+    bounds = {"max_entries": full_install.MAX_ENTRIES, "max_bytes": full_install.MAX_BYTES,
+              "max_file_bytes": full_install.MAX_FILE_BYTES}
+    if "contract" in info:
+        manifest = read_json(args.assets / info["manifest"])
+        install, _ = full_install.describe(manifest, info["archive"])
+        bounds.update(max_entries=install["entries"], max_bytes=install["uncompressed_bytes"],
+                      max_file_bytes=install["max_file_bytes"])
     args.work.mkdir(parents=True)
     problems = sdk_verify.Problems()
-    signing.require(sdk_verify.extract(args.assets / info["archive"], args.work, STAGE, problems,
-                                       max_entries=100000, max_bytes=8 << 30, max_file_bytes=2 << 30),
+    signing.require(sdk_verify.extract(args.assets / info["archive"], args.work, STAGE, problems, **bounds),
                     "Full SDK extraction failed: " + "; ".join(problems))
     sdk = args.work / STAGE
-    verify_extracted(sdk, args.assets, info, commit)
     inventory = sdk_verify.inventory(sdk)
+    binding = {}
+    if "contract" in info:
+        binding["install_binding"] = full_install.verify_tree(
+            sdk, manifest, info["archive"], args.assets / info["contract"], inventory)
+    verify_extracted(sdk, args.assets, info, commit)
     if info["target"] == {"os": "windows", "arch": "aarch64"}:
         inventory["arm64_pe_images"] = windows_arm64_images(sdk)
         print(f"Windows ARM64 PE images: {inventory['arm64_pe_images']}")
@@ -238,7 +260,7 @@ def build_receipt(args):
         "format": 1, "profile": "full", "stage": STAGE, "identity": info, "commit": commit,
         "run_id": signing.number(args.run_id, "CI run ID"),
         "attempt": signing.number(args.attempt, "CI attempt"),
-        "native_checks": NATIVE_CHECKS, "assets": files, **inventory,
+        "native_checks": NATIVE_CHECKS, "assets": files, **inventory, **binding,
     }
     with args.receipt.open("x", encoding="utf-8") as stream:
         json.dump(receipt, stream, indent=2)
@@ -273,7 +295,7 @@ def artifact_ids(repo, run_id):
 
 
 def publication_inputs(args):
-    info = identity(args.host, args.serial, sdk_publish.SDK_VERSION)
+    info = identity(args.host, args.serial, sdk_publish.SDK_VERSION, cli_installable=True)
     commit, attempt, ids = artifact_ids(args.repo, args.ci_run)
     subprocess.run(["git", "merge-base", "--is-ancestor", commit, "refs/remotes/origin/main"],
                    cwd=ROOT, check=True)
@@ -311,6 +333,14 @@ def read_receipt(directory, info, commit, run_id, attempt):
     signing.require(all(receipt.get(key) == value for key, value in fixed.items())
                     and signing.SHA.fullmatch(receipt.get("content_sha256", "")),
                     "receipt must describe the final Full SDK and both native checks for this CI attempt")
+    if "contract" in info:
+        binding = receipt.get("install_binding", {})
+        signing.require(isinstance(binding, dict) and binding.get("content_sha256") == receipt["content_sha256"]
+                        and signing.SHA.fullmatch(str(binding.get("profile_sha256")))
+                        and signing.SHA.fullmatch(str(binding.get("toolchain_sha256")))
+                        and binding["toolchain_sha256"] == receipt.get("assets", {}).get(
+                            info["contract"], {}).get("sha256"),
+                        "receipt is missing the qualified Full SDK install binding")
     return receipt
 
 
@@ -322,6 +352,12 @@ def stage_draft(args):
     receipt = read_receipt(args.verified, info, commit, args.ci_run, attempt)
     files = byte_inventory(args.assets, info, commit)
     signing.require(receipt["assets"] == files, "downloaded release bytes differ from the qualified CI receipt")
+    if "contract" in info:
+        manifest = read_json(args.assets / info["manifest"])
+        install, contract = full_install.describe(manifest, info["archive"])
+        signing.require(receipt["install_binding"] == {
+            "content_sha256": install["content_sha256"], "profile_sha256": install["profile_sidecar"]["sha256"],
+            "toolchain_sha256": contract["sha256"]}, "qualified CI install binding differs from the release manifest")
     signing.require(sdk_publish.gh("release", "view", info["tag"], "--repo", args.repo, check=False).returncode != 0,
                     "release already exists; choose an unused serial and qualify it in CI")
     tag, target = info["tag"], info["target"]
@@ -353,6 +389,7 @@ def main(argv=None):
         command.add_argument("--commit", required=True)
         command.add_argument("--attempt", required=True, type=int)
     verify.add_argument("--version", required=True)
+    verify.add_argument("--cli-installable", action="store_true", help="require archive/profile/toolchain binding")
     verify.add_argument("--run-id", required=True)
     for command in (plan, stage):
         command.add_argument("--repo", required=True)

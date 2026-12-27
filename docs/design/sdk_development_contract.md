@@ -365,7 +365,9 @@ inventory of files (SHA-256) and symlinks (link text), sorted component-wise and
 are not part of the identity. The metadata is not a signature. A consumer pins the manifest's digest, takes the archive
 digest and size from it, bounds extraction by the numbers before starting, and proves afterwards that exactly this tree
 arrived (`crt-cli sdk install --release-manifest`). Format changes bump `format`; consumers refuse unknown formats.
-Only the Development profile emits it so far; Full stage archives are not installable by the CLI yet.
+Development SDK metadata keeps this form. The original published Full SDK
+archives do not carry it; new Full candidates use the binding below. This
+does not make the current Dev-only CLI accept a Full archive.
 On Windows the Development archive is a zip and the xz runtime is `bin/liblzma-5.dll` with the import libraries `lib/lzma.lib`/`lib/liblzma.dll.a` ("lzma" link name).
 
 #### Portable toolchain contract (CRT 3.1, Stage 2)
@@ -453,6 +455,30 @@ and CLI parsing are separate increments (SDK-02.4c and CLI P2).
   The SDK bundles no trusted CA; supply explicit CA input to use HTTPS.
   Never use the private worker DLL directory as a generic SDK link or DLL
   search path outside the two Web launch cases.
+
+#### Full release install binding (SDK-02.4c)
+
+An installation candidate uses the existing Full release manifest with
+`profile: full`, `target` and `source_commit` declared explicitly. Its
+single native SDK asset is a `06-web/` archive. That asset's format-1
+`install` object records its extraction counts, bounds and content SHA-256
+plus `profile_sidecar: {path, sha256}` for `share/crt/contracts/full.json`.
+The same asset's `contract` names the separate
+`crt-<version>-<os>-<arch>-06-web-toolchain.json` asset. The release manifest
+and SHA256SUMS cover the archive and toolchain bytes; the unpacked profile
+and the toolchain inventory must agree with the extracted content identity.
+
+Export is opt-in for local producers via `CRT_FULL_SDK_CLI_INSTALLABLE=ON`
+(`crt-full-release`). The producer verifies the extracted archive, not the
+build tree. Full SDK CI enables this mode for every new build and a fresh
+runner verifies its asset set, extracts it with declared bounds under
+independent caps, recomputes its identity and verifies the profile and
+toolchain before running the native UI/Web gates. The protected release
+workflow requires a matching installation binding in the qualification
+receipt as well as identical asset bytes. The original Full stays a
+standalone archive; missing metadata cannot promote it to a CLI candidate.
+The Dev `dev/` root and manifest are unchanged. CLI adoption and publication
+under a new serial follow separately.
 
 #### SDK input to the editor workflow
 
