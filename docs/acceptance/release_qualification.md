@@ -505,8 +505,18 @@ packaged host, worker layout and font configuration and passed HTML,
 JavaScript and pixel checks. The public Dev 0.6.0 control also retained its
 default selection and lock. See
 [CLI replay evidence](https://github.com/webos21/crt-cli/blob/22e55407575a57b6d63422a2d037e559e84316da/docs/acceptance/sdk_install_acceptance.md#component-and-web-runtime-replay).
-This closes the macOS upper-runtime app gap above, not the remaining CLI
-recovery and hosted qualification or Full release gate.
+This closes the macOS upper-runtime app gap above.
+
+The [CLI P2-02 candidate closeout](https://github.com/webos21/crt-cli/blob/057ca3cce04e46dd4656750da17b6df558a67a6d/docs/acceptance/sdk_install_acceptance.md#full-sdk-native-application-and-recovery-replay-p2-02-closeout)
+reused the Linux and Windows archives from SDK-02.4a. The hosted
+[initial run](https://github.com/webos21/crt-cli/actions/runs/52197406339)
+and [Windows Web follow-up](https://github.com/webos21/crt-cli/actions/runs/52208199850)
+together passed ten app/linkage cases and two forced install/build
+recovery cases per Linux x64/arm64 and Windows x64/arm64 host. Windows Web
+C API and WebView passed after correcting the test's path comparison; the
+CLI, SDK archive, extracted content and toolchain bytes did not change.
+This completes the CLI's candidate handoff, not native qualification of
+one final five-host release or its signing and publication.
 
 ## WebKit 2.54.2 source gate (2026-10-27)
 

@@ -116,8 +116,9 @@ test the candidate in parallel; public editor acceptance follows the CLI release
     public bytes.
     [macOS handoff preflight](docs/acceptance/release_qualification.md#macos-full-sdk-cli-handoff-preflight-sdk-024d):
     macOS CLI installation/selection and upper-runtime apps passed on the
-    same SDK. The remaining CLI recovery and fresh native release matrix
-    are still open.
+    same SDK. CLI P2-02 also passed existing Linux/Windows candidates,
+    including forced install/build recovery. The fresh native release
+    matrix, signing and publication are still open.
   - [ ] **SDK-02.4e** Close the Full-specific D6-03, D7-02 and SDK-03 handoff
     against P2's public CLI/SDK record and VF06's installed-VSIX evidence.
     Record only the exact native combinations that passed.
