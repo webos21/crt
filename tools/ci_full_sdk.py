@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Verify native Full SDK CI artifacts and stage a protected release draft."""
 import argparse
+from dataclasses import dataclass
+import hashlib
+import io
 import json
 import lzma
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
-import tempfile
 import zipfile
 
 import ci_sdk_publish as sdk_publish
@@ -29,6 +32,17 @@ HOSTS = ("linux-x64", "linux-arm64", "macos-arm64", "windows-x64", "windows-arm6
 CI_PATH = ".github/workflows/sdk-full-ci.yml"
 RECEIPT = "full-sdk-verification.json"
 NATIVE_CHECKS = ["crtui-render", "crtweb-browser"]
+MAX_RECEIPT_BYTES = 1024 * 1024
+ARTIFACT_NAME = re.compile(r"full-sdk-(assets|verified)-(" + "|".join(HOSTS) + r")-([1-9][0-9]{0,2})")
+
+
+@dataclass(frozen=True)
+class ArtifactPair:
+    producer_attempt: int
+    verification_attempt: int
+    assets_id: int
+    verified_id: int
+    verified_sha256: str
 
 
 def read_json(path):
@@ -269,40 +283,109 @@ def build_receipt(args):
     print(f"Full SDK content SHA-256: {receipt['content_sha256']}")
 
 
-def artifact_ids(repo, run_id):
-    run_id = signing.number(run_id, "CI run ID")
-    run = signing.api(repo, f"actions/runs/{run_id}")
+def trusted_run(run, repo, run_id):
     path, _, ref = run["path"].partition("@")
     signing.require(run["id"] == run_id and path == CI_PATH and ref in ("", "main", "refs/heads/main")
                     and run["head_repository"]["full_name"] == repo and run["head_branch"] == "main"
-                    and run["event"] == "workflow_dispatch" and run["status"] == "completed"
-                    and run["conclusion"] == "success",
-                    "expected a successful Full SDK CI dispatch from this repository's main")
-    attempt = signing.number(run["run_attempt"], "CI attempt")
-    wanted = {f"full-sdk-{kind}-{host}-{attempt}" for host in HOSTS for kind in ("assets", "verified")}
+                    and run["event"] == "workflow_dispatch",
+                    "expected a Full SDK CI dispatch from this repository's main")
+    return sdk_publish.require_commit(run["head_sha"])
+
+
+def download_receipt(repo, artifact_id, artifact):
+    size = signing.number(artifact["size_in_bytes"], "verification artifact byte count")
+    digest = artifact["digest"]
+    signing.require(size <= MAX_RECEIPT_BYTES and re.fullmatch(r"sha256:[0-9a-f]{64}", str(digest)),
+                    "invalid verification artifact size or digest")
+    data = signing.gh("api", f"repos/{repo}/actions/artifacts/{artifact_id}/zip")
+    signing.require(len(data) == size and "sha256:" + hashlib.sha256(data).hexdigest() == digest,
+                    "verification artifact bytes differ from the GitHub digest")
+    with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+        signing.require(bundle.namelist() == [RECEIPT], "missing or unexpected Full SDK verification receipt")
+        info = bundle.getinfo(RECEIPT)
+        signing.require(0 < info.file_size <= MAX_RECEIPT_BYTES and not (info.flag_bits & 1),
+                        "invalid Full SDK verification receipt ZIP entry")
+        raw = bundle.read(info)
+    return json.loads(raw.decode("utf-8")), hashlib.sha256(raw).hexdigest()
+
+
+def qualified_artifacts(repo, run_id, serial, ci_attempt=None):
+    run_id = signing.number(run_id, "CI run ID")
+    run = signing.api(repo, f"actions/runs/{run_id}")
+    commit = trusted_run(run, repo, run_id)
+    latest = signing.number(run["run_attempt"], "latest CI attempt")
+    attempt = signing.number(ci_attempt, "qualification CI attempt") if ci_attempt is not None else latest
+    signing.require(attempt <= latest, "qualification CI attempt does not exist")
+    qualified = run if attempt == latest else signing.api(repo, f"actions/runs/{run_id}/attempts/{attempt}")
+    signing.require(trusted_run(qualified, repo, run_id) == commit and qualified["run_attempt"] == attempt
+                    and qualified["status"] == "completed" and qualified["conclusion"] == "success",
+                    "expected a successful Full SDK CI qualification attempt at the same producer commit")
+
     pages = signing.api(repo, f"actions/runs/{run_id}/artifacts?per_page=100", "--paginate", "--slurp")
-    ids = {}
+    catalog, ids = {}, set()
     for page in pages:
         for item in page["artifacts"]:
-            name = item["name"]
-            if name not in wanted:
+            match = ARTIFACT_NAME.fullmatch(item["name"])
+            if not match:
                 continue
-            signing.require(name not in ids and not item["expired"], f"{name}: duplicate or expired artifact")
-            ids[name] = signing.number(item["id"], "artifact ID")
-    signing.require(ids.keys() == wanted, "the latest attempt needs payload and verification artifacts for every Full SDK target")
-    signing.require(len(set(ids.values())) == len(ids), "duplicate Full SDK CI artifact ID")
-    return sdk_publish.require_commit(run["head_sha"]), attempt, ids
+            kind, host, number = match.groups()
+            number = int(number)
+            if number > attempt:
+                continue
+            key = kind, host, number
+            artifact_id = signing.number(item["id"], "artifact ID")
+            signing.require(key not in catalog and artifact_id not in ids, "duplicate Full SDK CI artifact name or ID")
+            ids.add(artifact_id)
+            catalog[key] = artifact_id, item
+
+    def available(kind, host, number):
+        name = f"full-sdk-{kind}-{host}-{number}"
+        entry = catalog.get((kind, host, number))
+        signing.require(entry is not None and not entry[1]["expired"], f"{name}: missing or expired artifact")
+        return entry
+
+    jobs = {}
+
+    def successful_job(number, name, upload_step):
+        if number not in jobs:
+            pages = signing.api(repo, f"actions/runs/{run_id}/attempts/{number}/jobs?per_page=100",
+                                "--paginate", "--slurp")
+            jobs[number] = [job for page in pages for job in page["jobs"]]
+        matches = [job for job in jobs[number] if job["name"] == name]
+        signing.require(len(matches) == 1 and matches[0]["run_id"] == run_id
+                        and matches[0]["run_attempt"] == number and matches[0]["head_sha"] == commit
+                        and matches[0]["status"] == "completed" and matches[0]["conclusion"] == "success"
+                        and any(step["name"] == upload_step and step["conclusion"] == "success"
+                                for step in matches[0]["steps"]),
+                        f"{name}: no successful {upload_step!r} in CI attempt {number}")
+
+    pairs = {}
+    for host in HOSTS:
+        verification_attempt = max((number for kind, target, number in catalog
+                                    if kind == "verified" and target == host), default=0)
+        signing.require(verification_attempt > 0, f"{host}: missing verification artifact in the selected CI run")
+        verified_id, artifact = available("verified", host, verification_attempt)
+        successful_job(verification_attempt, f"Verify extracted 06-web ({host})",
+                       "Keep the native qualification receipt")
+        receipt, receipt_sha256 = download_receipt(repo, verified_id, artifact)
+        producer_attempt = signing.number(receipt["attempt"], "producer CI attempt")
+        signing.require(producer_attempt <= verification_attempt, f"{host}: verification predates its payload")
+        info = identity(host, serial, sdk_publish.SDK_VERSION, cli_installable=True)
+        validate_receipt(receipt, info, commit, run_id, producer_attempt)
+        assets_id, _ = available("assets", host, producer_attempt)
+        successful_job(producer_attempt, f"Build 06-web ({host})", "Upload the Full SDK release files")
+        pairs[host] = ArtifactPair(producer_attempt, verification_attempt, assets_id, verified_id, receipt_sha256)
+    return commit, attempt, pairs
 
 
 def publication_inputs(args):
     info = identity(args.host, args.serial, sdk_publish.SDK_VERSION, cli_installable=True)
-    commit, attempt, ids = artifact_ids(args.repo, args.ci_run)
+    commit, attempt, pairs = qualified_artifacts(args.repo, args.ci_run, args.serial, args.ci_attempt)
     subprocess.run(["git", "merge-base", "--is-ancestor", commit, "refs/remotes/origin/main"],
                    cwd=ROOT, check=True)
     notes_path = sdk_publish.require_notes_path(args.notes_file)
     notes = signing.run("git", "-C", ROOT, "show", f"{commit}:{notes_path}").decode("utf-8")
-    pins = {kind: ids[f"full-sdk-{kind}-{args.host}-{attempt}"] for kind in ("assets", "verified")}
-    return info, commit, attempt, pins, notes
+    return info, commit, attempt, pairs[args.host], notes
 
 
 def output_plan(args):
@@ -310,46 +393,53 @@ def output_plan(args):
     signing.require_approval(args.repo)
     signing.require(all(token in template for token in sdk_publish.NOTES_TOKENS),
                     "reviewed Full SDK notes must contain all release note tokens")
-    with tempfile.TemporaryDirectory(prefix="full-sdk-receipt-") as scratch:
-        signing.gh("run", "download", args.ci_run, "--repo", args.repo,
-                   "--name", f"full-sdk-verified-{args.host}-{attempt}", "--dir", scratch)
-        read_receipt(Path(scratch), info, commit, args.ci_run, attempt)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:
-        for key, value in {"commit": commit, "attempt": attempt, "tag": info["tag"],
-                           "assets_id": pins["assets"], "verified_id": pins["verified"]}.items():
+        for key, value in {"commit": commit, "ci_attempt": attempt, "tag": info["tag"],
+                           **vars(pins)}.items():
             print(f"{key}={value}", file=stream)
-    print(f"Stage `{info['tag']}` from `{commit}`, Full SDK CI run `{args.ci_run}` attempt `{attempt}`.")
+    print(f"Stage `{info['tag']}` from `{commit}`, Full SDK CI run `{args.ci_run}` qualification attempt `{attempt}`.")
+    print(f"Producer attempt `{pins.producer_attempt}` / asset `{pins.assets_id}`; "
+          f"verification attempt `{pins.verification_attempt}` / receipt `{pins.verified_id}`.")
 
 
-def read_receipt(directory, info, commit, run_id, attempt):
+def read_receipt(directory, info, commit, run_id, attempt, verified_sha256):
     signing.require({path.name for path in directory.iterdir()} == {RECEIPT},
                     "missing or unexpected Full SDK verification receipt")
     path = directory / RECEIPT
     signing.require(path.is_file() and not path.is_symlink(), "expected a regular Full SDK verification receipt")
-    receipt = read_json(path)
+    signing.require(signing.sha256(path) == verified_sha256, "downloaded Full SDK verification receipt digest differs")
+    return validate_receipt(read_json(path), info, commit, run_id, attempt)
+
+
+def validate_receipt(receipt, info, commit, run_id, attempt):
     fixed = {"format": 1, "profile": "full", "stage": STAGE, "identity": info, "commit": commit,
              "run_id": signing.number(run_id, "CI run ID"), "attempt": attempt,
              "native_checks": NATIVE_CHECKS}
     signing.require(all(receipt.get(key) == value for key, value in fixed.items())
                     and signing.SHA.fullmatch(receipt.get("content_sha256", "")),
                     "receipt must describe the final Full SDK and both native checks for this CI attempt")
+    assets = receipt.get("assets", {})
+    signing.require(isinstance(assets, dict) and assets.keys() == expected_assets(info).keys() | {info["manifest"], info["sums"]}
+                    and all(isinstance(pin, dict) and type(pin.get("size")) is int and pin["size"] > 0
+                            and signing.SHA.fullmatch(str(pin.get("sha256"))) for pin in assets.values()),
+                    "qualified CI receipt has an incomplete asset inventory")
     if "contract" in info:
         binding = receipt.get("install_binding", {})
         signing.require(isinstance(binding, dict) and binding.get("content_sha256") == receipt["content_sha256"]
                         and signing.SHA.fullmatch(str(binding.get("profile_sha256")))
                         and signing.SHA.fullmatch(str(binding.get("toolchain_sha256")))
-                        and binding["toolchain_sha256"] == receipt.get("assets", {}).get(
-                            info["contract"], {}).get("sha256"),
+                        and binding["toolchain_sha256"] == assets[info["contract"]]["sha256"],
                         "receipt is missing the qualified Full SDK install binding")
     return receipt
 
 
 def stage_draft(args):
     info, commit, attempt, pins, template = publication_inputs(args)
-    signing.require((commit, attempt, pins["assets"], pins["verified"]) ==
-                    (args.commit, args.attempt, args.assets_id, args.verified_id),
+    approved = ArtifactPair(args.producer_attempt, args.verification_attempt, args.assets_id,
+                            args.verified_id, args.verified_sha256)
+    signing.require((commit, attempt, pins) == (args.commit, args.ci_attempt, approved),
                     "the approved CI artifact selection has changed")
-    receipt = read_receipt(args.verified, info, commit, args.ci_run, attempt)
+    receipt = read_receipt(args.verified, info, commit, args.ci_run, pins.producer_attempt, pins.verified_sha256)
     files = byte_inventory(args.assets, info, commit)
     signing.require(receipt["assets"] == files, "downloaded release bytes differ from the qualified CI receipt")
     if "contract" in info:
@@ -387,7 +477,7 @@ def main(argv=None):
         command.add_argument("--work", required=True, type=Path)
         command.add_argument("--receipt", required=True, type=Path)
         command.add_argument("--commit", required=True)
-        command.add_argument("--attempt", required=True, type=int)
+    verify.add_argument("--attempt", required=True, type=int)
     verify.add_argument("--version", required=True)
     verify.add_argument("--cli-installable", action="store_true", help="require archive/profile/toolchain binding")
     verify.add_argument("--run-id", required=True)
@@ -395,9 +485,13 @@ def main(argv=None):
         command.add_argument("--repo", required=True)
         command.add_argument("--ci-run", required=True)
         command.add_argument("--notes-file", required=True)
+        command.add_argument("--ci-attempt", type=int, required=command is stage)
     stage.add_argument("--verified", required=True, type=Path)
+    stage.add_argument("--producer-attempt", required=True, type=int)
+    stage.add_argument("--verification-attempt", required=True, type=int)
     stage.add_argument("--assets-id", required=True, type=int)
     stage.add_argument("--verified-id", required=True, type=int)
+    stage.add_argument("--verified-sha256", required=True)
     stage.add_argument("--dry-run", action="store_true")
     try:
         args = parser.parse_args(argv)

@@ -265,6 +265,11 @@ class FullSdkWorkflowRulesTest(unittest.TestCase):
         self.assertIn('    environment: release\n', stage)
         self.assertIn('      contents: write\n', stage)
         self.assertEqual(stage.count('artifact-ids:'), 2)
+        self.assertIn('ci_attempt: ${{ steps.plan.outputs.ci_attempt }}', plan)
+        self.assertIn('CI_ATTEMPT: ${{ needs.plan.outputs.ci_attempt }}', stage)
+        self.assertIn('--producer-attempt "$PRODUCER_ATTEMPT"', stage)
+        self.assertIn('--verification-attempt "$VERIFICATION_ATTEMPT"', stage)
+        self.assertIn('--verified-sha256 "$VERIFIED_SHA256"', stage)
         self.assertIn('tools/ci_full_sdk.py stage', stage)
         self.assertIn('if: ${{ !inputs.dry_run }}', stage)
 

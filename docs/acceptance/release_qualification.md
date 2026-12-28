@@ -92,11 +92,14 @@ content hash. The consumer smoke rebuilds the CRTUI pixel/CJK fixture and
 CRT-Web browser against the extracted SDK. The browser replay checks loading,
 script execution, pixels and worker process ownership.
 
-[Full SDK release](../../.github/workflows/sdk-full-release.yml) uses the
-latest complete attempt of a successful final-candidate run on `main`.
-The protected job downloads the selected files and receipt by artifact ID,
-checks their exact sizes and hashes and stages a draft under the existing
-`release` approval. The [shared finalizer](../../.github/workflows/finalize-release.yml)
+[Full SDK release](../../.github/workflows/sdk-full-release.yml) requires a
+successful qualification attempt of a final-candidate run on `main`. A
+verification-only rerun may qualify an older payload from the same run.
+The gate resolves each host's receipt to the producer attempt it names and
+requires both jobs to have succeeded. The protected job downloads the
+approved files and receipt by artifact ID, rechecks the receipt SHA-256 and
+payload sizes and hashes, and stages a draft under the existing `release`
+approval. The [shared finalizer](../../.github/workflows/finalize-release.yml)
 requires offline signatures and verifies each public Full SDK URL anonymously.
 See the [operator procedure](../guides/sdk_ci.md#qualifying-and-releasing-a-full-sdk).
 
@@ -517,6 +520,20 @@ C API and WebView passed after correcting the test's path comparison; the
 CLI, SDK archive, extracted content and toolchain bytes did not change.
 This completes the CLI's candidate handoff, not native qualification of
 one final five-host release or its signing and publication.
+
+### Full SDK qualification across retry attempts
+
+[Full SDK CI #36, attempt 6](https://github.com/webos21/crt/actions/runs/52210271418/attempts/6)
+passed the macOS 15 arm64 verification after hosted runner allocation
+failures. Its receipt (artifact ID `18029072506`) names the original
+producer attempt 1, commit `9259232b` and tag `v0.6.0+full.macos.arm64.2`;
+the corresponding macOS payload artifact ID was `18022064672`. The
+retained receipt passed the host, commit, run, producer-attempt and Full
+install-binding checks. Offline tests cover this selection pattern, while
+the live read-only staging preflight rejected attempt 6 because GitHub no
+longer listed the attempt-1 payloads or the earlier verification receipts
+after the full attempt-7 rerun started. No draft was created and the
+attempt-7 execution was not changed by the staging check.
 
 ## WebKit 2.54.2 source gate (2026-10-27)
 
