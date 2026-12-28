@@ -9,6 +9,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import zipfile
 
 import ci_full_sdk as full
 import crt_full_sdk_install as install
@@ -187,11 +188,14 @@ class ByteQualification(unittest.TestCase):
                    "run_id": 42, "attempt": 3, "native_checks": full.NATIVE_CHECKS, "content_sha256": "e" * 64,
                    "assets": full.byte_inventory(self.assets, self.info, COMMIT)}
         write_json(receipt_path, receipt)
-        args = SimpleNamespace(repo=REPO, ci_run="42", commit=COMMIT, attempt=3, assets_id=13, verified_id=17,
+        args = SimpleNamespace(repo=REPO, ci_run="42", commit=COMMIT, ci_attempt=6, producer_attempt=3,
+                               verification_attempt=6, assets_id=13, verified_id=17,
+                               verified_sha256=signing.sha256(receipt_path),
                                assets=self.assets, verified=verified, work=self.root / "draft",
                                receipt=self.root / "stage.json", dry_run=True)
         template = "\n".join(full.sdk_publish.NOTES_TOKENS)
-        inputs = self.info, COMMIT, 3, {"assets": 13, "verified": 17}, template
+        pins = full.ArtifactPair(3, 6, 13, 17, args.verified_sha256)
+        inputs = self.info, COMMIT, 6, pins, template
         with patch.object(full, "publication_inputs", return_value=inputs), \
              patch.object(full.sdk_publish, "gh", return_value=SimpleNamespace(returncode=1)), \
              patch.object(signing, "stage") as stage:
@@ -201,17 +205,19 @@ class ByteQualification(unittest.TestCase):
             self.assertEqual(set(receipt["assets"]), {path.name for path in stage.call_args.args[5]})
             self.assertFalse(stage.call_args.kwargs["prerelease"])
             stage.reset_mock()
-            args.assets_id = 99
-            with self.assertRaisesRegex(signing.SigningError, "selection has changed"):
-                full.stage_draft(args)
-            args.assets_id = 13
-            receipt["assets"][self.info["manifest"]]["sha256"] = "0" * 64
-            write_json(receipt_path, receipt)
+            for field in ("assets_id", "verified_id", "ci_attempt", "producer_attempt", "verification_attempt"):
+                previous = getattr(args, field)
+                setattr(args, field, 99)
+                with self.subTest(field=field), self.assertRaisesRegex(signing.SigningError, "selection has changed"):
+                    full.stage_draft(args)
+                setattr(args, field, previous)
+            (self.assets / self.info["archive"]).write_bytes(b"another consistent but unverified package")
+            self.write_manifest()
             with self.assertRaisesRegex(signing.SigningError, "qualified CI receipt"):
                 full.stage_draft(args)
-            receipt["identity"] = full.identity("linux-x64", "2", VERSION + "-full.ci.42.3")
+            receipt["assets"][self.info["manifest"]]["sha256"] = "0" * 64
             write_json(receipt_path, receipt)
-            with self.assertRaisesRegex(signing.SigningError, "final Full SDK"):
+            with self.assertRaisesRegex(signing.SigningError, "verification receipt digest differs"):
                 full.stage_draft(args)
             stage.assert_not_called()
 
@@ -291,11 +297,11 @@ class CliInstallBinding(unittest.TestCase):
         verified = self.root / "verified"
         verified.mkdir()
         write_json(verified / full.RECEIPT, receipt)
-        full.read_receipt(verified, self.info, COMMIT, "42", 3)
+        full.read_receipt(verified, self.info, COMMIT, "42", 3, signing.sha256(verified / full.RECEIPT))
         del receipt["install_binding"]
         write_json(verified / full.RECEIPT, receipt)
         with self.assertRaisesRegex(signing.SigningError, "qualified Full SDK install binding"):
-            full.read_receipt(verified, self.info, COMMIT, "42", 3)
+            full.read_receipt(verified, self.info, COMMIT, "42", 3, signing.sha256(verified / full.RECEIPT))
         with self.assertRaisesRegex(signing.SigningError, "unexpected Full SDK release file set"):
             full.byte_inventory(self.assets, full.identity("linux-x64", "2", VERSION), COMMIT)
         self.contract.unlink()
@@ -344,19 +350,28 @@ class CliInstallBinding(unittest.TestCase):
                    "run_id": 42, "attempt": 3, "native_checks": full.NATIVE_CHECKS,
                    "content_sha256": binding["content_sha256"], "install_binding": binding,
                    "assets": full.byte_inventory(self.assets, self.info, COMMIT)}
-        args = SimpleNamespace(repo=REPO, ci_run="42", commit=COMMIT, attempt=3, assets_id=13, verified_id=17,
+        args = SimpleNamespace(repo=REPO, ci_run="42", commit=COMMIT, ci_attempt=6, producer_attempt=3,
+                               verification_attempt=6, assets_id=13, verified_id=17, verified_sha256=None,
                                assets=self.assets, verified=verified, work=self.root / "draft",
                                receipt=self.root / "stage.json", dry_run=True)
-        inputs = self.info, COMMIT, 3, {"assets": 13, "verified": 17}, "\n".join(full.sdk_publish.NOTES_TOKENS)
-        with patch.object(full, "publication_inputs", return_value=inputs), \
+        def inputs(_):
+            return (self.info, COMMIT, 6, full.ArtifactPair(3, 6, 13, 17, args.verified_sha256),
+                    "\n".join(full.sdk_publish.NOTES_TOKENS))
+
+        def approve(data):
+            path = verified / full.RECEIPT
+            write_json(path, data)
+            args.verified_sha256 = signing.sha256(path)
+
+        with patch.object(full, "publication_inputs", side_effect=inputs), \
              patch.object(full.sdk_publish, "gh", return_value=SimpleNamespace(returncode=1)), \
              patch.object(signing, "stage") as stage:
-            write_json(verified / full.RECEIPT, receipt)
+            approve(receipt)
             full.stage_draft(args)
             self.assertIn(self.contract, stage.call_args.args[5])
             stage.reset_mock()
             binding["profile_sha256"] = "0" * 64
-            write_json(verified / full.RECEIPT, receipt)
+            approve(receipt)
             with self.assertRaisesRegex(signing.SigningError, "install binding differs"):
                 full.stage_draft(args)
             stage.assert_not_called()
@@ -372,19 +387,100 @@ class CrossRunTrust(unittest.TestCase):
         self.run = {"id": 42, "head_sha": COMMIT, "head_repository": {"full_name": REPO},
                     "head_branch": "main", "path": ".github/workflows/sdk-full-ci.yml@refs/heads/main",
                     "event": "workflow_dispatch", "status": "completed", "conclusion": "success", "run_attempt": 3}
-        names = [f"full-sdk-{kind}-{host}-3" for host in full.HOSTS for kind in ("assets", "verified")]
-        self.items = [{"name": name, "id": i, "expired": False} for i, name in enumerate(names, 11)]
+        self.attempts = {3: self.run.copy()}
+        self.items, self.jobs, self.zips = {}, {}, {}
+        self.next_id = 10
+        for host in full.HOSTS:
+            self.add_artifact("assets", host, 3)
+            self.add_verified(host, 3, 3)
 
-    def select(self):
-        with patch.object(signing, "api", side_effect=(self.run, [{"artifacts": self.items}])):
-            return full.artifact_ids(REPO, "42")
+    def add_artifact(self, kind, host, attempt):
+        name = f"full-sdk-{kind}-{host}-{attempt}"
+        self.next_id += 1
+        entry = {"name": name, "id": self.next_id, "expired": False}
+        self.items[name] = entry
+        title, step = (("Build 06-web", "Upload the Full SDK release files") if kind == "assets" else
+                       ("Verify extracted 06-web", "Keep the native qualification receipt"))
+        job_name = f"{title} ({host})"
+        self.jobs[attempt, job_name] = {"name": job_name, "run_id": 42, "run_attempt": attempt,
+                                       "head_sha": COMMIT, "status": "completed", "conclusion": "success",
+                                       "steps": [{"name": step, "conclusion": "success"}]}
+        return entry
 
-    def test_select_all_targets_from_the_latest_attempt(self):
-        commit, attempt, ids = self.select()
-        self.assertEqual((COMMIT, 3, 2 * len(full.HOSTS)), (commit, attempt, len(ids)))
-        self.items[-1]["name"] = self.items[-1]["name"][:-1] + "2"
-        with self.assertRaisesRegex(signing.SigningError, "latest attempt"):
+    def add_verified(self, host, verify, build, **overrides):
+        info = full.identity(host, "2", VERSION, cli_installable=True)
+        entry = self.add_artifact("verified", host, verify)
+        binding = {"content_sha256": "e" * 64, "profile_sha256": "c" * 64, "toolchain_sha256": "d" * 64}
+        files = {name: {"size": 100, "sha256": binding["toolchain_sha256"]}
+                 for name in full.expected_assets(info).keys() | {info["manifest"], info["sums"]}}
+        receipt = {"format": 1, "profile": "full", "stage": full.STAGE, "identity": info, "commit": COMMIT,
+                   "run_id": 42, "attempt": build, "native_checks": full.NATIVE_CHECKS,
+                   "content_sha256": binding["content_sha256"], "install_binding": binding,
+                   "assets": files, **overrides}
+        raw = json.dumps(receipt).encode()
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as bundle:
+            bundle.writestr(full.RECEIPT, raw)
+        data = buffer.getvalue()
+        self.zips[entry["id"]] = data
+        entry.update(size_in_bytes=len(data), digest="sha256:" + hashlib.sha256(data).hexdigest())
+        return entry, hashlib.sha256(raw).hexdigest()
+
+    def select(self, attempt=None):
+        def api(repo, path, *_):
+            self.assertEqual(repo, REPO)
+            if path == "actions/runs/42":
+                return self.run
+            if path == "actions/runs/42/artifacts?per_page=100":
+                return [{"artifacts": list(self.items.values())}]
+            route = path.split("/")
+            self.assertEqual(route[:4], ["actions", "runs", "42", "attempts"])
+            number = int(route[4])
+            if len(route) == 5:
+                return self.attempts[number]
+            self.assertEqual(route[5:], ["jobs?per_page=100"])
+            return [{"jobs": [job for (owner, _), job in self.jobs.items() if owner == number]}]
+
+        def gh(command, path):
+            self.assertEqual(command, "api")
+            parts = path.split("/")
+            self.assertEqual(parts[:5], ["repos", "owner", "crt", "actions", "artifacts"])
+            self.assertEqual(parts[6:], ["zip"])
+            return self.zips[int(parts[5])]
+
+        with patch.object(signing, "api", side_effect=api), patch.object(signing, "gh", side_effect=gh):
+            return full.qualified_artifacts(REPO, "42", "2", attempt)
+
+    def test_single_attempt_still_selects_all_hosts(self):
+        commit, attempt, pairs = self.select()
+        self.assertEqual((COMMIT, 3, set(full.HOSTS)), (commit, attempt, set(pairs)))
+        self.assertTrue(all(pair.producer_attempt == pair.verification_attempt == 3 for pair in pairs.values()))
+
+    def test_verification_only_rerun_preserves_the_original_payload(self):
+        self.run["run_attempt"] = 6
+        old_assets_id = self.items["full-sdk-assets-macos-arm64-3"]["id"]
+        del self.items["full-sdk-verified-macos-arm64-3"]
+        verified, receipt_sha = self.add_verified("macos-arm64", 6, 3)
+        # Another host can independently select a later build, but only the one its receipt names.
+        windows_assets = self.add_artifact("assets", "windows-x64", 5)
+        windows_verified, windows_sha = self.add_verified("windows-x64", 5, 5)
+        _, attempt, pairs = self.select()
+        self.assertEqual(attempt, 6)
+        self.assertEqual(pairs["macos-arm64"], full.ArtifactPair(3, 6, old_assets_id, verified["id"], receipt_sha))
+        self.assertEqual(pairs["windows-x64"], full.ArtifactPair(5, 5, windows_assets["id"], windows_verified["id"], windows_sha))
+        self.assertEqual(pairs["linux-arm64"].producer_attempt, 3)
+
+    def test_reviewed_earlier_success_can_be_pinned_while_a_newer_attempt_runs(self):
+        self.add_verified("macos-arm64", 6, 3)
+        self.attempts[6] = {**self.run, "run_attempt": 6}
+        self.run.update(run_attempt=7, status="in_progress", conclusion=None)
+        self.add_verified("macos-arm64", 7, 7)
+        self.assertEqual(self.select(6)[2]["macos-arm64"].verification_attempt, 6)
+        with self.assertRaisesRegex(signing.SigningError, "successful Full SDK"):
             self.select()
+        self.attempts[6]["head_sha"] = "b" * 40
+        with self.assertRaisesRegex(signing.SigningError, "same producer commit"):
+            self.select(6)
 
     def test_wrong_workflow_fork_branch_and_failure_are_not_trusted(self):
         original = copy.deepcopy(self.run)
@@ -393,15 +489,59 @@ class CrossRunTrust(unittest.TestCase):
                         {"head_branch": "topic"}, {"conclusion": "failure"}):
             with self.subTest(changed=changed):
                 self.run = {**original, **changed}
-                with self.assertRaisesRegex(signing.SigningError, "successful Full SDK CI"):
+                with self.assertRaisesRegex(signing.SigningError, "Full SDK CI"):
                     self.select()
 
-    def test_expired_and_duplicate_artifacts_fail(self):
-        self.items[-1]["expired"] = True
-        with self.assertRaisesRegex(signing.SigningError, "expired artifact"):
+    def test_cross_run_receipt_wrong_host_and_missing_payload_fail(self):
+        for overrides in ({"run_id": 43}, {"commit": "b" * 40},
+                          {"identity": full.identity("linux-x64", "2", VERSION, cli_installable=True)},
+                          {"identity": full.identity("macos-arm64", "2", VERSION + "-full.ci.42.3", cli_installable=True)}):
+            with self.subTest(overrides=overrides):
+                self.add_verified("macos-arm64", 3, 3, **overrides)
+                with self.assertRaisesRegex(signing.SigningError, "final Full SDK"):
+                    self.select()
+        self.add_verified("macos-arm64", 3, 2)
+        with self.assertRaisesRegex(signing.SigningError, "assets-macos-arm64-2: missing"):
             self.select()
-        self.items[-1]["expired"] = False
-        self.items.append(self.items[-1].copy())
+        self.add_verified("macos-arm64", 3, 4)
+        with self.assertRaisesRegex(signing.SigningError, "predates"):
+            self.select()
+
+    def test_job_must_have_succeeded_in_the_named_attempt(self):
+        job = self.jobs[3, "Verify extracted 06-web (macos-arm64)"]
+        job["conclusion"] = "failure"
+        with self.assertRaisesRegex(signing.SigningError, "no successful"):
+            self.select()
+        job.update(conclusion="success", run_attempt=2)
+        with self.assertRaisesRegex(signing.SigningError, "no successful"):
+            self.select()
+        job.update(run_attempt=3)
+        self.jobs[3, "Build 06-web (macos-arm64)"]["steps"][0]["conclusion"] = "skipped"
+        with self.assertRaisesRegex(signing.SigningError, "Upload the Full SDK release files"):
+            self.select()
+
+    def test_artifact_tampering_and_incomplete_matrix_fail(self):
+        name = "full-sdk-verified-macos-arm64-3"
+        self.items[name]["digest"] = "sha256:" + "0" * 64
+        with self.assertRaisesRegex(signing.SigningError, "artifact bytes differ"):
+            self.select()
+        del self.items[name]
+        with self.assertRaisesRegex(signing.SigningError, "missing verification artifact"):
+            self.select()
+
+    def test_expired_latest_receipt_does_not_fall_back_to_older_attempt(self):
+        self.run["run_attempt"] = 6
+        entry, _ = self.add_verified("macos-arm64", 6, 3)
+        entry["expired"] = True
+        with self.assertRaisesRegex(signing.SigningError, "macos-arm64-6: missing or expired"):
+            self.select()
+
+    def test_duplicate_artifact_ids_and_names_fail(self):
+        extra = self.items["full-sdk-assets-linux-x64-3"].copy()
+        self.items["duplicate"] = extra
+        with self.assertRaisesRegex(signing.SigningError, "duplicate"):
+            self.select()
+        extra["name"] = "full-sdk-assets-linux-x64-2"
         with self.assertRaisesRegex(signing.SigningError, "duplicate"):
             self.select()
 

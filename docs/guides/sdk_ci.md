@@ -253,12 +253,23 @@ environment. Consumer pin promotion follows independent public-byte verification
    binds the archive, `full.json` and the portable toolchain asset in its receipt.
    The source recipes and source offer use the same tag. The committed WebKit
    pin must pass the live advisory check and the existing Web release policy.
-   If a run needs a retry, rerun all jobs so all payload and receipt
-   pairs come from the same attempt.
+   If a verification runner is not assigned, rerun just that job. A successful
+   qualification attempt may use payloads and verification receipts from
+   different attempts of the **same Full SDK CI run**. Each host's receipt
+   must identify its actual producer attempt at the same commit, release
+   version and serial. Check that the original payloads and receipts are
+   still available before relying on a partial retry; a full rerun can remove
+   earlier artifacts. A missing or expired artifact cannot be substituted
+   with bytes from another run.
 3. Run **Full SDK release** with the successful CI run ID, one native host,
-   the matching serial and the notes path at the producer SHA. Review the run,
-   commit, tag and native evidence before approving the `release` job.
-   It stages the already verified CI bytes. The default `dry_run=true`
+   the matching serial and the notes path at the producer SHA. Use
+   `ci_attempt` to pin an earlier successful qualification attempt if a newer
+   retry has started; leave it empty to require the latest attempt to pass.
+   Review the run, commit, tag, native evidence and the selected producer and
+   verifier attempt and artifact IDs before approving the `release` job.
+   Staging downloads by ID and rechecks the verification receipt digest,
+   every payload file's size and SHA-256, and the Full install binding.
+   The default `dry_run=true`
    creates a rehearsal draft without a finalization receipt. Clear an
    abandoned rehearsal draft before staging that tag again.
 4. For an approved publication use `dry_run=false`. Attach one offline

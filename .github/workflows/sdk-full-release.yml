@@ -9,6 +9,10 @@ on:
         description: Successful final-candidate Full SDK CI run ID
         type: string
         required: true
+      ci_attempt:
+        description: Successful qualification attempt in that run (empty selects the latest)
+        type: string
+        default: ''
       host:
         description: Native Full SDK host to stage
         type: choice
@@ -38,10 +42,13 @@ jobs:
     timeout-minutes: 10
     outputs:
       commit: ${{ steps.plan.outputs.commit }}
-      attempt: ${{ steps.plan.outputs.attempt }}
+      ci_attempt: ${{ steps.plan.outputs.ci_attempt }}
+      producer_attempt: ${{ steps.plan.outputs.producer_attempt }}
+      verification_attempt: ${{ steps.plan.outputs.verification_attempt }}
       tag: ${{ steps.plan.outputs.tag }}
       assets_id: ${{ steps.plan.outputs.assets_id }}
       verified_id: ${{ steps.plan.outputs.verified_id }}
+      verified_sha256: ${{ steps.plan.outputs.verified_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,13 +60,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           CI_RUN: ${{ inputs.ci_run_id }}
+          CI_ATTEMPT: ${{ inputs.ci_attempt }}
           HOST: ${{ inputs.host }}
           SERIAL: ${{ inputs.serial }}
           NOTES: ${{ inputs.notes_file }}
         run: |
           set -euo pipefail
-          python3 tools/ci_full_sdk.py plan --repo "$REPO" --ci-run "$CI_RUN" \
-            --host "$HOST" --serial "$SERIAL" --notes-file "$NOTES" | tee -a "$GITHUB_STEP_SUMMARY"
+          args=(--repo "$REPO" --ci-run "$CI_RUN" --host "$HOST" --serial "$SERIAL" --notes-file "$NOTES")
+          if [ -n "$CI_ATTEMPT" ]; then args+=(--ci-attempt "$CI_ATTEMPT"); fi
+          python3 tools/ci_full_sdk.py plan "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
   stage:
     name: Stage draft ${{ needs.plan.outputs.tag }}
@@ -103,14 +112,19 @@ jobs:
           SERIAL: ${{ inputs.serial }}
           NOTES: ${{ inputs.notes_file }}
           COMMIT: ${{ needs.plan.outputs.commit }}
-          CI_ATTEMPT: ${{ needs.plan.outputs.attempt }}
+          CI_ATTEMPT: ${{ needs.plan.outputs.ci_attempt }}
+          PRODUCER_ATTEMPT: ${{ needs.plan.outputs.producer_attempt }}
+          VERIFICATION_ATTEMPT: ${{ needs.plan.outputs.verification_attempt }}
           ASSETS_ID: ${{ needs.plan.outputs.assets_id }}
           VERIFIED_ID: ${{ needs.plan.outputs.verified_id }}
+          VERIFIED_SHA256: ${{ needs.plan.outputs.verified_sha256 }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           args=(--repo "$REPO" --ci-run "$CI_RUN" --host "$HOST" --serial "$SERIAL" --notes-file "$NOTES"
-                --commit "$COMMIT" --attempt "$CI_ATTEMPT" --assets-id "$ASSETS_ID" --verified-id "$VERIFIED_ID"
+                --commit "$COMMIT" --ci-attempt "$CI_ATTEMPT" --producer-attempt "$PRODUCER_ATTEMPT"
+                --verification-attempt "$VERIFICATION_ATTEMPT" --assets-id "$ASSETS_ID" --verified-id "$VERIFIED_ID"
+                --verified-sha256 "$VERIFIED_SHA256"
                 --assets "$RUNNER_TEMP/full-assets" --verified "$RUNNER_TEMP/full-verified"
                 --work "$RUNNER_TEMP/full-draft" --receipt "$RUNNER_TEMP/release-stage.json")
           if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
