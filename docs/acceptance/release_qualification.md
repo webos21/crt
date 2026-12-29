@@ -535,6 +535,30 @@ longer listed the attempt-1 payloads or the earlier verification receipts
 after the full attempt-7 rerun started. No draft was created and the
 attempt-7 execution was not changed by the staging check.
 
+### Full SDK 0.6.0 serial 2 public releases
+
+On 2026-12-29 the protected finalizer published all five Full SDK serial-2
+drafts as regular, non-latest releases. The tags point directly to
+`9259232b0783b936bc982ab31d8fc36ec3a1a00f`.
+[Full SDK CI #36, qualification attempt 8](https://github.com/webos21/crt/actions/runs/52210271418/attempts/8)
+used build attempt 7 for all five payloads. Native verification used attempt 7
+for Linux and Windows and attempt 8 for macOS ARM64.
+
+Each finalizer used the receipt from its successful protected staging run,
+verified the ten offline signatures, and rechecked every public asset after
+publication. An independent download over unauthenticated HTTPS matched all
+100 asset sizes and SHA-256 values to the release inventory, matched the
+50 payloads to their staging receipts, and verified all 50 signatures. The
+publisher SPKI SHA-256 fingerprint is `59218576956e493476bc36f7385d8e01a03ff9b92946a531b013ad3937d43fa2`.
+
+| Release tag | Staging run | Finalizer run | Release manifest SHA-256 | Installed SDK content SHA-256 |
+| --- | --- | --- | --- | --- |
+| [`v0.6.0+full.linux.x64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.linux.x64.2) | [52446411761](https://github.com/webos21/crt/actions/runs/52446411761) | [52452917750](https://github.com/webos21/crt/actions/runs/52452917750) | `985f85cc7d5cfb4e383661dd644a15f33176c2dbf9cb597d4d0cfd829dca3b63` | `5e6b230d7347e1dfe8a8bf82cc085338baa1ac4e13be67fa4acf929cfcb4a304` |
+| [`v0.6.0+full.linux.arm64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.linux.arm64.2) | [52447676628](https://github.com/webos21/crt/actions/runs/52447676628) | [52452920518 (attempt 2)](https://github.com/webos21/crt/actions/runs/52452920518/attempts/2) | `70bfd2ebc21c122106bde1b6a2caf374b380d39a2205d54e37c83335309b1df9` | `374aa498f52d29cc30f0fae70a34a88e36cfec08e38f976ab1bb00f530b0e525` |
+| [`v0.6.0+full.macos.arm64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.macos.arm64.2) | [52447846005](https://github.com/webos21/crt/actions/runs/52447846005) | [52453974361](https://github.com/webos21/crt/actions/runs/52453974361) | `dc3369b8ae966898a3c24274ff0f334821f2afc1bbba4232f79125f4a9334b79` | `11157cc67de510f7e353d196d9cd6ca0a77938f60819ef5ce74c37f0d411f12b` |
+| [`v0.6.0+full.windows.x64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.windows.x64.2) | [52448026957](https://github.com/webos21/crt/actions/runs/52448026957) | [52452927301](https://github.com/webos21/crt/actions/runs/52452927301) | `de3d473a89b68836ce03807286976cb98cbbdff3b50ca91594265fab9abf9df3` | `fac090110384b405c493f84b53d68e55220eaa5565c9c862df6d9c6444f052eb` |
+| [`v0.6.0+full.windows.arm64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.windows.arm64.2) | [52448242641](https://github.com/webos21/crt/actions/runs/52448242641) | [52454101777](https://github.com/webos21/crt/actions/runs/52454101777) | `13d1facae1fb03e557a0a0687aed9dee22b367ed5c7eade85aa22a3cb46b759b` | `c24a61d0069c213bab5bd5f45baf9e7991fa8f645267b1009325554e0e53933a` |
+
 ## WebKit 2.54.2 source gate (2026-10-27)
 
 Starting CRT baseline: `2dfd37c`. The previous Windows/x64 candidate correctly
