@@ -426,21 +426,21 @@ class CrossRunTrust(unittest.TestCase):
         entry.update(size_in_bytes=len(data), digest="sha256:" + hashlib.sha256(data).hexdigest())
         return entry, hashlib.sha256(raw).hexdigest()
 
-    def select(self, attempt=None):
-        def api(repo, path, *_):
-            self.assertEqual(repo, REPO)
-            if path == "actions/runs/42":
-                return self.run
-            if path == "actions/runs/42/artifacts?per_page=100":
-                return [{"artifacts": list(self.items.values())}]
-            route = path.split("/")
-            self.assertEqual(route[:4], ["actions", "runs", "42", "attempts"])
-            number = int(route[4])
-            if len(route) == 5:
-                return self.attempts[number]
-            self.assertEqual(route[5:], ["jobs?per_page=100"])
-            return [{"jobs": [job for (owner, _), job in self.jobs.items() if owner == number]}]
+    def api(self, repo, path, *_):
+        self.assertEqual(repo, REPO)
+        if path == "actions/runs/42":
+            return self.run
+        if path == "actions/runs/42/artifacts?per_page=100":
+            return [{"artifacts": list(self.items.values())}]
+        route = path.split("/")
+        self.assertEqual(route[:4], ["actions", "runs", "42", "attempts"])
+        number = int(route[4])
+        if len(route) == 5:
+            return self.attempts[number]
+        self.assertEqual(route[5:], ["jobs?per_page=100"])
+        return [{"jobs": [job for (owner, _), job in self.jobs.items() if owner == number]}]
 
+    def select(self, attempt=None):
         def gh(command, path):
             self.assertEqual(command, "api")
             parts = path.split("/")
@@ -448,8 +448,32 @@ class CrossRunTrust(unittest.TestCase):
             self.assertEqual(parts[6:], ["zip"])
             return self.zips[int(parts[5])]
 
-        with patch.object(signing, "api", side_effect=api), patch.object(signing, "gh", side_effect=gh):
+        with patch.object(signing, "api", side_effect=self.api), patch.object(signing, "gh", side_effect=gh):
             return full.qualified_artifacts(REPO, "42", "2", attempt)
+
+    def test_verify_retry_selects_its_hosts_actual_producer_attempt(self):
+        mac = self.add_artifact("assets", "macos-arm64", 4)
+        self.add_artifact("assets", "macos-arm64", 7)
+        linux = self.items["full-sdk-assets-linux-x64-3"]
+        with patch.object(signing, "api", side_effect=self.api):
+            self.assertEqual(full.producer_artifact(REPO, 42, "macos-arm64", COMMIT, 6), (4, mac["id"]))
+            self.assertEqual(full.producer_artifact(REPO, 42, "linux-x64", COMMIT, 6), (3, linux["id"]))
+
+    def test_verify_retry_needs_an_unexpired_artifact_from_a_successful_matching_build(self):
+        mac = self.add_artifact("assets", "macos-arm64", 4)
+        job = self.jobs[4, "Build 06-web (macos-arm64)"]
+        with patch.object(signing, "api", side_effect=self.api):
+            mac["expired"] = True
+            with self.assertRaisesRegex(signing.SigningError, "macos-arm64-4: missing or expired"):
+                full.producer_artifact(REPO, 42, "macos-arm64", COMMIT, 6)
+            mac["expired"] = False
+            job["steps"][0]["conclusion"] = "skipped"
+            with self.assertRaisesRegex(signing.SigningError, "no successful.*Upload"):
+                full.producer_artifact(REPO, 42, "macos-arm64", COMMIT, 6)
+            job["steps"][0]["conclusion"] = "success"
+            job["head_sha"] = "b" * 40
+            with self.assertRaisesRegex(signing.SigningError, "no successful.*Upload"):
+                full.producer_artifact(REPO, 42, "macos-arm64", COMMIT, 6)
 
     def test_single_attempt_still_selects_all_hosts(self):
         commit, attempt, pairs = self.select()

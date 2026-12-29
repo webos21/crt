@@ -5,12 +5,12 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Select the native hosts (macos-windows is for an artifact replay)
+        description: Select the native hosts (macos-arm64 and macos-windows require replay_run)
         type: choice
-        options: [all, linux, linux-arm64, windows-arm64, macos-windows]
+        options: [all, linux, linux-arm64, windows-arm64, macos-arm64, macos-windows]
         default: all
       release_candidate:
-        description: Build the final SDK version for the protected release workflow
+        description: Build or replay the final SDK version
         type: boolean
         default: false
       serial:
@@ -18,7 +18,7 @@ on:
         type: string
         default: '1'
       replay_run:
-        description: Completed main CI run whose unpublished macOS and Windows artifacts to verify
+        description: Completed main CI run whose retained artifacts to verify
         type: string
         default: ''
       legacy_replay:
@@ -32,14 +32,14 @@ permissions:
 
 jobs:
   plan:
-    if: github.ref == 'refs/heads/main' || (inputs.target != 'all' && !inputs.release_candidate)
+    if: github.ref == 'refs/heads/main' || (inputs.target != 'all' && (!inputs.release_candidate || inputs.replay_run != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       version: ${{ steps.input.outputs.version }}
       hosts: ${{ steps.input.outputs.hosts }}
       artifact_run: ${{ steps.input.outputs.artifact_run }}
-      artifact_attempt: ${{ steps.input.outputs.artifact_attempt }}
+      replay_attempt: ${{ steps.input.outputs.replay_attempt }}
       producer_sha: ${{ steps.input.outputs.producer_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,11 +61,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import json, os, subprocess, sys
+          import json, os, sys
           sys.path.insert(0, 'tools')
           import ci_full_sdk as full
           from crt_web_release import decide
-          from release_signing import number, require
+          from release_signing import api, number, require
           from ci_sdk_publish import HOSTS, SDK_VERSION
           from pathlib import Path
 
@@ -77,23 +77,22 @@ jobs:
           producer = os.environ['GITHUB_SHA']
           replay = os.environ['REPLAY_RUN']
           legacy_replay = os.environ['LEGACY_REPLAY'] == 'true'
-          require(bool(replay) == (selected == 'macos-windows'),
-                  'macos-windows requires replay_run; it cannot build or publish')
-          require(not legacy_replay or bool(replay), 'legacy verification requires a replay_run')
+          require(bool(replay) == (selected in ('macos-arm64', 'macos-windows')),
+                  'macos-arm64 and macos-windows require replay_run')
+          require(not legacy_replay or (bool(replay) and not final),
+                  'legacy verification requires a replay_run for a CI-versioned candidate')
+          replay_attempt = ''
           if replay:
-              require(not final and serial == '1', 'only unpublished CI candidates can be replayed')
+              require(final or serial == '1', 'CI-versioned replays use serial 1')
               repo = os.environ['GITHUB_REPOSITORY']
-              previous = json.loads(subprocess.check_output(
-                  ['gh', 'api', f'repos/{repo}/actions/runs/{number(replay, "replay run ID")}'], text=True))
-              require(previous['path'] == full.CI_PATH and previous['head_branch'] == 'main'
-                      and previous['head_repository']['full_name'] == repo
-                      and previous['event'] == 'workflow_dispatch' and previous['status'] == 'completed',
-                      'expected a completed Full SDK CI dispatch from this repository main')
-              run = str(previous['id'])
-              attempt = str(previous['run_attempt'])
-              producer = previous['head_sha']
+              replay_id = number(replay, 'replay run ID')
+              previous = api(repo, f'actions/runs/{replay_id}')
+              producer = full.trusted_run(previous, repo, replay_id)
+              require(previous['status'] == 'completed', 'the source CI run must be completed')
+              run = str(replay_id)
+              attempt = replay_attempt = str(previous['run_attempt'])
           version = SDK_VERSION if final else f'{SDK_VERSION}-full.ci.{run}.{attempt}'
-          if final:
+          if final and not replay:
               if selected != 'all':
                   sys.exit('Final Full SDK candidates require the entire matrix')
               report = full.read_json(Path(os.environ['RUNNER_TEMP']) / 'web-security.json')
@@ -116,7 +115,7 @@ jobs:
               print(f'version={version}', file=output)
               print('hosts=' + json.dumps(hosts, separators=(',', ':')), file=output)
               print(f'artifact_run={run}', file=output)
-              print(f'artifact_attempt={attempt}', file=output)
+              print(f'replay_attempt={replay_attempt}', file=output)
               print(f'producer_sha={producer}', file=output)
           PY
       - name: Keep the advisory preflight report
@@ -359,12 +358,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.producer_sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           # The Windows on ARM image ships native Python 3.13.
           python-version: ${{ matrix.host == 'windows-arm64' && '3.13' || '3.12' }}
+      - name: Select the host's completed producer artifact
+        id: payload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOST: ${{ matrix.host }}
+          ARTIFACT_RUN: ${{ needs.plan.outputs.artifact_run }}
+          PRODUCER_SHA: ${{ needs.plan.outputs.producer_sha }}
+          THROUGH_ATTEMPT: ${{ needs.plan.outputs.replay_attempt || github.run_attempt }}
+        run: |
+          python tools/ci_full_sdk.py select-producer --repo "$GITHUB_REPOSITORY" --ci-run "$ARTIFACT_RUN" \
+            --host "$HOST" --commit "$PRODUCER_SHA" --through-attempt "$THROUGH_ATTEMPT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.plan.outputs.producer_sha != github.sha
+        with:
+          ref: ${{ needs.plan.outputs.producer_sha }}
+          persist-credentials: false
       - uses: ./.github/actions/sdk-host-tools
         with:
           msvc_arch: ${{ matrix.msvc_arch }}
@@ -385,7 +401,7 @@ jobs:
           }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: full-sdk-assets-${{ matrix.host }}-${{ needs.plan.outputs.artifact_attempt }}
+          artifact-ids: ${{ steps.payload.outputs.assets_id }}
           path: ${{ runner.temp }}/full-assets
           github-token: ${{ github.token }}
           run-id: ${{ needs.plan.outputs.artifact_run }}
@@ -397,7 +413,7 @@ jobs:
           SERIAL: ${{ inputs.serial }}
           PRODUCER_SHA: ${{ needs.plan.outputs.producer_sha }}
           ARTIFACT_RUN: ${{ needs.plan.outputs.artifact_run }}
-          ARTIFACT_ATTEMPT: ${{ needs.plan.outputs.artifact_attempt }}
+          ARTIFACT_ATTEMPT: ${{ steps.payload.outputs.producer_attempt }}
           LEGACY_REPLAY: ${{ inputs.legacy_replay }}
         run: |
           set -euo pipefail

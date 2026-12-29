@@ -217,7 +217,10 @@ class FullSdkWorkflowRulesTest(unittest.TestCase):
         self.assertIn('-DCRT_FULL_SDK_CLI_INSTALLABLE=ON', ci)
         verify = ci.split('\n  verify:\n', 1)[1]
         self.assertIn('needs: [plan, package]', verify)
-        self.assertIn('name: full-sdk-assets-${{ matrix.host }}-${{ needs.plan.outputs.artifact_attempt }}', verify)
+        self.assertIn('tools/ci_full_sdk.py select-producer', verify)
+        self.assertIn('THROUGH_ATTEMPT: ${{ needs.plan.outputs.replay_attempt || github.run_attempt }}', verify)
+        self.assertIn('artifact-ids: ${{ steps.payload.outputs.assets_id }}', verify)
+        self.assertIn('ARTIFACT_ATTEMPT: ${{ steps.payload.outputs.producer_attempt }}', verify)
         self.assertIn('run-id: ${{ needs.plan.outputs.artifact_run }}', verify)
         self.assertIn('ref: ${{ needs.plan.outputs.producer_sha }}', verify)
         self.assertIn('--commit "$PRODUCER_SHA" --run-id "$ARTIFACT_RUN" --attempt "$ARTIFACT_ATTEMPT"', verify)
@@ -228,10 +231,13 @@ class FullSdkWorkflowRulesTest(unittest.TestCase):
     def test_full_sdk_ci_has_linux_build_and_macos_windows_replay_modes(self):
         ci = (ROOT / '.github/workflows/sdk-full-ci.yml').read_text(encoding='utf-8')
         options = ci.split('options: [', 1)[1].split(']', 1)[0].split(', ')
-        self.assertCountEqual(options, ['all', 'linux', 'linux-arm64', 'windows-arm64', 'macos-windows'])
+        self.assertCountEqual(options, ['all', 'linux', 'linux-arm64', 'windows-arm64', 'macos-arm64', 'macos-windows'])
         plan, jobs = ci.split('\n  package:\n', 1)
         producer, verify = jobs.split('\n  verify:\n', 1)
-        self.assertIn("require(not final and serial == '1'", plan)
+        self.assertIn("selected in ('macos-arm64', 'macos-windows')", plan)
+        self.assertIn("require(final or serial == '1'", plan)
+        self.assertIn("if final and not replay:", plan)
+        self.assertIn('full.trusted_run(previous, repo, replay_id)', plan)
         self.assertIn("if: inputs.replay_run == ''", producer)
         self.assertIn("inputs.replay_run != '' || needs.package.result == 'success'", verify)
 
