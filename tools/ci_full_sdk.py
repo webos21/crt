@@ -309,18 +309,7 @@ def download_receipt(repo, artifact_id, artifact):
     return json.loads(raw.decode("utf-8")), hashlib.sha256(raw).hexdigest()
 
 
-def qualified_artifacts(repo, run_id, serial, ci_attempt=None):
-    run_id = signing.number(run_id, "CI run ID")
-    run = signing.api(repo, f"actions/runs/{run_id}")
-    commit = trusted_run(run, repo, run_id)
-    latest = signing.number(run["run_attempt"], "latest CI attempt")
-    attempt = signing.number(ci_attempt, "qualification CI attempt") if ci_attempt is not None else latest
-    signing.require(attempt <= latest, "qualification CI attempt does not exist")
-    qualified = run if attempt == latest else signing.api(repo, f"actions/runs/{run_id}/attempts/{attempt}")
-    signing.require(trusted_run(qualified, repo, run_id) == commit and qualified["run_attempt"] == attempt
-                    and qualified["status"] == "completed" and qualified["conclusion"] == "success",
-                    "expected a successful Full SDK CI qualification attempt at the same producer commit")
-
+def artifact_catalog(repo, run_id, attempt):
     pages = signing.api(repo, f"actions/runs/{run_id}/artifacts?per_page=100", "--paginate", "--slurp")
     catalog, ids = {}, set()
     for page in pages:
@@ -337,43 +326,80 @@ def qualified_artifacts(repo, run_id, serial, ci_attempt=None):
             signing.require(key not in catalog and artifact_id not in ids, "duplicate Full SDK CI artifact name or ID")
             ids.add(artifact_id)
             catalog[key] = artifact_id, item
+    return catalog
 
-    def available(kind, host, number):
-        name = f"full-sdk-{kind}-{host}-{number}"
-        entry = catalog.get((kind, host, number))
-        signing.require(entry is not None and not entry[1]["expired"], f"{name}: missing or expired artifact")
-        return entry
 
+def available_artifact(catalog, kind, host, attempt):
+    name = f"full-sdk-{kind}-{host}-{attempt}"
+    entry = catalog.get((kind, host, attempt))
+    signing.require(entry is not None and not entry[1]["expired"], f"{name}: missing or expired artifact")
+    return entry
+
+
+def require_upload(repo, run_id, commit, jobs, attempt, name, upload_step):
+    if attempt not in jobs:
+        pages = signing.api(repo, f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100",
+                            "--paginate", "--slurp")
+        jobs[attempt] = [job for page in pages for job in page["jobs"]]
+    matches = [job for job in jobs[attempt] if job["name"] == name]
+    signing.require(len(matches) == 1 and matches[0]["run_id"] == run_id
+                    and matches[0]["run_attempt"] == attempt and matches[0]["head_sha"] == commit
+                    and matches[0]["status"] == "completed" and matches[0]["conclusion"] == "success"
+                    and any(step["name"] == upload_step and step["conclusion"] == "success"
+                            for step in matches[0]["steps"]),
+                    f"{name}: no successful {upload_step!r} in CI attempt {attempt}")
+
+
+def producer_artifact(repo, run_id, host, commit, through_attempt):
+    run_id = signing.number(run_id, "CI run ID")
+    through_attempt = signing.number(through_attempt, "latest selectable CI attempt")
+    commit = sdk_publish.require_commit(commit)
+    signing.require(host in HOSTS, "unsupported native Full SDK host")
+    catalog = artifact_catalog(repo, run_id, through_attempt)
+    attempt = max((number for kind, target, number in catalog if kind == "assets" and target == host), default=0)
+    signing.require(attempt > 0, f"{host}: missing producer artifact in CI run {run_id} through attempt {through_attempt}")
+    artifact_id, _ = available_artifact(catalog, "assets", host, attempt)
+    require_upload(repo, run_id, commit, {}, attempt, f"Build 06-web ({host})", "Upload the Full SDK release files")
+    return attempt, artifact_id
+
+
+def output_producer(args):
+    attempt, artifact_id = producer_artifact(args.repo, args.ci_run, args.host, args.commit, args.through_attempt)
+    print(f"{args.host}: CI run {args.ci_run}, producer attempt {attempt}, artifact {artifact_id}")
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:
+        print(f"producer_attempt={attempt}\nassets_id={artifact_id}", file=stream)
+
+
+def qualified_artifacts(repo, run_id, serial, ci_attempt=None):
+    run_id = signing.number(run_id, "CI run ID")
+    run = signing.api(repo, f"actions/runs/{run_id}")
+    commit = trusted_run(run, repo, run_id)
+    latest = signing.number(run["run_attempt"], "latest CI attempt")
+    attempt = signing.number(ci_attempt, "qualification CI attempt") if ci_attempt is not None else latest
+    signing.require(attempt <= latest, "qualification CI attempt does not exist")
+    qualified = run if attempt == latest else signing.api(repo, f"actions/runs/{run_id}/attempts/{attempt}")
+    signing.require(trusted_run(qualified, repo, run_id) == commit and qualified["run_attempt"] == attempt
+                    and qualified["status"] == "completed" and qualified["conclusion"] == "success",
+                    "expected a successful Full SDK CI qualification attempt at the same producer commit")
+
+    catalog = artifact_catalog(repo, run_id, attempt)
     jobs = {}
-
-    def successful_job(number, name, upload_step):
-        if number not in jobs:
-            pages = signing.api(repo, f"actions/runs/{run_id}/attempts/{number}/jobs?per_page=100",
-                                "--paginate", "--slurp")
-            jobs[number] = [job for page in pages for job in page["jobs"]]
-        matches = [job for job in jobs[number] if job["name"] == name]
-        signing.require(len(matches) == 1 and matches[0]["run_id"] == run_id
-                        and matches[0]["run_attempt"] == number and matches[0]["head_sha"] == commit
-                        and matches[0]["status"] == "completed" and matches[0]["conclusion"] == "success"
-                        and any(step["name"] == upload_step and step["conclusion"] == "success"
-                                for step in matches[0]["steps"]),
-                        f"{name}: no successful {upload_step!r} in CI attempt {number}")
-
     pairs = {}
     for host in HOSTS:
         verification_attempt = max((number for kind, target, number in catalog
                                     if kind == "verified" and target == host), default=0)
         signing.require(verification_attempt > 0, f"{host}: missing verification artifact in the selected CI run")
-        verified_id, artifact = available("verified", host, verification_attempt)
-        successful_job(verification_attempt, f"Verify extracted 06-web ({host})",
+        verified_id, artifact = available_artifact(catalog, "verified", host, verification_attempt)
+        require_upload(repo, run_id, commit, jobs, verification_attempt, f"Verify extracted 06-web ({host})",
                        "Keep the native qualification receipt")
         receipt, receipt_sha256 = download_receipt(repo, verified_id, artifact)
         producer_attempt = signing.number(receipt["attempt"], "producer CI attempt")
         signing.require(producer_attempt <= verification_attempt, f"{host}: verification predates its payload")
         info = identity(host, serial, sdk_publish.SDK_VERSION, cli_installable=True)
         validate_receipt(receipt, info, commit, run_id, producer_attempt)
-        assets_id, _ = available("assets", host, producer_attempt)
-        successful_job(producer_attempt, f"Build 06-web ({host})", "Upload the Full SDK release files")
+        assets_id, _ = available_artifact(catalog, "assets", host, producer_attempt)
+        require_upload(repo, run_id, commit, jobs, producer_attempt, f"Build 06-web ({host})",
+                       "Upload the Full SDK release files")
         pairs[host] = ArtifactPair(producer_attempt, verification_attempt, assets_id, verified_id, receipt_sha256)
     return commit, attempt, pairs
 
@@ -467,6 +493,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     verify = commands.add_parser("verify")
+    select = commands.add_parser("select-producer")
     plan = commands.add_parser("plan")
     stage = commands.add_parser("stage")
     for command in (verify, plan, stage):
@@ -481,6 +508,11 @@ def main(argv=None):
     verify.add_argument("--version", required=True)
     verify.add_argument("--cli-installable", action="store_true", help="require archive/profile/toolchain binding")
     verify.add_argument("--run-id", required=True)
+    select.add_argument("--host", required=True, choices=HOSTS)
+    select.add_argument("--commit", required=True)
+    select.add_argument("--through-attempt", required=True, type=int)
+    select.add_argument("--repo", required=True)
+    select.add_argument("--ci-run", required=True)
     for command in (plan, stage):
         command.add_argument("--repo", required=True)
         command.add_argument("--ci-run", required=True)
@@ -498,7 +530,8 @@ def main(argv=None):
         for name in ("assets", "work", "receipt", "verified"):
             if hasattr(args, name):
                 setattr(args, name, getattr(args, name).resolve())
-        {"verify": build_receipt, "plan": output_plan, "stage": stage_draft}[args.command](args)
+        {"verify": build_receipt, "select-producer": output_producer,
+         "plan": output_plan, "stage": stage_draft}[args.command](args)
     except (signing.SigningError, sdk_publish.ReleaseError, release.ReleaseError, OSError,
             ValueError, KeyError, TypeError, subprocess.SubprocessError,
             tarfile.TarError, zipfile.BadZipFile, lzma.LZMAError) as error:

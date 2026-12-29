@@ -253,14 +253,22 @@ environment. Consumer pin promotion follows independent public-byte verification
    binds the archive, `full.json` and the portable toolchain asset in its receipt.
    The source recipes and source offer use the same tag. The committed WebKit
    pin must pass the live advisory check and the existing Web release policy.
-   If a verification runner is not assigned, rerun just that job. A successful
-   qualification attempt may use payloads and verification receipts from
+   If a verification runner is not assigned, rerun just that job. At the start
+   of each Verify job, CI selects that host's newest retained payload by
+   artifact ID and checks its successful build and upload at the producer
+   commit. The verification receipt records the selected build attempt.
+   A successful qualification attempt may use payloads and receipts from
    different attempts of the **same Full SDK CI run**. Each host's receipt
    must identify its actual producer attempt at the same commit, release
    version and serial. Check that the original payloads and receipts are
    still available before relying on a partial retry; a full rerun can remove
    earlier artifacts. A missing or expired artifact cannot be substituted
    with bytes from another run.
+   For a run whose workflow predates this selection, dispatch a macOS-only
+   diagnostic with `target=macos-arm64` and `replay_run` set to the completed
+   source run. Set `release_candidate` and `serial` to the source candidate's
+   values. The replay builds no SDKs and its receipt records the original
+   producer. Protected staging requires qualification within the source CI run.
 3. Run **Full SDK release** with the successful CI run ID, one native host,
    the matching serial and the notes path at the producer SHA. Use
    `ci_attempt` to pin an earlier successful qualification attempt if a newer
