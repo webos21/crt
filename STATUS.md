@@ -7,24 +7,36 @@ open work queue in [`TODO.md`](TODO.md), or the per-port matrix in
 
 Dev SDK, CLI and editor evidence reviewed on **2026-12-14** at CRT
 `638eacb7`, CRT-CLI `addba79` and `crt-vscode` `8ccdf36`. Earlier results retain
-their original artifact and host scope. Full SDK 0.6.0 publication reviewed on
-**2026-12-26** at CRT `1bc2a3d3`.
+their original artifact and host scope. Full SDK 0.6.0 serial 2, its CLI 0.7.0
+adoption and the Linux editor replay were reviewed on **2026-12-31** at CRT
+`55f50c90`, CRT-CLI `21d77fd` and `crt-vscode` `7318405`. Other entries keep
+their earlier review date.
 
 ## Released: Full SDK 0.6.0
 
-- **Full SDK 0.6.0 (2026-12-26).** Five signed, non-latest GitHub releases of
-  cumulative stage `06-web` with WPE WebKit 2.54.6, for Linux/x86_64,
-  Linux/aarch64, macOS/arm64, Windows/x64 and Windows/arm64, all from producer
-  `1bc2a3d3`. [Downloads](README.md#download-full-sdk-060) ·
-  [Release identities](docs/acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b).
+- **Full SDK 0.6.0 serial 2 (2026-12-29).** Five signed, non-latest GitHub
+  releases of cumulative stage `06-web` with install metadata and a portable
+  toolchain contract, for Linux/x86_64, Linux/aarch64, macOS/arm64, Windows/x64
+  and Windows/arm64, all from producer `9259232b`.
+  [Downloads](README.md#download-full-sdk-060) ·
+  [Release identities](docs/acceptance/release_qualification.md#full-sdk-060-serial-2-public-releases).
+  The original serial-less releases (2026-12-26, producer `1bc2a3d3`) remain
+  published; the CLI cannot install them.
+  [Original identities](docs/acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b).
 - **Qualification.** Full SDK CI built the five targets natively and replayed
   each extracted archive on a fresh runner: the CRTUI pixel/CJK renderer and the
   CPU browser's loading, pixels, script execution and worker cleanup.
-- **Limits.** External compiler and OS SDK required. The CI replay does not
-  cover GPU, window or media hardware behaviour. Public CLI and editor adoption
-  has not been verified ([SDK-02.4](TODO.md#sdk-02--full-sdk-060)). The Windows
-  FFmpeg relink commands name Windows SDK 10.0.26100.0 import libraries by
-  path.
+- **Consumer scope.** The public CLI 0.7.0 acquired each serial 2 and ran Dev,
+  UI and Web applications on all five hosts. The installed VSIX 0.5.0 passed the
+  Full workflow on Linux/x86_64 only.
+  [Handoff record](docs/acceptance/release_qualification.md#full-sdk-060-consumer-handoff-sdk-024d-sdk-024e).
+- **Limits.** External compiler and OS SDK required. The CI replays run without
+  a desktop session and do not cover GPU, window or media hardware behaviour.
+  Visible UI and Web windows were exercised only in the Linux/x86_64 editor
+  replay. The other editor hosts remain
+  [crt-vscode VF06-03](https://github.com/webos21/crt-vscode/blob/main/TODO.md#vf06--full-sdk-060-editor-replay).
+  The Windows FFmpeg relink commands name Windows SDK 10.0.26100.0 import
+  libraries by path.
 
 ## Released: Development SDK 0.6.0
 
@@ -661,8 +673,10 @@ Windows/arm64 zlib rerun hang as a Planned watch item.
 [CLI watch item](https://github.com/webos21/crt-cli/blob/main/TODO.md#windowsarm64-zlib-rerun-hang-watch).
 Remaining resolver features wait
 for a consumer ([PAL-EXT-02](TODO.md#consumer-driven-crtpal-extensions)).
-Full SDK adoption by the CLI and editor is
-[in progress](TODO.md#sdk-02--full-sdk-060). Broader ABI and loader/device
+The
+[Full SDK handoff](HISTORY.md#close-the-full-sdk-060-consumer-handoff-sdk-024d-sdk-024e)
+to the CLI is complete; Full editor replays on macOS and Windows remain with
+`crt-vscode`. Broader ABI and loader/device
 coverage, SQLite/libpng and application deployment remain in
 [Planned](TODO.md#planned). CRT supplies SDK
 policy and fixtures for verified CLI and editor needs; those consumers own
