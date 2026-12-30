@@ -559,6 +559,28 @@ publisher SPKI SHA-256 fingerprint is `59218576956e493476bc36f7385d8e01a03ff9b92
 | [`v0.6.0+full.windows.x64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.windows.x64.2) | [52448026957](https://github.com/webos21/crt/actions/runs/52448026957) | [52452927301](https://github.com/webos21/crt/actions/runs/52452927301) | `de3d473a89b68836ce03807286976cb98cbbdff3b50ca91594265fab9abf9df3` | `fac090110384b405c493f84b53d68e55220eaa5565c9c862df6d9c6444f052eb` |
 | [`v0.6.0+full.windows.arm64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.windows.arm64.2) | [52448242641](https://github.com/webos21/crt/actions/runs/52448242641) | [52454101777](https://github.com/webos21/crt/actions/runs/52454101777) | `13d1facae1fb03e557a0a0687aed9dee22b367ed5c7eade85aa22a3cb46b759b` | `c24a61d0069c213bab5bd5f45baf9e7991fa8f645267b1009325554e0e53933a` |
 
+### Full SDK 0.6.0 consumer handoff (SDK-02.4d, SDK-02.4e)
+
+SDK-02.4d: the macOS candidate passed the CLI handoff (CLI P2-01/02), the exact
+serial-2 payloads passed native qualification and were signed, published and
+re-verified as recorded above. The installed CLI then acquired each serial 2
+from an empty store and ran Dev, UI and Web applications on all five hosts,
+first with a candidate
+([P2-03](https://github.com/webos21/crt-cli/blob/main/docs/acceptance/sdk_install_acceptance.md#public-full-sdk-060-serial-2-on-five-native-hosts-p2-03))
+and then with the public CLI 0.7.0
+([P2-04](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#cli-070-public-release-with-dev-and-full-sdk-060-p2-04-2026-12-30)).
+
+SDK-02.4e, only the combinations that passed (2026-12-31):
+
+- **D6-03.** Dev remains the default and Full is opt-in; installing Full does not
+  migrate a project lock. Release versions (SDK 0.6.0, CLI 0.7.0) and the CLI's
+  CI bootstrap pins (still 0.6.0) stay distinct.
+- **D7-02.** CLI 0.7.0 with Full SDK 0.6.0 serial 2 on five hosts. The installed
+  [VSIX 0.5.0 workflow](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#installed-vsix-050-with-cli-070-and-full-sdk-060-linux-x64-2026-12-31)
+  is recorded for Linux x64 only. The other editor hosts remain
+  [VF06-03](https://github.com/webos21/crt-vscode/blob/main/TODO.md#vf06--full-sdk-060-editor-replay).
+- **SDK-03.** No host pair was added beyond the five.
+
 ## WebKit 2.54.2 source gate (2026-10-27)
 
 Starting CRT baseline: `2dfd37c`. The previous Windows/x64 candidate correctly

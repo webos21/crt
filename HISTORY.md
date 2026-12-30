@@ -11,6 +11,16 @@ substantively updated each entry, so an entry whose investigation spanned
 multiple days is dated by its span (`start..resolved`) or by its last
 substantive update.
 
+## 2026-12-31
+
+### Close the Full SDK 0.6.0 consumer handoff (SDK-02.4d, SDK-02.4e)
+
+The five signed Full SDK serial-2 releases, published on 2026-12-29, are
+consumed by the public CLI 0.7.0 on all five hosts. The installed VSIX workflow
+is recorded on Linux x64 only; other editor hosts stay with crt-vscode VF06-03.
+This completes SDK-02.
+[Evidence and scope](docs/acceptance/release_qualification.md#full-sdk-060-consumer-handoff-sdk-024d-sdk-024e).
+
 ## 2026-12-27
 
 ### Bind Full SDK install metadata to the archive and toolchain (SDK-02.4c)

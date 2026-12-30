@@ -76,52 +76,14 @@ under an active tranche only to make its execution order legible.
 [Completed 06-web and native Full SDK qualification (SDK-02.2 and SDK-02.3a/c/d)](docs/acceptance/release_qualification.md#three-host-full-sdk-ci-qualification-sdk-022-and-sdk-023a) ·
 [Published the original Full SDK 0.6.0 releases (SDK-02.3 and SDK-02.3b)](docs/acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b).
 
+<a name="sdk-02--full-sdk-060"></a>
+
+[Completed the CLI-installable Full SDK 0.6.0 handoff (SDK-02.4)](HISTORY.md#close-the-full-sdk-060-consumer-handoff-sdk-024d-sdk-024e); the other Full editor hosts are tracked in [crt-vscode VF06-03](https://github.com/webos21/crt-vscode/blob/main/TODO.md#vf06--full-sdk-060-editor-replay).
+
 Task IDs are scoped to their topic heading. Refer to the repository and topic
 when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
-
-### SDK-02 — Full SDK 0.6.0
-
-[Producer contract](docs/design/sdk_development_contract.md#full-profile-sidecar-sdk-024a-in-progress) ·
-[Distribution guide](docs/guides/distribution.md) ·
-[CLI P2](https://github.com/webos21/crt-cli/blob/main/TODO.md#p2--full-sdk-060-consumer) ·
-[VS Code VF06](https://github.com/webos21/crt-vscode/blob/main/TODO.md#vf06--full-sdk-060-editor-replay)
-
-CRT owns the SDK artifacts and their release gates. Review the producer and
-CLI contracts together, prove the installed macOS candidate first, then publish
-the five native SDKs before the CLI pins and release are promoted. VS Code can
-test the candidate in parallel; public editor acceptance follows the CLI release.
-
-- [ ] **SDK-02.4** Deliver a CLI-installable Full SDK without changing the
-  original, already-published assets.
-  - [x] **SDK-02.4a** Qualify the Full profile and cJSON, nlohmann/json and xz
-    on all five hosts.
-    [Five-host qualification](docs/acceptance/release_qualification.md#full-profile-and-utility-port-qualification-sdk-024a).
-  - [x] **SDK-02.4b** Export the portable compile/startup/link and runtime
-    contract for C/C++, GFX, Media, UI and Web, including shared-only libraries,
-    OS prerequisites, worker locations, runtime resources and notices.
-    This is the Full-stage producer scope of D5-01 through D5-03 and D6-01.
-    [Contract and replay](docs/acceptance/release_qualification.md#full-portable-toolchain-contract-sdk-024b).
-  - [x] **SDK-02.4c** Bind the archive, Full profile and toolchain contract in
-    the release install metadata. Require them for a CLI-installable Full
-    candidate and reject missing, mismatched or tampered inputs in the
-    distribution and fresh-runner gates; keep Dev and the original Full
-    release distinct.
-    [Install binding verification](docs/acceptance/release_qualification.md#full-release-install-binding-sdk-024c).
-  - [ ] **SDK-02.4d** Pass the macOS candidate handoff with CLI P2-01/02, then
-    qualify the exact SDK artifacts on Linux x64/arm64, macOS arm64 and Windows
-    x64/arm64 on fresh runners with only the installed SDK and declared host
-    prerequisites. Stage, sign, publish under a new serial, and verify the
-    public bytes.
-    [macOS handoff preflight](docs/acceptance/release_qualification.md#macos-full-sdk-cli-handoff-preflight-sdk-024d):
-    macOS CLI installation/selection and upper-runtime apps passed on the
-    same SDK. CLI P2-02 also passed existing Linux/Windows candidates,
-    including forced install/build recovery. The fresh native release
-    matrix, signing and publication are still open.
-  - [ ] **SDK-02.4e** Close the Full-specific D6-03, D7-02 and SDK-03 handoff
-    against P2's public CLI/SDK record and VF06's installed-VSIX evidence.
-    Record only the exact native combinations that passed.
 
 ## Planned
 
@@ -245,7 +207,7 @@ and
 [crt-cli D2-01](https://github.com/webos21/crt-cli/blob/main/TODO.md#d2---management-beyond-the-first-workflow)
 for broader SDK selection.
 
-The Full SDK scope moved to [SDK-02.4](#sdk-02--full-sdk-060).
+The Full SDK scope was completed under [SDK-02.4](#sdk-02--full-sdk-060).
 
 - [ ] **D5-02** **6.2** Validate broader CLI-owned templates, external consumers
   beyond the Full release acceptance matrix, and CLI self-build/run.
@@ -278,7 +240,7 @@ The complete package and lifecycle gates remain open.
   cover the bounded zlib workflow. The standalone CLI, scoped Doctor and initial
   recovery checks are in the [CLI release closeout](https://github.com/webos21/crt-cli/blob/main/HISTORY.md#close-the-standalone-cli-050-release-queue).
 - [ ] **D6-03** **7.3** Review general default/project pin adoption and additional
-  qualified combinations beyond the active [Full SDK handoff](#sdk-02--full-sdk-060).
+  qualified combinations beyond the completed [Full SDK handoff](#sdk-02--full-sdk-060).
   Keep project locks, release versions and CI bootstrap pins distinct.
   [Prior Windows handoff](docs/acceptance/sdk_split_acceptance.md#windows-cli-preview-publication-handoff-2026-11-10).
 
@@ -297,7 +259,7 @@ for the corresponding editor and debugger runs.
 - [ ] **D7-01** **8.1** Support consumer-proven generic SDK/PAL/debugger gaps. `crt-vscode`
   owns extension/clangd/debug UX, CLI owns workflow and public command/JSON APIs;
   standalone Studio retains its later S0-S5 UI/input/IME/editor acceptance.
-- [ ] **D7-02** **8.2** Review future SDK/CLI/editor combinations beyond the active
+- [ ] **D7-02** **8.2** Review future SDK/CLI/editor combinations beyond the completed
   [Full SDK handoff](#sdk-02--full-sdk-060),
   including future debugger or editor capabilities.
   Record exact identities and native evidence in the CLI compatibility ledger.

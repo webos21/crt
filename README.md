@@ -66,19 +66,21 @@ WPE WebKit 2.54.6. It does not bundle a compiler or an OS SDK.
 
 | Host | Full SDK release |
 | --- | --- |
-| Linux/x86_64 | [`v0.6.0+full.linux.x64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.linux.x64) |
-| Linux/aarch64 | [`v0.6.0+full.linux.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.linux.arm64) |
-| macOS/arm64 | [`v0.6.0+full.macos.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.macos.arm64) |
-| Windows/x64 | [`v0.6.0+full.windows.x64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.windows.x64) |
-| Windows/arm64 | [`v0.6.0+full.windows.arm64`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.windows.arm64) |
+| Linux/x86_64 | [`v0.6.0+full.linux.x64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.linux.x64.2) |
+| Linux/aarch64 | [`v0.6.0+full.linux.arm64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.linux.arm64.2) |
+| macOS/arm64 | [`v0.6.0+full.macos.arm64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.macos.arm64.2) |
+| Windows/x64 | [`v0.6.0+full.windows.x64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.windows.x64.2) |
+| Windows/arm64 | [`v0.6.0+full.windows.arm64.2`](https://github.com/webos21/crt/releases/tag/v0.6.0%2Bfull.windows.arm64.2) |
 
 Verify each file with its detached signature and the
 [publisher key](docs/security/publisher_signing.md). Builds need an external
 Clang/LLVM toolchain and the target OS dependencies; see the
-[distribution guide](docs/guides/distribution.md). CRT-CLI 0.6.0 cannot install
-the Full SDK: these releases lack the install metadata and toolchain contract it
-consumes ([work item](TODO.md#sdk-02--full-sdk-060)). The CLI and the VS Code
-extension work with the Development SDK. [Release identities and verified scope](docs/acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b).
+[distribution guide](docs/guides/distribution.md).
+[CRT-CLI 0.7.0](https://github.com/webos21/crt-cli#download-crt-cli-070) installs
+and selects these serial-2 releases. The original releases without the serial
+remain published but lack the install metadata and toolchain contract the CLI
+consumes. The Full workflow in VS Code is recorded on Linux/x86_64 only.
+[Release identities and verified scope](docs/acceptance/release_qualification.md#full-sdk-060-serial-2-public-releases).
 
 [Documentation](docs/README.md) ·
 [Roadmap](docs/design/runtime_roadmap.md) ·
