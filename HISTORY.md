@@ -13,6 +13,24 @@ substantive update.
 
 ## 2026-12-31
 
+### Keep Windows AF_UNIX sockets working under a long temporary directory (TMP-01, TMP-02)
+
+An AF_UNIX path holds 108 bytes. With a temporary directory too long for it,
+`socketpair()` failed with `ENAMETOOLONG`, which broke WebKit's process
+channel: the Full SDK Web application reported only `load=FAIL`. On Windows,
+`socketpair()` now places its short-lived listener in `%SystemRoot%\Temp` in
+that case and accepts only a connection from its own process there.
+`crtweb/webview.h` passes over a directory too long for its socket, falls back
+to the system temporary directory, and reports why a launch failed.
+
+Verified on Windows x64: `socketpair_long_temp_test_runs` fails without the fix
+and passes with it, and the other four socket tests run pass. With a
+106-character `USERPROFILE` and no `TEMP`, the Full SDK 0.6.0 Web test failed
+with its released `libc.dll` and passed with the rebuilt one swapped into a
+copy of the SDK, using the new header; it also passed with long
+`TMPDIR`/`TEMP`/`TMP`. The full CTest suite, other hosts and a new SDK were not
+run or produced.
+
 ### Close the Full SDK 0.6.0 consumer handoff (SDK-02.4d, SDK-02.4e)
 
 The five signed Full SDK serial-2 releases, published on 2026-12-29, are

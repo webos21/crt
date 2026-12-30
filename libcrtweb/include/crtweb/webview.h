@@ -36,9 +36,11 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <memory>
@@ -124,29 +126,46 @@ class WebView {
   bool launch(const char* host_path, uint32_t width, uint32_t height, const char* initial_url, int timeout_ms,
               const LaunchOptions& options) {
     shutdown();
-    // TMPDIR, then Windows' TEMP/TMP (a Windows process often has only those, and there is no /tmp), then /tmp.
-    const char* base = getenv("TMPDIR");
-    if (!base || !*base) base = getenv("TEMP");
-    if (!base || !*base) base = getenv("TMP");
-    std::string pattern = std::string(base && *base ? base : "/tmp") + "/crtwebXXXXXX";
-    std::string dir = pattern;
-    if (mkdtemp(&dir[0]) == nullptr) return false;
-    std::string path = dir + "/s";
+    // TMPDIR, then Windows' TEMP/TMP (a Windows process often has only those, and there is no /tmp), then /tmp. An
+    // AF_UNIX path is short, so a directory too long for "<dir>/crtwebXXXXXX/s" is passed over; Windows then has its
+    // system temp directory as a last resort.
+    const char* candidates[] = {getenv("TMPDIR"), getenv("TEMP"), getenv("TMP"), nullptr, "/tmp"};
+#if defined(_WIN32)
+    std::string system_temp;
+    const char* system_root = getenv("SystemRoot");
+    if (!system_root || !*system_root) system_root = getenv("SYSTEMROOT");
+    if (system_root && *system_root) {
+      system_temp = std::string(system_root) + "/Temp";
+      candidates[3] = system_temp.c_str();
+    }
+#endif
+    sockaddr_un address = {};
+    address.sun_family = AF_UNIX;
+    std::string dir;
+    std::string path;
+    for (const char* base : candidates) {
+      if (!base || !*base) continue;
+      std::string pattern = std::string(base) + "/crtwebXXXXXX";
+      if (pattern.size() + 2 >= sizeof address.sun_path) continue;  // 2: the "/s" added below
+      if (mkdtemp(&pattern[0]) == nullptr) continue;
+      dir = pattern;
+      path = dir + "/s";
+      break;
+    }
+    if (dir.empty()) {
+      fprintf(stderr, "crtweb: no temporary directory is usable for the host socket; set TMPDIR to a short, writable one\n");
+      return false;
+    }
 
     int listener = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
     if (listener < 0) {
-      rmdir(dir.c_str());
-      return false;
-    }
-    sockaddr_un address = {};
-    address.sun_family = AF_UNIX;
-    if (path.size() >= sizeof address.sun_path) {
-      close(listener);
+      fprintf(stderr, "crtweb: cannot create the host socket: %s\n", strerror(errno));
       rmdir(dir.c_str());
       return false;
     }
     memcpy(address.sun_path, path.c_str(), path.size() + 1);
     if (bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof address) != 0 || listen(listener, 1) != 0) {
+      fprintf(stderr, "crtweb: cannot listen on %s: %s\n", path.c_str(), strerror(errno));
       close(listener);
       rmdir(dir.c_str());
       return false;
@@ -187,6 +206,8 @@ class WebView {
     unlink(path.c_str());
     rmdir(dir.c_str());
     if (connection < 0) {
+      if (spawned != 0) fprintf(stderr, "crtweb: cannot start %s: %s\n", host_path, strerror(spawned));
+      else fprintf(stderr, "crtweb: %s did not connect\n", host_path);
       if (spawned == 0 && child > 0) {
         kill(child, SIGKILL);
         waitpid(child, nullptr, 0);

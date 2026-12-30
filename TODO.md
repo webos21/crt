@@ -88,6 +88,19 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 No active Full SDK 0.6.0 release work. Follow-ups are in [Planned](#planned).
 
+### Windows AF_UNIX sockets under a long temporary directory
+
+Found by the [VS Code Windows replay](https://github.com/webos21/crt-vscode/blob/main/HISTORY.md):
+an AF_UNIX path holds 108 bytes, so a long temporary directory makes the Full
+SDK Web application fail to load without naming the cause.
+[crt-cli PR 104](https://github.com/webos21/crt-cli/pull/104) covers the CLI side.
+
+- [x] **TMP-01** `socketpair()` on Windows works when the temporary directory is
+  too long for its socket path, with a CTest case.
+- [x] **TMP-02** `crtweb/webview.h` chooses a temporary directory that fits and
+  reports why launching failed.
+  [Result and limits](HISTORY.md#keep-windows-af_unix-sockets-working-under-a-long-temporary-directory-tmp-01-tmp-02).
+
 ## Planned
 
 These are follow-ups, not prerequisites for the accepted SDK stages. Keep the
