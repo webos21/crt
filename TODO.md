@@ -346,3 +346,54 @@ existing scope. Define feature-specific acceptance after a deferred feature is s
 - [ ] **WEB-06** Report why WebView worker startup failed, including a temporary
   path that exceeds the transport limit. Exercise the failure and normal startup
   using the [Windows editor reproducer](https://github.com/webos21/crt-vscode/blob/main/HISTORY.md#replay-the-installed-vsix-050-with-public-cli-070-and-full-sdk-on-windows-x64).
+
+#### CRT Audio: game and spatial audio
+
+Plan a separate, optional `libcrtaudio` component at `04-gfx-media`. CRT owns the
+C ABI, mixing and audio scene; Steam Audio is the first private spatial DSP
+and simulation backend, not the playback engine. Reuse
+[`libcrtmedia`](docs/design/libcrtmedia_api_policy.md) for decoding, PCM and
+device output where its contracts fit. Keep basic PCM/stereo playback usable
+without Steam Audio and avoid direct dependencies on UI, WebKit or GPU rendering.
+Do not change the published Full SDK 0.6.0 artifacts.
+
+- [ ] **AUD-00** Check architecture and port feasibility on Linux/x86_64. Review
+  Steam Audio 4.8.1 as the initial pin, record source provenance and dependency
+  and license policy, and draft the C ABI and media boundary. Use CRT libc and
+  libc++ to build a minimal CPU-only offline proof: mono PCM through HRTF to
+  stereo WAV, with directional impulse checks and no host-runtime substitution.
+- [ ] **AUD-01** Turn the proof into a reproducible minimal Steam Audio source
+  port. Test context/HRTF/effect lifecycle and DSP output against the CRT
+  sysroot; do not use a prebuilt host `libphonon`. Exclude optional accelerators
+  and unrelated engine plugins from this build.
+- [ ] **AUD-02** Implement the public C ABI for context, listener, source and
+  binaural processing without Steam Audio types in headers. Define coordinate
+  handedness, meters, listener orientation, channel order and buffer ownership.
+  Prove that an external SDK consumer can render directional stereo WAV without
+  an audio device.
+- [ ] **AUD-03** Add device output, decoded PCM, multi-source mixing, gain,
+  playback controls and moving sources with a live example. Keep allocation,
+  I/O and blocking locks out of the render callback; hand off updates through
+  bounded queues or buffered state.
+- [ ] **AUD-04** Add scene geometry and acoustic materials, then distance
+  attenuation, occlusion, transmission, reflections and reverb. Keep
+  simulation off the render thread. Test changes in direction, distance,
+  barriers and materials with deterministic output checks.
+- [ ] **AUD-05** Publish native acceptance and an ABI baseline for Linux
+  x86_64/aarch64, macOS arm64 and Windows x64/arm64. Attempt static and shared on
+  each host or document the specific deferral; audit for duplicate runtimes.
+  Check HRTF direction, phase and block continuity (including ARM64 SIMD),
+  44.1/48 kHz and 256/512/1024-frame blocks. Measure callback time, CPU/memory
+  by voice count and underruns in a sustained run; verify clean shutdown.
+- [ ] **AUD-06** Package only qualified variants in a new immutable SDK identity,
+  with install metadata, link policy, resources, notices and examples.
+  After CRT qualifies the package, verify clean external install/selection and
+  build/run in `crt-cli`, then clangd, Build/Test/Run and cancellation in
+  `crt-vscode`. Keep existing Dev and Full selections and locks unchanged.
+- [ ] **AUD-07** Add probe baking, pathing, ambisonics, advanced reflections or
+  optional acceleration only for a concrete game, VR or HMI consumer.
+
+Release gates: internal proof in AUD-00/01; an Audio Preview only after
+AUD-02/03 pass on Linux/x86_64, macOS/arm64 and Windows/x64; wider SDK
+integration after AUD-04 through AUD-06. Record design, port provenance and
+acceptance evidence outside this queue as the work is performed.
