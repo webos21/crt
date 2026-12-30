@@ -8,8 +8,8 @@ open work queue in [`TODO.md`](TODO.md), or the per-port matrix in
 Dev SDK, CLI and editor evidence reviewed on **2026-12-14** at CRT
 `638eacb7`, CRT-CLI `addba79` and `crt-vscode` `8ccdf36`. Earlier results retain
 their original artifact and host scope. Full SDK 0.6.0 serial 2, its CLI 0.7.0
-adoption and the Linux editor replay were reviewed on **2026-12-31** at CRT
-`55f50c90`, CRT-CLI `21d77fd` and `crt-vscode` `7318405`. Other entries keep
+adoption and the installed editor replays were reviewed on **2026-12-31** at CRT
+`526acbf4`, CRT-CLI `9bac4ad` and `crt-vscode` `9620198`. Other entries keep
 their earlier review date.
 
 ## Released: Full SDK 0.6.0
@@ -27,14 +27,16 @@ their earlier review date.
   each extracted archive on a fresh runner: the CRTUI pixel/CJK renderer and the
   CPU browser's loading, pixels, script execution and worker cleanup.
 - **Consumer scope.** The public CLI 0.7.0 acquired each serial 2 and ran Dev,
-  UI and Web applications on all five hosts. The installed VSIX 0.5.0 passed the
-  Full workflow on Linux/x86_64 only.
-  [Handoff record](docs/acceptance/release_qualification.md#full-sdk-060-consumer-handoff-sdk-024d-sdk-024e).
+  UI and Web applications on all five hosts. The signed VSIX 0.5.0 passed
+  installed UI/Web launch and Run cancellation on Linux/x86_64 (Wayland),
+  macOS/arm64 and Windows/x64, without a new VSIX.
+  [Handoff record](docs/acceptance/release_qualification.md#full-sdk-060-consumer-handoff-sdk-024d-sdk-024e) ·
+  [Native editor evidence](https://github.com/webos21/crt-vscode/blob/main/STATUS.md#verified-editor-hosts-full-sdk).
 - **Limits.** External compiler and OS SDK required. The CI replays run without
   a desktop session and do not cover GPU, window or media hardware behaviour.
-  Visible UI and Web windows were exercised only in the Linux/x86_64 editor
-  replay. The other editor hosts remain
-  [crt-vscode VF06-03](https://github.com/webos21/crt-vscode/blob/main/TODO.md#vf06--full-sdk-060-editor-replay).
+  Windows/x64's editor Web replay used a short temporary path. Long paths
+  remain a [CRT/PAL follow-up](TODO.md#consumer-driven-crtpal-extensions).
+  The installed VSIX is not qualified on Linux/aarch64 or Windows/arm64.
   The Windows FFmpeg relink commands name Windows SDK 10.0.26100.0 import
   libraries by path.
 
@@ -61,7 +63,7 @@ their earlier review date.
   The installed VSIX 0.5.0 passed with CLI and SDK 0.6.0 on Linux/x86_64,
   macOS/arm64 and Windows/x64, including application Run cancellation.
   [CLI compatibility ledger](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#cli-060-release-artifacts-with-the-public-dev-sdk-060-on-five-hosts-2026-12-13) ·
-  [Verified editor hosts](https://github.com/webos21/crt-vscode/blob/main/STATUS.md#verified-editor-hosts).
+  [Verified editor hosts](https://github.com/webos21/crt-vscode/blob/main/STATUS.md#verified-editor-hosts-dev-sdk).
 - **Release limits.** `dev` at `02-cxx`, not Full; external compiler and OS SDK
   required. macOS requires 15.0 or later. zlib 1.4 and curl 8.24.0 were reviewed
   for advisories, not the rest of the bundled ports. Windows consumers linked
@@ -675,8 +677,8 @@ Remaining resolver features wait
 for a consumer ([PAL-EXT-02](TODO.md#consumer-driven-crtpal-extensions)).
 The
 [Full SDK handoff](HISTORY.md#close-the-full-sdk-060-consumer-handoff-sdk-024d-sdk-024e)
-to the CLI is complete; Full editor replays on macOS and Windows remain with
-`crt-vscode`. Broader ABI and loader/device
+and the installed editor replays are complete at their recorded scope.
+Broader ABI and loader/device
 coverage, SQLite/libpng and application deployment remain in
 [Planned](TODO.md#planned). CRT supplies SDK
 policy and fixtures for verified CLI and editor needs; those consumers own

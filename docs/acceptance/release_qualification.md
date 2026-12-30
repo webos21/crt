@@ -576,9 +576,9 @@ SDK-02.4e, only the combinations that passed (2026-12-31):
   migrate a project lock. Release versions (SDK 0.6.0, CLI 0.7.0) and the CLI's
   CI bootstrap pins (still 0.6.0) stay distinct.
 - **D7-02.** CLI 0.7.0 with Full SDK 0.6.0 serial 2 on five hosts. The installed
-  [VSIX 0.5.0 workflow](https://github.com/webos21/crt-cli/blob/main/docs/compatibility.md#installed-vsix-050-with-cli-070-and-full-sdk-060-linux-x64-2026-12-31)
-  is recorded for Linux x64 only. The other editor hosts remain
-  [VF06-03](https://github.com/webos21/crt-vscode/blob/main/TODO.md#vf06--full-sdk-060-editor-replay).
+  [VSIX 0.5.0 workflow (VF06)](https://github.com/webos21/crt-vscode/blob/main/STATUS.md#verified-editor-hosts-full-sdk)
+  passed on Linux x64 (Wayland), macOS arm64 and Windows x64 (Web with a short
+  temporary path). The results do not qualify other editor hosts.
 - **SDK-03.** No host pair was added beyond the five.
 
 ## WebKit 2.54.2 source gate (2026-10-27)

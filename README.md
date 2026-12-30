@@ -50,7 +50,7 @@ signature does not cover the manifest, toolchain policy or source archives.
 are separate regular releases for the five hosts. Use the exact Host Tools
 tag for port builds. The signed [CRT for VS Code 0.5.0 VSIX](https://github.com/webos21/crt-vscode/releases/tag/v0.5.0)
 was verified with the public CLI and Dev SDK 0.6.0 on Linux/x86_64,
-macOS/arm64 and Windows/x64. [Editor evidence](https://github.com/webos21/crt-vscode/blob/main/STATUS.md#verified-editor-hosts).
+macOS/arm64 and Windows/x64. [Editor evidence](https://github.com/webos21/crt-vscode/blob/main/STATUS.md#verified-editor-hosts-dev-sdk).
 
 0.6.0 includes zlib 1.4, curl 8.24.0, the host-aware DNS resolver, and the
 Windows process-signal and Toybox `timeout` changes. See [STATUS](STATUS.md)
@@ -79,7 +79,10 @@ Clang/LLVM toolchain and the target OS dependencies; see the
 [CRT-CLI 0.7.0](https://github.com/webos21/crt-cli#download-crt-cli-070) installs
 and selects these serial-2 releases. The original releases without the serial
 remain published but lack the install metadata and toolchain contract the CLI
-consumes. The Full workflow in VS Code is recorded on Linux/x86_64 only.
+consumes. The signed VSIX 0.5.0 is verified with CLI 0.7.0 and Full SDK on
+Linux/x86_64 (Wayland), macOS/arm64 and Windows/x64. The Windows Web replay
+used a short temporary path.
+[Editor scope and limits](https://github.com/webos21/crt-vscode/blob/main/STATUS.md#verified-editor-hosts-full-sdk).
 [Release identities and verified scope](docs/acceptance/release_qualification.md#full-sdk-060-serial-2-public-releases).
 
 [Documentation](docs/README.md) ·
@@ -1012,7 +1015,7 @@ Build/distribution:
 
 - [Distribution stages](docs/guides/distribution.md)
 - [Dev SDK 0.6.0 release evidence](docs/acceptance/release_qualification.md#dev-sdk-060-public-releases-r06-03-r06-04-2026-12-10)
-- [Full SDK 0.6.0 release evidence](docs/acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b)
+- [Full SDK 0.6.0 serial 2 release evidence](docs/acceptance/release_qualification.md#full-sdk-060-serial-2-public-releases)
 - [Preview and Full SDK release scope](docs/guides/release_preview.md)
 - [Sysroot porting](docs/porting/sysroot_ports.md)
 - [C++ runtime](docs/design/cxx_runtime.md)

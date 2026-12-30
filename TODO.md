@@ -78,12 +78,15 @@ under an active tranche only to make its execution order legible.
 
 <a name="sdk-02--full-sdk-060"></a>
 
-[Completed the CLI-installable Full SDK 0.6.0 handoff (SDK-02.4)](HISTORY.md#close-the-full-sdk-060-consumer-handoff-sdk-024d-sdk-024e); the other Full editor hosts are tracked in [crt-vscode VF06-03](https://github.com/webos21/crt-vscode/blob/main/TODO.md#vf06--full-sdk-060-editor-replay).
+[Completed the CLI-installable Full SDK 0.6.0 handoff (SDK-02.4)](HISTORY.md#close-the-full-sdk-060-consumer-handoff-sdk-024d-sdk-024e) ·
+[Completed installed editor replay on the three advertised hosts (VF06)](https://github.com/webos21/crt-vscode/blob/main/STATUS.md#verified-editor-hosts-full-sdk).
 
 Task IDs are scoped to their topic heading. Refer to the repository and topic
 when a prefix such as `P1` or `V1` appears under multiple headings.
 
 ## In Progress
+
+No active Full SDK 0.6.0 release work. Follow-ups are in [Planned](#planned).
 
 ## Planned
 
@@ -144,6 +147,11 @@ targeted regression evidence.
 - [ ] **PAL-EXT-04** Revisit a CRT-owned ELF loader only when a real consumer needs semantics
   the host adapter cannot provide
   ([loader milestones](docs/design/dynamic_loading.md#project-elf-loader-decision-and-milestones)).
+- [ ] **PAL-EXT-07** Make Windows `socketpair()` work with a long temporary
+  directory without widening the public AF_UNIX address ABI. Keep the short-path
+  control and replay the failing Web worker launch with
+  [CLI D5-04](https://github.com/webos21/crt-cli/blob/main/TODO.md#d5---application-workflow).
+  [Windows editor reproducer](https://github.com/webos21/crt-vscode/blob/main/HISTORY.md#replay-the-installed-vsix-050-with-public-cli-070-and-full-sdk-on-windows-x64).
 
 #### Conditional Scudo production allocator
 
@@ -335,3 +343,6 @@ existing scope. Define feature-specific acceptance after a deferred feature is s
 - [ ] **WEB-05** JS-native application bindings: define the required application/ABI contract
   before scheduling
   ([roadmap](docs/design/runtime_roadmap.md#deferred-scope)).
+- [ ] **WEB-06** Report why WebView worker startup failed, including a temporary
+  path that exceeds the transport limit. Exercise the failure and normal startup
+  using the [Windows editor reproducer](https://github.com/webos21/crt-vscode/blob/main/HISTORY.md#replay-the-installed-vsix-050-with-public-cli-070-and-full-sdk-on-windows-x64).

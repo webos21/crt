@@ -16,9 +16,10 @@ substantive update.
 ### Close the Full SDK 0.6.0 consumer handoff (SDK-02.4d, SDK-02.4e)
 
 The five signed Full SDK serial-2 releases, published on 2026-12-29, are
-consumed by the public CLI 0.7.0 on all five hosts. The installed VSIX workflow
-is recorded on Linux x64 only; other editor hosts stay with crt-vscode VF06-03.
-This completes SDK-02.
+consumed by the public CLI 0.7.0 on all five hosts. VSIX 0.5.0 passed the
+installed Full workflow on Linux x64, macOS arm64 and Windows x64 (VF06).
+The Windows Web replay's short temporary path bounds that result. This
+completes SDK-02 at the recorded release scope; no VSIX was repackaged.
 [Evidence and scope](docs/acceptance/release_qualification.md#full-sdk-060-consumer-handoff-sdk-024d-sdk-024e).
 
 ## 2026-12-27
