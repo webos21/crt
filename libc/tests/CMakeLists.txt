@@ -519,6 +519,15 @@ add_crt_test(socketpair_test socketpair_test.c)
 set_tests_properties(socketpair_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "socketpair_test: ok"
   TIMEOUT 60)
+if(WIN32)
+  # A temp directory too long for a 108-byte AF_UNIX path; it need not exist.
+  add_test(NAME socketpair_long_temp_test_runs COMMAND socketpair_test)
+  string(REPEAT "t" 120 CRT_LONG_TEMP_NAME)
+  set_tests_properties(socketpair_long_temp_test_runs PROPERTIES
+    ENVIRONMENT "TEMP=C:/${CRT_LONG_TEMP_NAME};TMP=C:/${CRT_LONG_TEMP_NAME}"
+    PASS_REGULAR_EXPRESSION "socketpair_test: ok"
+    TIMEOUT 60)
+endif()
 add_crt_test(sendmsg_scm_rights_test sendmsg_scm_rights_test.c)
 set_tests_properties(sendmsg_scm_rights_test_runs PROPERTIES
   PASS_REGULAR_EXPRESSION "sendmsg_scm_rights_test: ok"

@@ -436,6 +436,7 @@ __declspec(dllimport) BOOL CRT_WINAPI WriteFile(
 __declspec(dllimport) BOOL CRT_WINAPI CloseHandle(HANDLE hObject);
 __declspec(dllimport) BOOL CRT_WINAPI DeleteFileA(const char* lpFileName);
 __declspec(dllimport) DWORD CRT_WINAPI GetTempPathA(DWORD nBufferLength, char* lpBuffer);
+__declspec(dllimport) unsigned int CRT_WINAPI GetWindowsDirectoryA(char* lpBuffer, unsigned int uSize);
 __declspec(dllimport) BOOL CRT_WINAPI MoveFileExA(
     const char* lpExistingFileName,
     const char* lpNewFileName,
@@ -6273,6 +6274,7 @@ long __crt_sys_socketpair(int domain, int type, int protocol, int* sv) {
   int fd_a;
   int fd_b;
   int error_code;
+  int shared_directory = 0;
   long init_result;
 
   if (sv == 0) {
@@ -6291,24 +6293,22 @@ long __crt_sys_socketpair(int domain, int type, int protocol, int* sv) {
   if (init_result != 0) {
     return init_result;
   }
-  /* Winsock has no unnamed AF_UNIX pair: a listener on a throw-away path in the temp directory, one
-   * connect, one accept, and the path is gone before this returns. */
-  length = GetTempPathA((DWORD)sizeof(root), root);
-  if (length == 0 || length >= sizeof(root)) {
-    return -ENOENT;
-  }
+  /* Winsock has no unnamed AF_UNIX pair: a listener on a throw-away path in a temp directory, one
+   * connect, one accept, and the path is gone before this returns. An AF_UNIX path holds only 108 bytes,
+   * so a temp directory too long for it gives way to the system one, which every user may create files
+   * in but not list. */
   {
     long long ticks = 0;
     unsigned long long parts[3];
-    char* out = path;
+    char name[96];
+    char* out = name;
+    size_t name_length;
     int k;
 
     QueryPerformanceCounter(&ticks);
     parts[0] = GetCurrentProcessId();
     parts[1] = (unsigned long long)ticks;
     parts[2] = (unsigned long long)__atomic_add_fetch(&counter, 1, __ATOMIC_SEQ_CST);
-    memcpy(out, root, length);
-    out += length;
     memcpy(out, "crt-sp-", 7);
     out += 7;
     for (k = 0; k < 3; ++k) {
@@ -6326,9 +6326,22 @@ long __crt_sys_socketpair(int domain, int type, int protocol, int* sv) {
       *out++ = k < 2 ? '-' : '.';
     }
     memcpy(out, "sock", 5);
-  }
-  if (strlen(path) >= sizeof(address.path)) {
-    return -ENAMETOOLONG;
+    name_length = strlen(name);
+
+    length = GetTempPathA((DWORD)sizeof(root), root);
+    if (length == 0 || length >= sizeof(root) || length + name_length >= sizeof(address.path)) {
+      static const char system_temp[] = "\\Temp\\";
+
+      length = GetWindowsDirectoryA(root, (unsigned int)sizeof(root));
+      if (length == 0 || length + sizeof(system_temp) - 1 + name_length >= sizeof(address.path)) {
+        return -ENAMETOOLONG;
+      }
+      memcpy(root + length, system_temp, sizeof(system_temp) - 1);
+      length += (DWORD)(sizeof(system_temp) - 1);
+      shared_directory = 1;
+    }
+    memcpy(path, root, length);
+    memcpy(path + length, name, name_length + 1);
   }
   memset(&address, 0, sizeof(address));
   address.family = CRT_PUBLIC_AF_UNIX;
@@ -6366,6 +6379,19 @@ long __crt_sys_socketpair(int domain, int type, int protocol, int* sv) {
   if (server == INVALID_SOCKET) {
     winsock.closesocket(client);
     return -error_code;
+  }
+  if (shared_directory) {
+    /* Outside the user's own temp directory: the accepted connection must be the one made above. */
+    DWORD peer = 0;
+    DWORD returned = 0;
+
+    if (winsock.WSAIoctl == 0 ||
+        winsock.WSAIoctl(server, CRT_SIO_AF_UNIX_GETPEERPID, 0, 0, &peer, sizeof(peer), &returned, 0, 0) != 0 ||
+        peer != GetCurrentProcessId()) {
+      winsock.closesocket(client);
+      winsock.closesocket(server);
+      return -ECONNABORTED;
+    }
   }
   fd_a = alloc_socket_fd(client);
   if (fd_a < 0) {
