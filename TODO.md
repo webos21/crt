@@ -55,31 +55,34 @@ record of completed work. This section stays empty in `TODO.md` itself. Finished
 top-level work moves to `HISTORY.md`; terse checked prerequisite gates may remain
 under an active tranche only to make its execution order legible.
 
-[Completed Dev SDK 0.5.0 release](HISTORY.md#close-the-dev-sdk-050-release-queue).
+[Completed Dev SDK 0.5.0 release](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L1233-L1243).
 
-[Completed the Dev SDK ABI gate (P1-02)](HISTORY.md#add-the-dev-sdk-abi-gate-p1-02) and the [Linux libc.so export list (P1-01)](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01).
+[Completed the Dev SDK ABI gate (P1-02)](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L599-L616) and the [Linux libc.so export list (P1-01)](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L583-L596).
 
-[Completed the Windows process signals and Toybox `timeout` queue (SIG-03 to SIG-05) and the atomic signal waits](HISTORY.md#closed-queue-windows-process-signals-and-toybox-timeout-sig-03-to-sig-05).
+[Completed the Windows process signals and Toybox `timeout` queue (SIG-03 to SIG-05) and the atomic signal waits](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L617-L701).
 
-[Completed Dev SDK 0.6.0 release (R06-01 to R06-04)](HISTORY.md#release-dev-sdk-060-r06-02-to-r06-04).
+[Completed Dev SDK 0.6.0 release (R06-01 to R06-04)](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L426-L436).
 
-[Completed one CRT in the SDK's executables (LINK-01)](HISTORY.md#keep-one-crt-in-the-sdks-executables-link-01).
+[Completed one CRT in the SDK's executables (LINK-01)](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L463-L519).
 
-[Completed Windows child signal reporting (SIG-01, SIG-02) and the SIG-04 Windows/arm64 replay](HISTORY.md#windows-sigchld-reports-the-child-and-kill-errors-follow-the-target-sig-01-sig-02-sig-04).
+[Completed Windows child signal reporting (SIG-01, SIG-02) and the SIG-04 Windows/arm64 replay](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L1171-L1230).
 
 <a name="windows-cli-cancellation"></a>
 
 [Completed Host Tools 0.6.0 qualification and publication (HT06-01 and HT06-02)](docs/acceptance/host_tools_acceptance.md#host-tools-060-publication-2026-12-11) ·
-[Completed Windows CLI cancellation and Host Tools adoption (SDK-04 and HT06-03)](HISTORY.md#replay-the-published-cli-060-and-smoke-new-sdks-with-it-sdk-04-ht06-03).
+[Completed Windows CLI cancellation and Host Tools adoption (SDK-04 and HT06-03)](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L390-L396).
 
-[Completed 05-ui native replay (SDK-02.1)](HISTORY.md#complete-the-05-ui-native-replay-sdk-021) ·
+[Completed 05-ui native replay (SDK-02.1)](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L317-L323) ·
 [Completed 06-web and native Full SDK qualification (SDK-02.2 and SDK-02.3a/c/d)](docs/acceptance/release_qualification.md#three-host-full-sdk-ci-qualification-sdk-022-and-sdk-023a) ·
 [Published the original Full SDK 0.6.0 releases (SDK-02.3 and SDK-02.3b)](docs/acceptance/release_qualification.md#full-sdk-060-public-releases-sdk-023b).
 
 <a name="sdk-02--full-sdk-060"></a>
 
-[Completed the CLI-installable Full SDK 0.6.0 handoff (SDK-02.4)](HISTORY.md#close-the-full-sdk-060-consumer-handoff-sdk-024d-sdk-024e) ·
+[Completed the CLI-installable Full SDK 0.6.0 handoff (SDK-02.4)](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L60-L68) ·
 [Completed installed editor replay on the three advertised hosts (VF06)](https://github.com/webos21/crt-vscode/blob/main/STATUS.md#verified-editor-hosts-full-sdk).
+
+[Windows long-temp socket fallback and WebView launch diagnostics (TMP-01/02)](docs/history/HISTORY-2026-12.md#windows-long-temporary-paths)
+are implemented on `main`; this is not a public SDK replay.
 
 Task IDs are scoped to their topic heading. Refer to the repository and topic
 when a prefix such as `P1` or `V1` appears under multiple headings.
@@ -88,34 +91,29 @@ when a prefix such as `P1` or `V1` appears under multiple headings.
 
 No active Full SDK 0.6.0 release work. Follow-ups are in [Planned](#planned).
 
-### Windows AF_UNIX sockets under a long temporary directory
-
-Found by the [VS Code Windows replay](https://github.com/webos21/crt-vscode/blob/main/HISTORY.md):
-an AF_UNIX path holds 108 bytes, so a long temporary directory makes the Full
-SDK Web application fail to load without naming the cause.
-[crt-cli PR 104](https://github.com/webos21/crt-cli/pull/104) covers the CLI side.
-
-- [x] **TMP-01** `socketpair()` on Windows works when the temporary directory is
-  too long for its socket path, with a CTest case.
-- [x] **TMP-02** `crtweb/webview.h` chooses a temporary directory that fits and
-  reports why launching failed.
-  [Result and limits](HISTORY.md#keep-windows-af_unix-sockets-working-under-a-long-temporary-directory-tmp-01-tmp-02).
-
 ## Planned
 
 These are follow-ups, not prerequisites for the accepted SDK stages. Keep the
 original work IDs and capability prerequisites. The
-[0.5.0 closeout](HISTORY.md#close-the-dev-sdk-050-release-queue) records the
+[0.5.0 closeout](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L1233-L1243) records the
 completed release scope.
 
 ### Windows WebView fonts
 
 - [ ] **FONT-01** Ship the Windows `realpath()` fix in a Full SDK and replay the
-  browser observer on all hosts with the shipped font configuration
-  ([HISTORY](HISTORY.md#2027-01-02)).
+  browser observer on all five hosts with the shipped font configuration and
+  text-pixel check ([Windows x64 source replay](HISTORY.md#2027-01-02)).
 - [ ] **FONT-02** Give Windows Web applications a writable font cache. Without
   `HOME`, fontconfig rescans on each launch and prints the producer's build path
   in its "No writable cache directories" message.
+
+### Windows long-temp public replay
+
+- [ ] **TMP-03** When the merged CRT and CLI fixes are available in signed
+  public inputs, replay short and long temporary paths on Windows x64 and arm64.
+  Check WebView launch, useful failure diagnostics and worker cleanup, then
+  hand the verified combination to Examples and VS Code. Keep the original
+  Full SDK 0.6.0 serial 2 and CLI 0.7.0 evidence unchanged.
 
 ### CRT/PAL and Public ABI
 
@@ -142,7 +140,7 @@ Replay basis:
 #### Shared libc exports on macOS and Windows
 
 - [ ] **ABI-01** Export only a public list from `libc.dylib` and `libc.dll`,
-  as [P1-01](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01)
+  as [P1-01](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L583-L596)
   did for ELF. The signed 0.5.0 libraries export 190 and 197 `__crt_*` names.
   Not urgent: Mach-O two-level namespace and PE per-DLL imports keep these names
   from capturing a host library's references. Survey first which internal names
@@ -158,7 +156,7 @@ targeted regression evidence.
 - [ ] **PAL-EXT-02** Extend the built-in DNS resolver only for a concrete consumer: Linux
   [search domains, `options`, caching and `/etc/hosts`](docs/design/dns_resolver.md#not-covered).
   AAAA lookups, TCP fallback and host server selection are done, and the curl port test passes on Windows
-  ([evidence](HISTORY.md#curl-port-test-resolves-examplecom-on-windows-pal-ext-02)). A host with a local caching
+  ([evidence](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L520-L539)). A host with a local caching
   resolver already gets these from it.
 - [ ] **PAL-EXT-03** Extend Windows AF_UNIX only for a concrete consumer: datagrams/abstract
   names, seqpacket MSG_PEEK, framed-stream ancillary messages, additional fd
@@ -169,11 +167,6 @@ targeted regression evidence.
 - [ ] **PAL-EXT-04** Revisit a CRT-owned ELF loader only when a real consumer needs semantics
   the host adapter cannot provide
   ([loader milestones](docs/design/dynamic_loading.md#project-elf-loader-decision-and-milestones)).
-- [ ] **PAL-EXT-07** Make Windows `socketpair()` work with a long temporary
-  directory without widening the public AF_UNIX address ABI. Keep the short-path
-  control and replay the failing Web worker launch with
-  [CLI D5-04](https://github.com/webos21/crt-cli/blob/main/TODO.md#d5---application-workflow).
-  [Windows editor reproducer](https://github.com/webos21/crt-vscode/blob/main/HISTORY.md#replay-the-installed-vsix-050-with-public-cli-070-and-full-sdk-on-windows-x64).
 
 #### Conditional Scudo production allocator
 
@@ -268,7 +261,7 @@ The complete package and lifecycle gates remain open.
   job events, and broader cancellation, locked/offline and recovery behavior
   through consumer evidence. The [Dev SDK RC Host Tools replays](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L474-L492)
   cover the bounded zlib workflow. The standalone CLI, scoped Doctor and initial
-  recovery checks are in the [CLI release closeout](https://github.com/webos21/crt-cli/blob/main/HISTORY.md#close-the-standalone-cli-050-release-queue).
+  recovery checks are in the [CLI release closeout](https://github.com/webos21/crt-cli/blob/1faadd956fff80689e8c26e8670c25ff3c4005ad/HISTORY.md#L324-L340).
 - [ ] **D6-03** **7.3** Review general default/project pin adoption and additional
   qualified combinations beyond the completed [Full SDK handoff](#sdk-02--full-sdk-060).
   Keep project locks, release versions and CI bootstrap pins distinct.
@@ -281,7 +274,7 @@ Adoption evidence goes in the
 . Pair with
 [crt-cli D7-01 and D7-02](https://github.com/webos21/crt-cli/blob/main/TODO.md#d7---developer-tool-integration)
 ,
-[crt-vscode installed VSIX replay](https://github.com/webos21/crt-vscode/blob/main/HISTORY.md#close-v4-02)
+[crt-vscode installed VSIX replay](https://github.com/webos21/crt-vscode/blob/1c5ddaa163d90dff8388cce0d04e255e070b5929/HISTORY.md#L390-L402)
 and
 [crt-vscode V3-01 through V3-03](https://github.com/webos21/crt-vscode/blob/main/TODO.md#v3---debugging)
 for the corresponding editor and debugger runs.
@@ -365,9 +358,6 @@ existing scope. Define feature-specific acceptance after a deferred feature is s
 - [ ] **WEB-05** JS-native application bindings: define the required application/ABI contract
   before scheduling
   ([roadmap](docs/design/runtime_roadmap.md#deferred-scope)).
-- [ ] **WEB-06** Report why WebView worker startup failed, including a temporary
-  path that exceeds the transport limit. Exercise the failure and normal startup
-  using the [Windows editor reproducer](https://github.com/webos21/crt-vscode/blob/main/HISTORY.md#replay-the-installed-vsix-050-with-public-cli-070-and-full-sdk-on-windows-x64).
 
 #### CRT Audio: game and spatial audio
 

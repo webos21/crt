@@ -46,7 +46,7 @@ Groups belong to SIG-04 and enabling `timeout` to SIG-05.
 3. **Relaunch waiter** (done). `SIGKILL` of the waiter ends the program and `waitpid()` reports it: the program
    is created inside a [kill-on-close job](windows_fork_emulation.md#the-waiter-and-the-program-end-together-2026-12-03)
    only the waiter holds. The programs it starts stay out of that job. `crt-cli` cancellation, which uses an
-   owned group, has an [unofficial driver replay on an unmodified SDK package](../../HISTORY.md#unofficial-crt-cli-cancellation-replay-on-a-packaged-sdk-windows-11x64).
+   owned group, has an [unofficial driver replay on an unmodified SDK package](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L702-L723).
    Later replays of `crt-cli.exe` built against the signed Dev SDK 0.6.0 passed
    programmatic `SIGTERM` on both Windows architectures. Console Ctrl-C is still
    open as [SDK-04](../../TODO.md#windows-cli-cancellation).

@@ -25,8 +25,8 @@ Development and release follow the cumulative stages defined in
    hardware H.264 decode plus decoded-texture interop (verified on all three
    hosts; Windows uses the documented GPU-copy fallback).
 5. **Application UI (`05-ui`)** — `crtui`, LVGL, application widgets, and
-   external-surface composition (video today, WebView later) over the stable
-   lower graphics/media contracts. Accepted on all three hosts; see
+   external-surface composition over the stable lower graphics/media
+   contracts. WebView uses that boundary in `06-web`. See
    [`crtui_acceptance.md`](../acceptance/crtui_acceptance.md).
 6. **Web Runtime (`06-web`)** — JavaScriptCore, WebCore, the WebKit
    multi-process runtime, a `PlatformCRT` port, and `crtweb`/WebView
@@ -101,6 +101,8 @@ owns dependency order, stage boundaries, and completion rules.
 Not gates for the `05-ui`/`06-web` sequence; each is a later consumer or a
 benchmark once the lower contracts have stable evidence:
 
+- **CRT Audio** is a planned optional `04-gfx-media` component, not a new
+  stage prerequisite. See [AUD-00 through AUD-07](../../TODO.md#crt-audio-game-and-spatial-audio).
 - **WebRTC** — a consumer-driven integration after the browser baseline, wired
   through WebCore's backend only when a real consumer requires it. It is no
   longer a prerequisite of anything.

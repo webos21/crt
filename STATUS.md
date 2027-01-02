@@ -9,8 +9,10 @@ Dev SDK, CLI and editor evidence reviewed on **2026-12-14** at CRT
 `638eacb7`, CRT-CLI `addba79` and `crt-vscode` `8ccdf36`. Earlier results retain
 their original artifact and host scope. Full SDK 0.6.0 serial 2, its CLI 0.7.0
 adoption and the installed editor replays were reviewed on **2026-12-31** at CRT
-`526acbf4`, CRT-CLI `9bac4ad` and `crt-vscode` `9620198`. Other entries keep
-their earlier review date.
+`526acbf4`, CRT-CLI `9bac4ad` and `crt-vscode` `9620198`. Post-release fixes
+and external Examples coverage were reviewed on **2027-01-02** at CRT
+`317d49bc`, CRT-CLI `1faadd9` and `crt-examples` `dd0710c`. Other entries
+keep their original evidence dates.
 
 ## Released: Full SDK 0.6.0
 
@@ -34,11 +36,20 @@ their earlier review date.
   [Native editor evidence](https://github.com/webos21/crt-vscode/blob/main/STATUS.md#verified-editor-hosts-full-sdk).
 - **Limits.** External compiler and OS SDK required. The CI replays run without
   a desktop session and do not cover GPU, window or media hardware behaviour.
-  Windows/x64's editor Web replay used a short temporary path. Long paths
-  remain a [CRT/PAL follow-up](TODO.md#consumer-driven-crtpal-extensions).
+  Windows/x64's editor Web replay used a short temporary path.
   The installed VSIX is not qualified on Linux/aarch64 or Windows/arm64.
   The Windows FFmpeg relink commands name Windows SDK 10.0.26100.0 import
   libraries by path.
+
+- **Post-release Windows fixes.** The [long-temp fallback and launch diagnostics](docs/history/HISTORY-2026-12.md#windows-long-temporary-paths)
+  and the [WebView relative-font fix](HISTORY.md#2027-01-02) passed targeted
+  Windows x64 source replays with rebuilt components in an SDK copy. The
+  signed Full SDK serial 2 does not contain them. Public replay and font-cache
+  work stay in [Planned](TODO.md#planned).
+- **Independent samples.** [CRT Examples and Showcase](https://github.com/webos21/crt-examples/blob/main/docs/compatibility.md#verified-coverage)
+  passed headless verification on five hosts; package relocation was exercised
+  on Linux/x86_64. The desktop evidence, including Windows Web text and GPU
+  limits, is separate.
 
 ## Released: Development SDK 0.6.0
 
@@ -97,8 +108,8 @@ their earlier review date.
   for owned CRT children and groups, and Toybox `timeout`. With the signed `.2`
   SDKs the published CLI 0.6.0 also cancels running owned jobs on console Ctrl-C
   and reaps their descendants on both Windows architectures.
-  [Signal closeout](HISTORY.md#closed-queue-windows-process-signals-and-toybox-timeout-sig-03-to-sig-05) ·
-  [Public CLI replay scope](HISTORY.md#replay-the-published-cli-060-and-smoke-new-sdks-with-it-sdk-04-ht06-03).
+  [Signal closeout](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L617-L701) ·
+  [Public CLI replay scope](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L390-L396).
 - The imported LLVM runtime path builds libc++abi and libc++ on all three
   hosts, plus project-owned libunwind on Linux and Windows. macOS deliberately
   uses libSystem's unwinder. Static and shared C++ smoke tests, including RTTI
@@ -376,8 +387,8 @@ not the published Dev or Full releases.
 | Linux/x86_64 | Regenerated SDKs; isolated stage/relink evidence | Native isolated SDK, installed/relocated consumers; later `04 -> 05 -> 06` chain and scoped installed-device gates |
 | macOS/arm64 | Regenerated SDKs; isolated stage/relink evidence | Native isolated `04 -> 05 -> 06`, relocation, consumer and runtime checks |
 | Windows/x64 | Regenerated SDKs; isolated stage/relink evidence | Native isolated SDK, fresh predecessor/space-path replay, external consumers and PE Host ABI checks |
-| Linux/aarch64 | Regenerated `01-c..05-ui`, native isolated `03 -> 04 -> 05`, relink evidence | x86_64-host cross compile/package; the separate older native in-tree WebKit run retains its original pin and guest audio/GPU/VA limits |
-| Windows/arm64 | Regenerated `01-c..05-ui`, isolated `03 -> 04 -> 05`, relink with packaged FFmpeg | `06-web` unsupported; lower-stage VM skips are not hardware acceptance |
+| Linux/aarch64 | Regenerated `01-c..05-ui`, native isolated `03 -> 04 -> 05`, relink evidence | Earlier x86_64-host cross package plus later native Full SDK build and extracted replay; older guest audio/GPU/VA limits remain scoped to those runs |
+| Windows/arm64 | Regenerated `01-c..05-ui`, isolated `03 -> 04 -> 05`, relink with packaged FFmpeg | Later native Full SDK build and extracted replay; lower-stage VM skips are not hardware acceptance |
 
 The inherited C/C++/shell notices, generated LGPL source offer, corresponding
 source tooling and shared-libcrtmedia relink kits are implemented. SDK
@@ -546,7 +557,7 @@ statuses, and exceptions are maintained in:
   `options`, caching and `/etc/hosts` are not implemented
   ([resolver notes](docs/design/dns_resolver.md#not-covered)). The curl port test
   resolved `example.com` and fetched it over HTTP and HTTPS on Windows/x64
-  ([evidence](HISTORY.md#curl-port-test-resolves-examplecom-on-windows-pal-ext-02));
+  ([evidence](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L520-L539));
   no private-name, failover or IPv6 case ran there, and Windows/arm64 was not run.
 - Windows group `SIGTERM` records a request; it does not guarantee termination
   of a non-CRT native program, which has no receiver. For those programs, use
@@ -633,10 +644,10 @@ statuses, and exceptions are maintained in:
 - The base WebView transports CPU-painted frames. Final GPU composition and
   the owned GPU-worker/resource channel do not make WebCore a GPU renderer or
   make CPU-frame transport zero-copy.
-- Windows/arm64 `06-web` and a native Linux/aarch64 isolated-stage builder are
-  unsupported. Linux/aarch64 cross-package proof is not runtime execution of
-  that package; the additional native in-tree replay retains its guest audio
-  failure and unexecuted GPU/VA-driver cases.
+- The published [Full SDK](#released-full-sdk-060) includes native Linux/aarch64
+  and Windows/arm64 builds with extracted headless replays. These do not clear
+  older guest audio failures or unexecuted GPU/VA-driver cases, and are not
+  installed editor or desktop device qualification.
 - Windows/arm64's lower-stage VM replay skipped the zero-copy smoke and used
   software decode; its relink used the packaged FFmpeg archives, not a different
   FFmpeg build. The installed Linux/x86_64 device replay used a labelled
@@ -665,10 +676,10 @@ statuses, and exceptions are maintained in:
 
 ## Next Priorities
 
-The [0.6.0 release queue is closed](HISTORY.md#release-dev-sdk-060-r06-02-to-r06-04).
+The [0.6.0 release queue is closed](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L426-L436).
 The [Dev SDK ABI gate](docs/guides/sdk_ci.md#abi-gate-against-the-signed-baseline)
 checks candidates against the signed 0.5.0 baseline, and the Linux `libc.so`
-[exports an explicit list](HISTORY.md#export-an-explicit-symbol-list-from-the-linux-libcso-p1-01).
+[exports an explicit list](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L583-L596).
 Windows SDK-04 and Host Tools 0.6.0 are complete for their verified scope.
 The CLI fixed signal delivery between child jobs and keeps the intermittent
 Windows/arm64 zlib rerun hang as a Planned watch item.
@@ -676,7 +687,7 @@ Windows/arm64 zlib rerun hang as a Planned watch item.
 Remaining resolver features wait
 for a consumer ([PAL-EXT-02](TODO.md#consumer-driven-crtpal-extensions)).
 The
-[Full SDK handoff](HISTORY.md#close-the-full-sdk-060-consumer-handoff-sdk-024d-sdk-024e)
+[Full SDK handoff](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L60-L68)
 and the installed editor replays are complete at their recorded scope.
 Broader ABI and loader/device
 coverage, SQLite/libpng and application deployment remain in

@@ -470,7 +470,7 @@ the mask and returns `-1`/`EINTR` immediately, exactly as a real atomic
 That check handles delivery during the unmask call, not delivery after the
 check and before the wait. The residual race was reproduced with `SIGCHLD`
 on macOS and in a Linux/aarch64 replay. See the
-[macOS verification and remaining scope](../../HISTORY.md#make-macosarm64-pselect-atomic).
+[macOS verification and remaining scope](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L1147-L1170).
 
 ### Native macOS/arm64 `pselect()`
 

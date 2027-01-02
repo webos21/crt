@@ -3530,7 +3530,7 @@ Candidate commit `18efe628` (PR #67: zlib 1.4, curl 8.24.0, `v0.6.0` driver and 
 minimum macOS 15 job and the verifier tests. That covers the ABI gate against the signed 0.5.0 SDK (the zlib and
 libcurl-internal differences are `accepted` with reasons), the older-consumer test on Linux, the relocated C and C++
 consumers, and starting the packaged `bin/curl`. The ABI gate's first run is in
-[HISTORY.md](../../HISTORY.md#prepare-dev-sdk-060-zlib-14-curl-8240-and-the-release-driver-r06-01).
+[HISTORY.md](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L439-L460).
 
 **Staging rehearsals.** `sdk-release.yml` with `dry_run=true`, serial 90, passed `plan`, `package`, `verify` and
 `stage draft` for every host: [linux-x64](https://github.com/webos21/crt/actions/runs/48287412698),

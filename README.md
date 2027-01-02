@@ -85,6 +85,12 @@ used a short temporary path.
 [Editor scope and limits](https://github.com/webos21/crt-vscode/blob/main/STATUS.md#verified-editor-hosts-full-sdk).
 [Release identities and verified scope](docs/acceptance/release_qualification.md#full-sdk-060-serial-2-public-releases).
 
+Windows long-temp and WebView text fixes merged after publication; the
+serial-2 downloads are unchanged. See [STATUS](STATUS.md#released-full-sdk-060).
+[CRT Examples](https://github.com/webos21/crt-examples) provides independent
+Dev and Full samples, platform quick starts and the Showcase, verified
+against the public SDKs and CLI.
+
 [Documentation](docs/README.md) ·
 [Roadmap](docs/design/runtime_roadmap.md) ·
 [Current Status](STATUS.md) ·

@@ -11,6 +11,7 @@ causes, validation evidence, and limitations rather than every debugging step.
 | [September 2026](HISTORY-2026-09.md) | Original work log, September 1–30: isolated SDKs, graphics/media, and UI Tranches 0–3. |
 | [October 2026](HISTORY-2026-10.md) | Original work log, October 1–31: UI, WebKit, SDK build and release qualification, native CLI and PAL. |
 | [November 2026](HISTORY-2026-11.md) | Original work log, November 1-30: common SDK sources, Host Tools, signing, PAL fixes and the 0.5.0 rehearsal. |
+| [December 2026](HISTORY-2026-12.md) | Dev and Full SDK releases, ABI and signal gates, UI/Web qualification and the Windows long-temp fix. |
 
 ## Exact source and recovery
 
@@ -23,6 +24,8 @@ The immutable August/September pre-archive source is commit
   from pre-archive commit `88b172cf153a8b786fc98a8e17872ebce8b0efa2`.
 - [Original November record, lines 90-1846](https://github.com/webos21/crt/blob/9ab11eda0da0dd5bc9895fb5aa63c74af515901d/HISTORY.md#L90-L1846),
   from pre-archive commit `9ab11eda0da0dd5bc9895fb5aa63c74af515901d`.
+- [Original December record, lines 40-1318](https://github.com/webos21/crt/blob/317d49bcdc73bb255c0dc320a34209dd90e46d77/HISTORY.md#L40-L1318),
+  from pre-archive commit `317d49bcdc73bb255c0dc320a34209dd90e46d77`.
 
 From a checkout containing that commit, recover the complete source without
 changing the working tree:
@@ -40,6 +43,8 @@ git show 88b172cf153a8b786fc98a8e17872ebce8b0efa2:HISTORY.md |
   sed -n '/^## 2026-10-31$/,$p'
 git show 9ab11eda0da0dd5bc9895fb5aa63c74af515901d:HISTORY.md |
   sed -n '90,1846p'
+git show 317d49bcdc73bb255c0dc320a34209dd90e46d77:HISTORY.md |
+  sed -n '40,1318p'
 ```
 
 Read the complete dated entry, including later corrections, before reusing a

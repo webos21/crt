@@ -142,10 +142,9 @@ runtime은 다음 계층으로 나누어 설계한다.
      호스트별 백엔드도 같은 `src/arch/` 패턴을 따른다.
 4. Optional compatibility modules
    - Linux 확장 API 일부(epoll, inotify, eventfd, timerfd 등)는 libc에 구현되어
-     있다. Android log/properties, Binder client primitives, ashmem/memfd-style
-     shared memory는 **구현되어 있지 않다**: 현재는 `include/android/log.h`
-     header와 API-level shim(`libc/src/android_api.c`)뿐이며, 실제 consumer가
-     요구할 때 정의한다.
+     있다. `memfd_create()` 호환 표면도 구현되어 있으나 Android ashmem,
+     log/properties, Binder client primitives 전체는 제공하지 않는다.
+     Android log header 및 API-level shim과 실제 runtime 지원을 구분한다.
 5. Graphics/application runtime
    - libc/PAL 위의 누적(cumulative) SDK stage로 정의되어 있다 (`docs/design/runtime_roadmap.md`).
      `03-gfx-simple`(`libcrtgfx` window/input), `04-gfx-media`(Skia/GPU,
@@ -265,15 +264,15 @@ runtime은 다음 계층으로 나누어 설계한다.
   - `cmake/crtui_sources.cmake`: in-tree 빌드와 isolated stage가 공유하는 source
     목록. 상세는 `libcrtui/README.md`, `docs/acceptance/crtui_acceptance.md`.
 - `libcrtweb/`
-  - `06-web`(WebKit CRT Port)의 자리. `third_party/webkit/`의 WPE WebKit 2.54.1
+  - `06-web`(WebKit CRT Port)의 자리. `third_party/webkit/`의 WPE WebKit 2.54.6
     reference와 full product-source pin/provenance, JSC/WPE reference 검증
     (`tests/jsc`, `tests/wpe-reference`), Tranche 3A의 frame/input 계약과 Linux
     WPEPlatform `crt` prototype(`platform/`, `tests/platform-crt/`)이 있다.
-  - 실제 `PlatformCRT` overlay는 `port/`에 있으며 B0-B7이 Linux/x86_64에서 검증되었고
-    (B1-B3은 4개 acceptance pair, B4-B7은 macOS/arm64와 Windows/x64 replay 완료), Tranche 4가
-    Linux/x86_64에서 진행 중이다: 공개 C API `include/crtweb/crtweb.h`와 구현 `src/crtweb.cpp`
+  - 실제 `PlatformCRT` overlay는 `port/`에 있다. 공개 C API
+    `include/crtweb/crtweb.h`와 구현 `src/crtweb.cpp`
     (`libcrtweb.so`), 별도 프로세스 `tools/crtweb_host.cpp`, 그리고 그 위의 `crtui` WebView
-    `include/crtweb/webview.h`. 패키지된 `06-web` 배포 stage는 아직 없다. 규칙은
+    `include/crtweb/webview.h`가 있다. 패키지된 `06-web`은 5개 native host용
+    Full SDK 0.6.0 serial 2로 공개되었다. 배포 범위는 `STATUS.md`, API 규칙은
     `docs/design/libcrtweb_api_policy.md`, 계약은 `docs/acceptance/crtweb_acceptance.md`, upstream
     매핑은 `docs/porting/crtweb_porting.md`.
 

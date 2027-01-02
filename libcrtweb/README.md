@@ -15,8 +15,10 @@ active work lives in [`TODO.md`](../TODO.md), not a second checklist here.
 The source-stage entrypoint is `tools/build_stage_06_web.py`;
 [SDK layout/build instructions](../docs/guides/distribution.md) and
 [distribution/security gates](../docs/acceptance/crtweb_acceptance.md#10-distribution-and-security-closure)
-define its packaging boundary. The owner-approved closure does not rewrite
-existing development candidates or imply that a new release was uploaded.
+define its packaging boundary. The [published Full SDK 0.6.0 serial 2](../docs/acceptance/release_qualification.md#full-sdk-060-serial-2-public-releases)
+contains `06-web` on five native hosts. Release receipts record the native
+qualification separately from the dated upstream source-pin verification in
+the WebKit recipe. New fixes on `main` do not change the published archives.
 
 `crtweb/skia.h` is the optional GPU final-composition companion for a WebView:
 it uses the application's SDK Ganesh context, composes into an offscreen or
