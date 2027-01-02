@@ -53,6 +53,7 @@ __declspec(dllimport) BOOL CRT_WINAPI FindNextFileA(
     struct crt_win_find_data* lpFindFileData);
 __declspec(dllimport) BOOL CRT_WINAPI FindClose(HANDLE hFindFile);
 
+long __crt_sys_realpath_path(const char* path, char* resolved_path, unsigned long size);
 long __crt_sys_realpath_fd(int fd, char* resolved_path, unsigned long size);
 
 struct __crt_DIR {
@@ -122,8 +123,20 @@ static int make_find_pattern(const char* path, char* pattern, size_t size) {
 
 static int make_find_pattern_for_path(const char* path, char* pattern, size_t size) {
   char resolved[PATH_MAX];
+  struct stat st;
+  long result;
 
-  if (realpath(path, resolved) == 0) {
+  if (path == 0) {
+    errno = EINVAL;
+    return -1;
+  }
+  if (stat(path, &st) != 0) {
+    return -1;
+  }
+  /* FindFirstFileA needs the host spelling. realpath() keeps a "/"-rooted input "/"-rooted. */
+  result = __crt_sys_realpath_path(path, resolved, sizeof(resolved));
+  if (result < 0 && result >= -4095) {
+    errno = (int)-result;
     return -1;
   }
   return make_find_pattern(resolved, pattern, size);

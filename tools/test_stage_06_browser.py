@@ -217,7 +217,7 @@ def observe_windows(sdk, work, program, env):
     text = (work / "stdout.log").read_text()
     result = {"passed": verified and status == 0 and not timed_out and not violations and not remaining
               and observed == ["HostProcess", "NetworkProcess", "WebProcess"]
-              and "crtweb_browser: load=pass pixels=pass script=pass" in text,
+              and "crtweb_browser: load=pass pixels=pass script=pass text=pass" in text,
               "checkpoint_verified": verified, "returncode": status, "timed_out": timed_out,
               "roles": observed, "violations": sorted(violations), "remaining_owned_processes": sorted(remaining),
               "mapped_files": len(mapped), "single_cxx_runtime_per_role": not any("image" in value for value in violations),
@@ -351,7 +351,7 @@ def observe_macos(sdk, work, program, env, font_cache):
     text = (work / "stdout.log").read_text()
     result = {"passed": verified and status == 0 and not timed_out and not violations and not remaining
               and observed_roles == ["HostProcess", "NetworkProcess", "WebProcess"]
-              and "crtweb_browser: load=pass pixels=pass script=pass" in text,
+              and "crtweb_browser: load=pass pixels=pass script=pass text=pass" in text,
               "checkpoint_verified": verified, "returncode": status, "timed_out": timed_out,
               "roles": observed_roles, "violations": sorted(violations),
               "checkpoint_processes": checkpoint_processes,
@@ -380,17 +380,18 @@ def main():
         env.pop(name, None)
     windows = sys.platform == "win32"
     env["CRTWEB_HOST"] = str(sdk / ("libexec/crtweb/crtweb_host.exe" if windows else "libexec/crtweb/crtweb_host"))
-    font_config, font_cache = observer_font_config(sdk, work)
+    # Run the shipped font configuration as it is: rewriting its relative <dir> here hid a
+    # Windows SDK that drew no text. Its "~" cache directory lands in this run's directory.
+    font_config = sdk / "share/crt/web-fonts.conf"
+    font_cache = work / ".cache/crtweb-fontconfig"
     if windows:
         from build_webkit_crt_port import crt_path
-        tree = ET.parse(font_config)
-        tree.find("dir").text = crt_path(sdk / "share/fonts/crtweb")
-        tree.find("cachedir").text = crt_path(font_cache)
-        tree.write(font_config, encoding="unicode")
+        env["HOME"] = crt_path(work)
         env["FONTCONFIG_FILE"] = crt_path(font_config)
         # Native PE search policy, package-owned paths only, no build prefix.
         env["PATH"] = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32")
     else:
+        env["HOME"] = str(work)
         env["FONTCONFIG_FILE"] = str(font_config)
     program = args.program.resolve() if args.program else sdk / ("examples/bin/crtweb_browser.exe" if windows else "examples/bin/crtweb_browser")
     if windows:
@@ -469,7 +470,7 @@ def main():
     text = (work / "stdout.log").read_text()
     result = {"passed": status == 0 and not timed_out and not violations and not remaining
               and observed_roles == ["HostProcess", "NetworkProcess", "WebProcess"]
-              and "crtweb_browser: load=pass pixels=pass script=pass" in text,
+              and "crtweb_browser: load=pass pixels=pass script=pass text=pass" in text,
               "returncode": status, "timed_out": timed_out, "roles": observed_roles,
               "violations": sorted(violations), "remaining_owned_processes": sorted(remaining),
               "mapped_files": len(observed), "single_cxx_runtime_per_role": not any("image" in value for value in violations)}

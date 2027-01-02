@@ -2371,6 +2371,29 @@ char* getcwd(char* buf, size_t size) {
   return result;
 }
 
+#if defined(CRT_TARGET_OS_WINDOWS)
+/* "C:\\dir/file" -> "/c/dir/file" in place (never longer). Other spellings (UNC, devices) are kept. */
+static void posix_drive_spelling(char* path) {
+  char letter = path[0];
+  size_t i;
+
+  if (!((letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z')) || path[1] != ':' ||
+      (path[2] != '\\' && path[2] != '/')) {
+    return;
+  }
+  path[0] = '/';
+  path[1] = (char)(letter | 0x20);
+  for (i = 2; path[i] != 0; ++i) {
+    if (path[i] == '\\') {
+      path[i] = '/';
+    }
+  }
+  if (i == 3) {
+    path[2] = 0; /* drive root: "/c" */
+  }
+}
+#endif
+
 char* realpath(const char* path, char* resolved_path) {
   char* output = resolved_path;
   struct stat st;
@@ -2396,6 +2419,11 @@ char* realpath(const char* path, char* resolved_path) {
 
     if (__crt_sys_realpath_path(path, absolute, sizeof(absolute)) == 0) {
       if (normalize_absolute_path(absolute, output, PATH_MAX) == 0) {
+        /* A "/"-rooted caller ("/c/dir", or a rootfs path) expects a "/"-rooted result: POSIX code
+         * treats "C:\dir" as relative. A drive-spelled or relative input keeps the host spelling. */
+        if (path[0] == '/' && path[1] != '/') {
+          posix_drive_spelling(output);
+        }
         return output;
       }
       if (resolved_path == 0) {

@@ -505,6 +505,57 @@ int main(void) {
   }
   free(allocated_path);
 #if defined(CRT_TARGET_OS_WINDOWS)
+  /* A "/c/..." input must resolve to a "/"-rooted result. A drive spelling reads as a relative path to
+   * POSIX code: fontconfig prefixed the current directory to it and the Web runtime found no fonts. */
+  {
+    char cwd[PATH_MAX];
+    char posix_input[PATH_MAX];
+    size_t i;
+
+    if (getcwd(cwd, sizeof(cwd)) == 0 || cwd[1] != ':' ||
+        snprintf(posix_input, sizeof(posix_input), "/%c%s/./sample.tmp", cwd[0] | 0x20, cwd + 2) >=
+            (int)sizeof(posix_input)) {
+      close(fd);
+      return fail("realpath posix setup");
+    }
+    for (i = 0; posix_input[i] != 0; ++i) {
+      if (posix_input[i] == '\\') {
+        posix_input[i] = '/';
+      }
+    }
+    memset(resolved, 0, sizeof(resolved));
+    if (realpath(posix_input, resolved) == 0 || resolved[0] != '/' || resolved[1] != (cwd[0] | 0x20) ||
+        resolved[2] != '/' || strchr(resolved, '\\') != 0 || strchr(resolved, ':') != 0 ||
+        strstr(resolved, "/./") != 0 || strstr(resolved, "/sample.tmp") == 0 || stat(resolved, &st) != 0) {
+      fprintf(stderr, "file_path_test: realpath(%s) = %s\n", posix_input, resolved);
+      close(fd);
+      return fail("realpath keeps a /-rooted path /-rooted");
+    }
+    /* opendir() hands its resolved path to Win32, so it must still open a "/c/..." directory. */
+    {
+      char* slash = strrchr(resolved, '/');
+      struct dirent* item;
+      DIR* posix_dir;
+      int found = 0;
+
+      *slash = 0;
+      posix_dir = opendir(resolved);
+      while (posix_dir != 0 && (item = readdir(posix_dir)) != 0) {
+        found |= strcmp(item->d_name, "sample.tmp") == 0;
+      }
+      if (posix_dir == 0 || closedir(posix_dir) != 0 || !found) {
+        fprintf(stderr, "file_path_test: opendir(%s) failed\n", resolved);
+        close(fd);
+        return fail("opendir of a /-rooted path");
+      }
+    }
+    /* A drive-spelled input keeps its spelling. */
+    if (snprintf(posix_input, sizeof(posix_input), "%s/sample.tmp", cwd) >= (int)sizeof(posix_input) ||
+        realpath(posix_input, resolved) == 0 || resolved[1] != ':') {
+      close(fd);
+      return fail("realpath keeps a drive path");
+    }
+  }
   /* Both symlink() and readlink() are real (CreateSymbolicLinkA()- and
    * DeviceIoControl(FSCTL_GET_REPARSE_POINT)-backed respectively) --
    * needed for third-party ports' SONAME-style "ln -s libfoo.so.1.2.3

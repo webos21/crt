@@ -30,6 +30,18 @@ static crtui_key key(uint32_t code) {
   }
 }
 
+// The smoke page's <h1> is black on the body colour. Without a usable font the
+// page still paints and runs scripts, so only glyph pixels show that text drew.
+static bool heading_has_glyphs(SkImage* image) {
+  static unsigned char rgba[320 * 80 * 4];
+  if (!image->readPixels(SkImageInfo::Make(320, 80, kRGBA_8888_SkColorType, kPremul_SkAlphaType),
+                         rgba, 320 * 4, 0, 0)) return false;
+  int dark = 0;
+  for (size_t i = 0; i < sizeof(rgba); i += 4)
+    dark += rgba[i] < 0x18 && rgba[i + 1] < 0x30 && rgba[i + 2] < 0x50;
+  return dark >= 100;
+}
+
 extern "C" int main(int argc, char** argv) {
   bool smoke = argc == 2 && !strcmp(argv[1], "--smoke");
   if (argc > 2) return 2;
@@ -102,7 +114,7 @@ extern "C" int main(int argc, char** argv) {
   int pointer_x = 0, pointer_y = 0;
   int width = 640, height = 480;
   auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-  bool painted = false;
+  bool painted = false, lettered = false;
   while (web.running() && !failed && (!window || !crtgfx_window_should_close(window))) {
     web.poll(10);
     if (web.has_frame()) {
@@ -114,6 +126,7 @@ extern "C" int main(int argc, char** argv) {
           painted = image->readPixels(SkImageInfo::Make(1, 1, kRGBA_8888_SkColorType, kPremul_SkAlphaType),
                                       rgba, 4, 600, 440)
               && rgba[0] == 0x24 && rgba[1] == 0x68 && rgba[2] == 0xac && rgba[3] == 255;
+          lettered = heading_has_glyphs(image);
         } else {
           crtgfx_framebuffer fb = {};
           if (crtgfx_window_begin_frame(window, &fb) == CRTGFX_OK) {
@@ -128,7 +141,7 @@ extern "C" int main(int argc, char** argv) {
         web.frame_presented();
       }
     }
-    if (smoke && ((loaded && painted && scripted) || std::chrono::steady_clock::now() >= end)) break;
+    if (smoke && ((loaded && painted && lettered && scripted) || std::chrono::steady_clock::now() >= end)) break;
     if (window) {
       crtgfx_event event = {};
       while (crtgfx_window_poll_event(window, &event) == CRTGFX_OK && event.type != CRTGFX_EVENT_NONE) {
@@ -167,7 +180,7 @@ extern "C" int main(int argc, char** argv) {
   }
   // A native external map observer needs a live, painted browser. Without an
   // explicit checkpoint the short smoke can exit before vmmap has sampled it.
-  if (smoke && loaded && painted && scripted) {
+  if (smoke && loaded && painted && lettered && scripted) {
     if (const char* checkpoint = getenv("CRTWEB_SAMPLE_MAP_CHECKPOINT")) {
       std::string ready = std::string(checkpoint) + ".ready";
       std::string release = std::string(checkpoint) + ".release";
@@ -184,8 +197,9 @@ extern "C" int main(int argc, char** argv) {
   web.shutdown();
   if (window) crtgfx_window_destroy(window);
   if (smoke) {
-    printf("crtweb_browser: load=%s pixels=%s script=%s\n", loaded ? "pass" : "FAIL", painted ? "pass" : "FAIL", scripted ? "pass" : "FAIL");
-    return loaded && painted && scripted && !failed ? 0 : 1;
+    printf("crtweb_browser: load=%s pixels=%s script=%s text=%s\n", loaded ? "pass" : "FAIL", painted ? "pass" : "FAIL",
+           scripted ? "pass" : "FAIL", lettered ? "pass" : "FAIL");
+    return loaded && painted && lettered && scripted && !failed ? 0 : 1;
   }
   return failed ? 1 : 0;
 }
