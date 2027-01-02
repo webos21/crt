@@ -95,6 +95,12 @@ an AF_UNIX path holds 108 bytes, so a long temporary directory makes the Full
 SDK Web application fail to load without naming the cause.
 [crt-cli PR 104](https://github.com/webos21/crt-cli/pull/104) covers the CLI side.
 
+- [ ] **FONT-01** Ship the Windows `realpath()` fix in a Full SDK and replay the
+  browser observer on all hosts with the shipped font configuration
+  ([HISTORY](HISTORY.md#2027-01-02)).
+- [ ] **FONT-02** Give Windows Web applications a writable font cache. Without
+  `HOME`, fontconfig rescans on each launch and prints the producer's build path
+  in its "No writable cache directories" message.
 - [x] **TMP-01** `socketpair()` on Windows works when the temporary directory is
   too long for its socket path, with a CTest case.
 - [x] **TMP-02** `crtweb/webview.h` chooses a temporary directory that fits and
